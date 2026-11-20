@@ -3,6 +3,7 @@ package io.micronaut.security.x509;
 import io.micronaut.context.exceptions.ConfigurationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.regex.Matcher;
@@ -44,16 +45,15 @@ class X509UtilsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            "CN=.*?(?:,|$)",
-            "(CN)=(.*?)(?:,|$)"
+    @CsvSource(delimiter = ';', value = {
+            "CN=.*?(?:,|$);0",
+            "(CN)=(.*?)(?:,|$);2"
     })
-    void regexWithoutExactlyOneCapturingGroupIsRejected(String regex) {
+    void regexWithoutExactlyOneCapturingGroupIsRejected(String regex, int groupCount) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertTrue(e.getMessage().contains(PROPERTY));
-        assertTrue(e.getMessage().contains(regex));
-        assertTrue(e.getMessage().contains("exactly one capturing group"));
+        assertEquals("Invalid value \"" + regex + "\" for " + PROPERTY
+                + ": the regular expression must contain exactly one capturing group but contains " + groupCount, e.getMessage());
     }
 
     @Test
@@ -62,8 +62,7 @@ class X509UtilsTest {
 
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertTrue(e.getMessage().contains(PROPERTY));
-        assertTrue(e.getMessage().contains(regex));
-        assertInstanceOf(PatternSyntaxException.class, e.getCause());
+        PatternSyntaxException cause = assertInstanceOf(PatternSyntaxException.class, e.getCause());
+        assertEquals("Invalid value \"" + regex + "\" for " + PROPERTY + ": " + cause.getMessage(), e.getMessage());
     }
 }
