@@ -44,7 +44,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReferenceArray;
-import java.util.function.Function;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -229,17 +229,40 @@ public class Authenticator<T> {
         return Flux.defer(() -> {
             AtomicReferenceArray<AuthenticationResponse> failures = new AtomicReferenceArray<>(providers.size());
             List<Flux<AuthenticationResponse>> attempts = IntStream.range(0, providers.size())
-                    .<Flux<AuthenticationResponse>>mapToObj(index -> Flux.defer(() -> Flux.from(providers.get(index).authenticate(request, authenticationRequest)))
-                            .switchMap(rsp -> Authenticator.handleResponse((AuthenticationResponse) rsp))
-                            .onErrorResume((Function<Throwable, Publisher<AuthenticationResponse>>) t -> {
-                                failures.set(index, failedResponseForThrowable(t));
-                                return Flux.empty();
-                            }))
+                    .mapToObj(index -> attempt(providers.get(index), request, authenticationRequest,
+                            failure -> failures.set(index, failure)))
                     .toList();
             return Flux.mergeDelayError(1, attempts.toArray(EMPTY_FLUX_ARRAY))
                     .take(1)
                     .switchIfEmpty(Mono.fromSupplier(() -> firstFailure(failures)));
         });
+    }
+
+    /**
+     * Authenticates with a single provider for the ANY strategy.
+     * @param provider The provider
+     * @param request The request context
+     * @param authenticationRequest The authentication request
+     * @param failureRecorder Receives the failure when the provider does not authenticate the user
+     * @return The successful response, or an empty publisher once the failure has been recorded
+     */
+    private Flux<AuthenticationResponse> attempt(ReactiveAuthenticationProvider<T, ?, ?> provider,
+                                                 T request,
+                                                 AuthenticationRequest authenticationRequest,
+                                                 Consumer<AuthenticationResponse> failureRecorder) {
+        return Flux.defer(() -> responses(provider, request, authenticationRequest))
+                .switchMap(Authenticator::handleResponse)
+                .onErrorResume(t -> {
+                    failureRecorder.accept(failedResponseForThrowable(t));
+                    return Flux.empty();
+                });
+    }
+
+    @SuppressWarnings("unchecked")
+    private Publisher<AuthenticationResponse> responses(ReactiveAuthenticationProvider<T, ?, ?> provider,
+                                                        T request,
+                                                        AuthenticationRequest authenticationRequest) {
+        return provider.authenticate(request, authenticationRequest);
     }
 
     @Nullable
