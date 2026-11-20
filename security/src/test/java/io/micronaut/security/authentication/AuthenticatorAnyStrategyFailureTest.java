@@ -1,5 +1,10 @@
 package io.micronaut.security.authentication;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.authentication.provider.AuthenticationProvider;
@@ -12,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
@@ -24,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -117,6 +124,32 @@ class AuthenticatorAnyStrategyFailureTest {
         assertEquals("sherlock", rsp.getAuthentication().orElseThrow().getName());
     }
 
+    @ParameterizedTest
+    @EnumSource(ProviderType.class)
+    void anUnexpectedErrorIsLoggedAtErrorWithItsCause(ProviderType type) {
+        RuntimeException boom = new RuntimeException("boom");
+        Authenticator<Object> authenticator = type.authenticator(throwing(boom));
+
+        List<ILoggingEvent> events = capturingAuthenticatorLog(() -> authenticate(authenticator));
+
+        ILoggingEvent error = events.stream()
+                .filter(event -> event.getLevel() == Level.ERROR)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("an unexpected provider error must be logged at ERROR"));
+        assertSame(boom, assertInstanceOf(ThrowableProxy.class, error.getThrowableProxy()).getThrowable());
+    }
+
+    @ParameterizedTest
+    @EnumSource(ProviderType.class)
+    void anAuthenticationExceptionIsNotLoggedAtError(ProviderType type) {
+        Authenticator<Object> authenticator = type.authenticator(throwing(new AuthenticationException("rejected")));
+
+        List<ILoggingEvent> events = capturingAuthenticatorLog(() -> authenticate(authenticator));
+
+        assertTrue(events.stream().noneMatch(event -> event.getLevel() == Level.ERROR),
+                "a deliberate rejection is not an error");
+    }
+
     @Test
     void aReactiveProviderThrowingInsteadOfReturningAPublisherIsTreatedAsAFailure() {
         ReactiveAuthenticationProvider<Object, Object, Object> throwsOnCall = (requestContext, authenticationRequest) -> {
@@ -150,6 +183,20 @@ class AuthenticatorAnyStrategyFailureTest {
     private static AuthenticationResponse authenticate(Authenticator<Object> authenticator) {
         return Mono.from(authenticator.authenticate(null, new UsernamePasswordCredentials("sherlock", "password")))
                 .block(TIMEOUT);
+    }
+
+    private static List<ILoggingEvent> capturingAuthenticatorLog(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(Authenticator.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+        return appender.list;
     }
 
     private static void assertFailure(AuthenticationFailureReason expected, AuthenticationResponse rsp) {
