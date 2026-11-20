@@ -221,7 +221,8 @@ public class Authenticator<T> {
      * @param request The request context
      * @param authenticationRequest The authentication request
      * @param providers The providers, in provider order
-     * @return The first successful response or, if every provider fails, the failure of the first provider
+     * @return The first successful response or, if every provider fails, the failure of the first provider. Empty when
+     * no provider succeeds and none reports a failure, because every provider completed without emitting a response
      */
     private Flux<AuthenticationResponse> authenticateAny(T request,
                                                          AuthenticationRequest authenticationRequest,
@@ -277,8 +278,9 @@ public class Authenticator<T> {
     }
 
     /**
-     * Converts a throwable raised by a provider into an {@link AuthenticationResponse}, on both the imperative and the
-     * reactive paths. An {@link AuthenticationException} is a deliberate rejection, so its response, or failing that
+     * Converts a throwable raised by a provider into an {@link AuthenticationResponse}, on the imperative path and on
+     * the reactive path of the ANY strategy. The reactive path of the ALL strategy uses
+     * {@link #authenticationResponseForThrowable(Throwable)} instead. An {@link AuthenticationException} is a deliberate rejection, so its response, or failing that
      * its message, is returned. Any other throwable is an unexpected error: it is logged and answered with a failure
      * that does not carry the throwable's message, because that message can reach the client in the HTTP response.
      * @param t Throwable raised by a provider
