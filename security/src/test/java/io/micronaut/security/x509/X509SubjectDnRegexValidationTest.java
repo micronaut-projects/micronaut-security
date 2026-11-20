@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,6 +49,15 @@ class X509SubjectDnRegexValidationTest {
         try (ApplicationContext ctx = ApplicationContext.run(configuration(regex))) {
             assertNotNull(ctx.getBean(X509AuthenticationFetcher.class));
             assertEquals(regex, ctx.getBean(X509Configuration.class).getSubjectDnRegex());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {ZERO_CAPTURING_GROUPS, TWO_CAPTURING_GROUPS, INVALID_SYNTAX})
+    void applicationContextStartsWithAnInvalidSubjectDnRegexIfX509IsDisabled(String regex) {
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(PROPERTY, regex))) {
+            assertFalse(ctx.containsBean(X509Configuration.class));
+            assertFalse(ctx.containsBean(X509AuthenticationFetcher.class));
         }
     }
 
