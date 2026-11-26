@@ -14,6 +14,13 @@ Set `appendRoles` or `appendAttributes` to `false` to replace the current values
 If `name` is omitted or blank and an authentication already exists, Micronaut Security keeps the current user name.
 You can also use `jakarta.annotation.security.RunAs`; Micronaut Security maps it to ann:security.annotation.RunAs[] and uses the Jakarta annotation value as the run-as role.
 
+When both a class and one of its methods are annotated with ann:security.annotation.RunAs[], Micronaut Security uses the method's annotation on its own for that method.
+This also applies when the class is annotated with `jakarta.annotation.security.RunAs`, and when the method is annotated with an annotation that is itself annotated with ann:security.annotation.RunAs[].
+Members the method's annotation does not set do not come from the class's annotation, so repeat the `name`, roles, attributes, `appendRoles` or `appendAttributes` the method needs.
+If the class sets `appendRoles = false` or `appendAttributes = false`, repeat it on the method; otherwise the method keeps the caller's roles or attributes.
+Repeat `name` when the method can be called without an authentication, otherwise calling the method fails with a `ConfigurationException`.
+Methods without their own annotation use the class's annotation.
+
 NOTE: The use of `jakarta.annotation.security.RunAs` requires `io.micronaut.security:micronaut-security-processor` to be in the annotation processor classpath (`annotationProcessor`, `kapt`, `compileOnly`) respectively for Java, Kotlin, Groovy.
 
 One good use case is a bean with api:scheduling.annotation.Scheduled[] methods. Because https://docs.micronaut.io/latest/guide/#scheduling[scheduled tasks] do not run as part of an incoming authenticated request, ann:security.annotation.RunAs[] lets the scheduled job delegate to services that expect an authenticated user.

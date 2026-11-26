@@ -20,10 +20,12 @@ import io.micronaut.aop.InterceptedMethod;
 import io.micronaut.aop.MethodInterceptor;
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.propagation.PropagatedContext;
+import io.micronaut.inject.annotation.AnnotationMetadataHierarchy;
 import io.micronaut.security.annotation.RunAs;
 import io.micronaut.security.context.SecurityContextHolder;
 import io.micronaut.security.context.ServerRequestContextSecurityContextSupplier;
@@ -49,6 +51,9 @@ import java.util.function.Supplier;
  * returned stage completes with the context bound when the method was called, so its dependents run as the
  * caller. Cancelling the returned stage, or completing it before the method's stage completes, for example with
  * {@code orTimeout}, is forwarded to the method's stage with the run-as context bound.
+ * <p>
+ * When both the class and the method are annotated, the method's {@link RunAs} is used on its own: members it does
+ * not set do not come from the class's annotation.
  */
 @Internal
 @InterceptorBean(RunAs.class)
@@ -60,6 +65,8 @@ final class RunAsInterceptor implements MethodInterceptor<Object, Object> {
     private static final String MEMBER_NAME = "name";
     private static final String MEMBER_ROLES = "roles";
     private static final String MEMBER_VALUE = "value";
+    private static final String EXPRESSION_PREFIX = "#{";
+    private static final String MINIMUM_CORE = "Upgrade Micronaut Core to 5.2.26 or later.";
 
     @Override
     @Nullable
@@ -84,28 +91,39 @@ final class RunAsInterceptor implements MethodInterceptor<Object, Object> {
         }
     }
 
-    private static Authentication authentication(MethodInvocationContext<Object, Object> context) {
+    /**
+     * Builds the run-as authentication for an invocation. Package-private for tests.
+     *
+     * @param context The method invocation context
+     * @return The run-as authentication
+     */
+    static Authentication authentication(MethodInvocationContext<Object, Object> context) {
         Authentication previousAuthentication = SecurityContextHolder.getSecurityContext().getAuthentication();
-        String name = context.stringValue(RunAs.class, MEMBER_NAME).orElse("");
+        AnnotationMetadata metadata = runAsMetadata(context);
+        String name = metadata.stringValue(RunAs.class, MEMBER_NAME).orElse("");
+        rejectUnevaluatedExpression(context, MEMBER_NAME, name);
         if (name.isBlank() && previousAuthentication == null) {
-            throw new ConfigurationException("@RunAs name cannot be blank");
+            throw new ConfigurationException("@RunAs name cannot be blank on " + describe(context)
+                + " when there is no current authentication. Set name on the method's @RunAs: a method-level @RunAs"
+                + " does not use the name of the class-level @RunAs.");
         }
-        String[] roles = context.stringValues(RunAs.class, MEMBER_ROLES);
+        String[] roles = metadata.stringValues(RunAs.class, MEMBER_ROLES);
         for (String role : roles) {
             if (role.isBlank()) {
-                throw new ConfigurationException("@RunAs roles cannot contain blank values");
+                throw new ConfigurationException("@RunAs roles cannot contain blank values on " + describe(context));
             }
+            rejectUnevaluatedExpression(context, MEMBER_ROLES, role);
         }
         List<String> roleList = List.of(roles);
         Map<String, Object> attributes = new LinkedHashMap<>();
-        boolean appendAttributes = context.booleanValue(RunAs.class, MEMBER_APPEND_ATTRIBUTES).orElse(true);
-        boolean appendRoles = context.booleanValue(RunAs.class, MEMBER_APPEND_ROLES).orElse(true);
-        context.findAnnotation(RunAs.class).ifPresent(annotation -> {
+        boolean appendAttributes = metadata.booleanValue(RunAs.class, MEMBER_APPEND_ATTRIBUTES).orElse(true);
+        boolean appendRoles = metadata.booleanValue(RunAs.class, MEMBER_APPEND_ROLES).orElse(true);
+        metadata.findAnnotation(RunAs.class).ifPresent(annotation -> {
             for (AnnotationValue<?> attribute : annotation.getAnnotations(MEMBER_ATTRIBUTES)) {
                 String key = attribute.stringValue(MEMBER_KEY).orElse("");
                 String value = attribute.stringValue(MEMBER_VALUE).orElse("");
                 if (key.isBlank()) {
-                    throw new ConfigurationException("@RunAs attribute keys cannot be blank");
+                    throw new ConfigurationException("@RunAs attribute keys cannot be blank on " + describe(context));
                 }
                 attributes.put(key, value);
             }
@@ -116,6 +134,60 @@ final class RunAsInterceptor implements MethodInterceptor<Object, Object> {
         }
         runAs = runAs.withRoles(roleList, appendRoles);
         return runAs.withAttributes(attributes, appendAttributes);
+    }
+
+    /**
+     * Rejects a resolved value that still holds an expression. A Micronaut Core older than 5.2.26 can leave an
+     * expression of a method-level {@link RunAs} unevaluated, so the method would run as the literal expression text.
+     *
+     * @param context The method invocation context
+     * @param member The member of {@link RunAs} the value comes from
+     * @param value The resolved value
+     */
+    private static void rejectUnevaluatedExpression(MethodInvocationContext<Object, Object> context,
+                                                    String member,
+                                                    String value) {
+        if (value.contains(EXPRESSION_PREFIX)) {
+            throw new ConfigurationException("@RunAs " + member + " on " + describe(context)
+                + " holds an expression that was not evaluated. " + MINIMUM_CORE);
+        }
+    }
+
+    /**
+     * Returns the metadata to read {@link RunAs} from. The metadata of an intercepted method combines the method's
+     * annotations with the class's, so a member the method does not set would come from the class's annotation, and
+     * the roles of both would be concatenated. When the method declares {@link RunAs}, directly or through a
+     * stereotype, only the method's metadata is used. Without a class layer, the metadata is read whole: it then
+     * holds only the class's annotations, and the class's declared metadata would lose the members a class-level
+     * {@link RunAs} takes from a {@link RunAs} on a superclass.
+     * <p>
+     * A Micronaut Core older than 5.2.26 can return the combined metadata as the declared metadata of a method whose
+     * annotations hold placeholders. When both the method and the class declare {@link RunAs}, the method's
+     * annotation then cannot be read on its own, and the invocation is rejected rather than run with both.
+     *
+     * @param context The method invocation context
+     * @return The metadata declaring the {@link RunAs} that applies to the method
+     */
+    private static AnnotationMetadata runAsMetadata(MethodInvocationContext<Object, Object> context) {
+        AnnotationMetadata metadata = context.getAnnotationMetadata();
+        if (metadata.getTargetAnnotationMetadata() instanceof AnnotationMetadataHierarchy hierarchy) {
+            AnnotationMetadata methodMetadata = metadata.getDeclaredMetadata();
+            if (methodMetadata == metadata
+                && hierarchy.getDeclaredMetadata().hasStereotype(RunAs.class)
+                && hierarchy.getRootMetadata().hasStereotype(RunAs.class)) {
+                throw new ConfigurationException("@RunAs on both " + describe(context)
+                    + " and its class cannot be applied: the method's annotation cannot be read without the class's. "
+                    + MINIMUM_CORE);
+            }
+            if (methodMetadata.hasStereotype(RunAs.class)) {
+                return methodMetadata;
+            }
+        }
+        return metadata;
+    }
+
+    private static String describe(MethodInvocationContext<Object, Object> context) {
+        return context.getDeclaringType().getName() + "#" + context.getMethodName();
     }
 
     @Nullable
