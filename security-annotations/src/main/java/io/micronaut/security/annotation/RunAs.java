@@ -38,6 +38,11 @@ import java.lang.annotation.Target;
  * authentication. When the caller has no authentication, that code runs without one. Work that moves to a thread
  * without context propagation does not see the run-as authentication. Cancelling the stage returned to the caller
  * also cancels the method's own stage.
+ * <p>
+ * When both a class and one of its methods are annotated, the method's annotation is used on its own for that
+ * method: members it does not set do not come from the class's annotation. Repeat {@link #name()} on the method
+ * when it can be called without an authentication, and {@link #appendRoles()} or {@link #appendAttributes()} when
+ * the class sets them to {@code false}. Methods without their own annotation use the class's annotation.
  *
  * @author Sergio del Amo
  * @since 5.1.0
