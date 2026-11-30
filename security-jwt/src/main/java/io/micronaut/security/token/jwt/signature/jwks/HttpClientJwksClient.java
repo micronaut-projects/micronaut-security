@@ -17,6 +17,8 @@ package io.micronaut.security.token.jwt.signature.jwks;
 
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.discovery.exceptions.NoAvailableServiceException;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
@@ -29,9 +31,11 @@ import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.LoadBalancerResolver;
 import io.micronaut.http.client.ServiceHttpClientConfiguration;
 import io.micronaut.http.client.exceptions.HttpClientException;
+import io.micronaut.http.client.exceptions.NoHostException;
 import io.micronaut.http.client.exceptions.ReadTimeoutException;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.token.jwt.config.JwtConfigurationProperties;
+import io.micronaut.security.utils.EndpointUrlUtils;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
@@ -89,16 +93,59 @@ public class HttpClientJwksClient implements JwksClient {
     @SingleResult
     public Publisher<String> load(@Nullable String providerName, @NonNull String url) throws HttpClientException {
         return Mono.deferContextual(ctx -> Mono.from(getClient(providerName).retrieve(url))
+            // a failure which is not an HttpClientException is signalled to the caller: describe it when the url causes it
+            .onErrorMap(throwable -> !(throwable instanceof HttpClientException), throwable -> {
+                String message = invalidUrlMessage(throwable, providerName, url);
+                return message == null ? throwable : new ConfigurationException(message, throwable);
+            })
             .onErrorResume(HttpClientException.class, throwable -> {
                 if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
                     if (LOG.isDebugEnabled()) {
                         LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", url, throwable);
                     }
                 } else if (LOG.isErrorEnabled()) {
-                    LOG.error("Exception loading JWK from " + url, throwable);
+                    String message = invalidUrlMessage(throwable, providerName, url);
+                    LOG.error(message == null ? "Exception loading JWK from " + url : message, throwable);
                 }
                 return Mono.empty();
             }));
+    }
+
+    /**
+     * A JWKS url which is not an absolute {@code http} or {@code https} url makes the HTTP client fail with an exception
+     * which does not name the url, for example {@code NoAvailableServiceException: No available services for ID: Load
+     * balancer contains no servers}. This method describes such a failure. Any other failure, such as a connection failure
+     * to an absolute url, or a failure while a relative url is resolved against a named service, is not described.
+     *
+     * @param error The failure of the JWKS request
+     * @param providerName The provider name
+     * @param url The JWKS url
+     * @return A message which names the url, or {@code null} if the failure is not caused by the url
+     */
+    @Nullable
+    private String invalidUrlMessage(Throwable error, @Nullable String providerName, String url) {
+        boolean hasScheme = EndpointUrlUtils.hasScheme(url);
+        boolean causedByUrl = hasScheme
+            // a url with a scheme, such as localhost:8080/keys, is sent as is: Micronaut HTTP Client fails with a
+            // NoHostException, or with a NullPointerException when the url is opaque, because it has no path
+            ? !EndpointUrlUtils.isAbsoluteHttpUrl(url) && (error instanceof NoHostException || error instanceof NullPointerException)
+            : error instanceof NoAvailableServiceException && !hasNamedService(providerName);
+        if (!causedByUrl) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder("Invalid JWKS URL [").append(EndpointUrlUtils.sanitize(url)).append(']');
+        if (providerName != null) {
+            sb.append(" for provider [").append(providerName).append(']');
+        }
+        sb.append(": it is not an absolute http or https URL. Set a URL which starts with https:// (or http://)");
+        if (!hasScheme && providerName != null) {
+            sb.append(", or configure micronaut.http.services.").append(providerName).append(".url if the value is meant as a relative path");
+        }
+        return sb.append('.').toString();
+    }
+
+    private boolean hasNamedService(@Nullable String providerName) {
+        return providerName != null && beanContext.findBean(ServiceHttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent();
     }
 
     private static boolean alreadyVerified(ContextView ctx) {

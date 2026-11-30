@@ -1,0 +1,198 @@
+package io.micronaut.security.token.jwt.signature.jwks;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jose.jwk.JWKSet;
+import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.core.io.socket.SocketUtils;
+import io.micronaut.discovery.exceptions.NoAvailableServiceException;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.annotation.Get;
+import io.micronaut.http.client.exceptions.NoHostException;
+import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.rules.SecurityRule;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A JWKS url which is not an absolute http or https url is named in the failure, instead of an exception which does not name it.
+ */
+class HttpClientJwksClientUrlErrorTest {
+
+    private static final String PROVIDER_SPEC = "HttpClientJwksClientUrlErrorTestProvider";
+    private static final String JWKS = "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"fixture\",\"k\":\"Zml4dHVyZS1ub3QtYS1zZWNyZXQ\"}]}";
+
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private final List<Logger> loggers = List.of(
+        (Logger) LoggerFactory.getLogger(HttpClientJwksClient.class),
+        (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class));
+
+    @BeforeEach
+    void attachAppender() {
+        appender.start();
+        loggers.forEach(logger -> logger.addAppender(appender));
+    }
+
+    @AfterEach
+    void detachAppender() {
+        loggers.forEach(logger -> logger.detachAppender(appender));
+        appender.stop();
+    }
+
+    @Test
+    void urlWithoutSchemeIsNamed() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(jwksClient.load("idp", "example.com/keys")).block());
+            assertEquals("Invalid JWKS URL [example.com/keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
+                e.getMessage());
+            assertInstanceOf(NoAvailableServiceException.class, e.getCause());
+        }
+    }
+
+    @Test
+    void urlWithoutSchemeAndWithoutProvider() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(jwksClient.load(null, "example.com/keys")).block());
+            assertEquals("Invalid JWKS URL [example.com/keys]: it is not an absolute http or https URL. Set a URL which starts with https:// (or http://).",
+                e.getMessage());
+        }
+    }
+
+    @Test
+    void hostAndPortWithoutSchemeIsNamed() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(jwksClient.load("idp", "localhost:8080/keys")).block());
+            assertEquals("Invalid JWKS URL [localhost:8080/keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://).", e.getMessage());
+            // Micronaut HTTP Client 5.2 fails with a NullPointerException for an opaque url; NoHostException is the documented failure
+            assertTrue(e.getCause() instanceof NullPointerException || e.getCause() instanceof NoHostException, e.getCause().toString());
+        }
+    }
+
+    /**
+     * A NoHostException is an HttpClientException, which the client logs and turns into an empty result: that does not change,
+     * but the log names the url.
+     */
+    @Test
+    void httpsUrlWithoutHostIsNamedInTheLog() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            Optional<String> result = Mono.from(jwksClient.load("idp", "https:///keys")).blockOptional();
+            assertTrue(result.isEmpty());
+            ILoggingEvent event = single(Level.ERROR);
+            assertEquals("Invalid JWKS URL [https:///keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://).", event.getFormattedMessage());
+            assertEquals(NoHostException.class.getName(), event.getThrowableProxy().getClassName());
+        }
+    }
+
+    @Test
+    void fetcherLogsTheHintAndFindsNoKeys() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            DefaultJwkSetFetcher fetcher = ctx.getBean(DefaultJwkSetFetcher.class);
+            Optional<JWKSet> jwkSet = Mono.from(fetcher.fetch("idp", "example.com/keys")).blockOptional();
+            // the cache-backed fetcher answers an empty JWK Set instead of an empty result
+            assertTrue(jwkSet.map(set -> set.getKeys().isEmpty()).orElse(true), jwkSet.toString());
+            assertEquals("Failed to retrieve JWK Set from example.com/keys: io.micronaut.context.exceptions.ConfigurationException: "
+                + "Invalid JWKS URL [example.com/keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
+                single(Level.WARN).getFormattedMessage());
+        }
+    }
+
+    @Test
+    void relativeUrlWithNamedServiceStillLoads() {
+        try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
+            try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.http.services.idp.url", provider.getURL().toString()))) {
+                JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+                assertEquals(JWKS, Mono.from(jwksClient.load("idp", "/keys")).block());
+            }
+        }
+    }
+
+    /**
+     * A service named after the provider but without a url: the failure is about the service, not the JWKS url.
+     */
+    @Test
+    void namedServiceWithoutUrlIsNotRewritten() {
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.http.services.idp.read-timeout", "5s"))) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("idp", "example.com/keys")).block());
+        }
+    }
+
+    @Test
+    void connectionFailureToAnAbsoluteUrlIsNotRewritten() {
+        String url = "http://localhost:" + SocketUtils.findAvailableTcpPort() + "/keys";
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertTrue(Mono.from(jwksClient.load("idp", url)).blockOptional().isEmpty());
+            assertEquals("Exception loading JWK from " + url, single(Level.ERROR).getFormattedMessage());
+        }
+    }
+
+    @Test
+    void connectionFailureWithAnotherSchemeIsNotRewritten() {
+        String url = "htps://localhost:" + SocketUtils.findAvailableTcpPort() + "/keys";
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertTrue(Mono.from(jwksClient.load("idp", url)).blockOptional().isEmpty());
+            assertEquals("Exception loading JWK from " + url, single(Level.ERROR).getFormattedMessage());
+        }
+    }
+
+    @Test
+    void failureFromTheNamedServiceIsNotRewritten() {
+        try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
+            try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.http.services.idp.url", provider.getURL().toString()))) {
+                JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+                assertTrue(Mono.from(jwksClient.load("idp", "/failing-keys")).blockOptional().isEmpty());
+                assertEquals("Exception loading JWK from /failing-keys", single(Level.ERROR).getFormattedMessage());
+            }
+        }
+    }
+
+    private ILoggingEvent single(Level level) {
+        List<ILoggingEvent> events = appender.list.stream().filter(e -> e.getLevel() == level).toList();
+        assertEquals(1, events.size(), events.toString());
+        return events.get(0);
+    }
+
+    @Requires(property = "spec.name", value = PROVIDER_SPEC)
+    @Controller
+    static class ProviderController {
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get("/keys")
+        String keys() {
+            return JWKS;
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get("/failing-keys")
+        HttpResponse<?> failingKeys() {
+            return HttpResponse.serverError();
+        }
+    }
+}
