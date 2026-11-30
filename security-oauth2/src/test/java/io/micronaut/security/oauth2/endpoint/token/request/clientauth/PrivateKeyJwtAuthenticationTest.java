@@ -21,8 +21,11 @@ import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.oauth2.client.clientcredentials.ClientCredentialsClient;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfiguration;
+import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.DefaultSecureEndpoint;
+import io.micronaut.security.oauth2.endpoint.SecureEndpoint;
 import io.micronaut.security.oauth2.endpoint.token.request.TokenEndpointClient;
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
@@ -36,6 +39,9 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
@@ -54,6 +60,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -168,19 +175,37 @@ class PrivateKeyJwtAuthenticationTest {
         }
     }
 
-    @Test
-    void localSigningWithSec1EcKey() throws Exception {
-        KeyPair keyPair = ecKeyPair("secp384r1");
+    @ParameterizedTest
+    @CsvSource({"secp256r1,ES256", "secp384r1,ES384", "secp521r1,ES512"})
+    void localSigningWithSec1EcKey(String curve, String algorithm) throws Exception {
+        KeyPair keyPair = ecKeyPair(curve);
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
-            config.put(PREFIX + "token.client-assertion.algorithm", "ES384");
+            config.put(PREFIX + "token.client-assertion.algorithm", algorithm);
             config.put(PREFIX + "token.client-assertion.private-key", pem("EC PRIVATE KEY", innerPrivateKey(keyPair.getPrivate().getEncoded())));
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 assertTokenResponse(ctx);
                 CapturedRequest request = captured(authServer);
                 assertPrivateKeyJwtRequest(request);
                 SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertEquals(algorithm, jwt.getHeader().getAlgorithm().getName());
                 assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    @Test
+    void localSigningWithRsaPssAlgorithm() throws Exception {
+        KeyPair keyPair = rsaKeyPair();
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "PS256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+                SignedJWT jwt = SignedJWT.parse(captured(authServer).form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertEquals("PS256", jwt.getHeader().getAlgorithm().getName());
+                assertTrue(jwt.verify(new RSASSAVerifier((RSAPublicKey) keyPair.getPublic())));
             }
         }
     }
@@ -298,51 +323,83 @@ class PrivateKeyJwtAuthenticationTest {
         }
     }
 
-    @Test
-    void localSigningWithoutPrivateKeyFails() {
-        Map<String, Object> config = new HashMap<>();
-        config.put(PREFIX + "client-id", CLIENT_ID);
-        config.put(PREFIX + "token.url", "https://idp.example/token");
-        config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
-        config.put(PREFIX + "token.client-assertion.algorithm", "RS256");
-        try (ApplicationContext ctx = ApplicationContext.run(config)) {
-            BeanInstantiationException e = assertThrows(BeanInstantiationException.class,
-                () -> ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)));
-            assertInstanceOf(ConfigurationException.class, rootCause(e));
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void localSigningWithoutPrivateKeyFails(String privateKey) {
+        Map<String, Object> config = localSigningConfig("RS256", privateKey);
+        ConfigurationException e = assertLocalSigningFails(config);
+        assertTrue(e.getMessage().contains("no client-assertion.private-key is configured"));
     }
 
     @Test
     void invalidPrivateKeyFailsWithoutLeakingKeyMaterial() {
         String invalidKey = "-----BEGIN PRIVATE KEY-----\nbm90LWEta2V5LWZpeHR1cmU=\n-----END PRIVATE KEY-----";
-        Map<String, Object> config = new HashMap<>();
-        config.put(PREFIX + "client-id", CLIENT_ID);
-        config.put(PREFIX + "token.url", "https://idp.example/token");
-        config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
-        config.put(PREFIX + "token.client-assertion.private-key", invalidKey);
-        try (ApplicationContext ctx = ApplicationContext.run(config)) {
-            BeanInstantiationException e = assertThrows(BeanInstantiationException.class,
-                () -> ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)));
-            Throwable cause = rootCauseOfType(e);
-            assertNotNull(cause);
-            assertFalse(cause.getMessage().contains("bm90LWEta2V5LWZpeHR1cmU"));
-        }
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", invalidKey));
+        assertFalse(e.getMessage().contains("bm90LWEta2V5LWZpeHR1cmU"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HS256", "RS999", "EdDSA"})
+    void unsupportedSigningAlgorithmFailsWithConfigurationError(String algorithm) {
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig(algorithm, "unused"));
+        assertTrue(e.getMessage().contains("Unsupported client assertion signing algorithm: " + algorithm));
     }
 
     @Test
-    void unsupportedSigningAlgorithmFailsWithConfigurationError() {
+    void ecKeyOfAnotherCurveFailsAtStartup() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp384r1");
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded())));
+        assertTrue(e.getMessage().contains("The private key cannot sign with the ES256 algorithm"));
+    }
+
+    @Test
+    void rsaKeyWithEcAlgorithmFailsAtStartup() throws Exception {
+        KeyPair keyPair = rsaKeyPair();
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256", pem("RSA PRIVATE KEY", innerPrivateKey(keyPair.getPrivate().getEncoded()))));
+        assertTrue(e.getMessage().contains("The ES256 algorithm requires an EC private key"));
+    }
+
+    @Test
+    void ecKeyWithRsaAlgorithmFailsAtStartup() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", pem("EC PRIVATE KEY", innerPrivateKey(keyPair.getPrivate().getEncoded()))));
+        assertTrue(e.getMessage().contains("The RS256 algorithm cannot sign with an EC private key"));
+    }
+
+    @Test
+    void unsupportedPemFormatFails() {
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", pem("ENCRYPTED PRIVATE KEY", new byte[] {1, 2, 3})));
+        assertTrue(e.getMessage().contains("Unsupported PEM private key format"));
+    }
+
+    @Test
+    void missingPrivateKeyResourceFails() {
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", "classpath:missing-client-assertion-key.pem"));
+        assertTrue(e.getMessage().contains("Private key resource not found: classpath:missing-client-assertion-key.pem"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "31, Expected DER tag 0x30 but found 0x31",
+        "30, Unexpected end of DER data",
+        "3080, Unsupported DER length encoding",
+        "30850101010101, Unsupported DER length encoding",
+        "3003020501, Invalid DER length",
+        "30060284ffffffff, Invalid DER length"
+    })
+    void malformedSec1KeyFails(String derHex, String expectedMessage) {
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256", pem("EC PRIVATE KEY", HexFormat.of().parseHex(derHex))));
+        assertTrue(e.getMessage().contains(expectedMessage), e.getMessage());
+    }
+
+    @Test
+    void privateKeyJwtWithoutClientAssertionConfigurationCreatesNoGenerator() {
         Map<String, Object> config = new HashMap<>();
         config.put(PREFIX + "client-id", CLIENT_ID);
         config.put(PREFIX + "token.url", "https://idp.example/token");
         config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
-        config.put(PREFIX + "token.client-assertion.algorithm", "HS256");
-        config.put(PREFIX + "token.client-assertion.private-key", "unused");
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
-            BeanInstantiationException e = assertThrows(BeanInstantiationException.class,
-                () -> ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)));
-            Throwable cause = rootCauseOfType(e);
-            assertNotNull(cause);
-            assertTrue(cause.getMessage().contains("Unsupported client assertion signing algorithm: HS256"));
+            assertTrue(ctx.findBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).isEmpty());
         }
     }
 
@@ -417,6 +474,84 @@ class PrivateKeyJwtAuthenticationTest {
                 assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
             }
         }
+    }
+
+    @Test
+    void localSigningIsUsedWhenRemoteSigningIsDisabledEvenIfTheApplicationProvidesAGenerator() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtApplicationSigning");
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertEquals(2, ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).size());
+                assertTokenResponse(ctx);
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    @Test
+    void endpointWithoutSupportedAuthenticationMethodsUsesClientSecretBasic() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = new HashMap<>();
+            config.put(PREFIX + "client-id", CLIENT_ID);
+            config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                SecureEndpoint endpoint = new SecureEndpoint() {
+                    @Override
+                    public String getUrl() {
+                        return tokenUrl(authServer);
+                    }
+
+                    @Override
+                    public @Nullable Set<String> getAuthenticationMethodsSupported() {
+                        return null;
+                    }
+                };
+                ClientCredentialsTokenRequestContext requestContext = new ClientCredentialsTokenRequestContext("read", endpoint, clientConfiguration);
+                TokenResponse response = Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext)).block();
+                assertNotNull(response);
+                CapturedRequest request = captured(authServer);
+                assertNotNull(request.authorization());
+                assertTrue(request.authorization().startsWith("Basic "));
+                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_ASSERTION));
+            }
+        }
+    }
+
+    @Test
+    void contractDefaultsKeepExistingImplementationsCompatible() {
+        ClientAssertionConfiguration defaults = new ClientAssertionConfiguration() { };
+        assertEquals(ClientAssertionConfiguration.DEFAULT_ALGORITHM, defaults.getAlgorithm());
+        assertEquals(ClientAssertionConfiguration.DEFAULT_LIFETIME, defaults.getLifetime());
+        assertTrue(defaults.getAudience().isEmpty());
+        assertTrue(defaults.getPrivateKey().isEmpty());
+        assertTrue(defaults.getKeyId().isEmpty());
+        assertTrue(defaults.getKeyName().isEmpty());
+        assertFalse(defaults.isRemoteSigningEnabled());
+        assertTrue(SecureEndpointConfiguration.builder().build().getClientAssertion().isEmpty());
+
+        Map<String, String> values = new HashMap<>();
+        SecureGrant grantWithoutAssertionSupport = new SecureGrant() {
+            @Override
+            public void setClientId(String clientId) {
+                values.put(KEY_CLIENT_ID, clientId);
+            }
+
+            @Override
+            public void setClientSecret(String clientSecret) {
+                values.put(KEY_CLIENT_SECRET, clientSecret);
+            }
+        };
+        grantWithoutAssertionSupport.setClientAssertion(REMOTE_ASSERTION);
+        grantWithoutAssertionSupport.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
+        assertTrue(values.isEmpty());
     }
 
     @Test
@@ -515,19 +650,37 @@ class PrivateKeyJwtAuthenticationTest {
         return new BigInteger(1, length).intValueExact();
     }
 
-    private static Throwable rootCause(Throwable e) {
-        Throwable cause = e;
-        while (cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return cause;
+    private static Map<String, Object> localSigningConfig(String algorithm, String privateKey) {
+        Map<String, Object> config = new HashMap<>();
+        config.put(PREFIX + "client-id", CLIENT_ID);
+        config.put(PREFIX + "token.url", "https://idp.example/token");
+        config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
+        config.put(PREFIX + "token.client-assertion.algorithm", algorithm);
+        config.put(PREFIX + "token.client-assertion.private-key", privateKey);
+        return config;
     }
 
-    private static @Nullable Throwable rootCauseOfType(Throwable e) {
+    private static ConfigurationException assertLocalSigningFails(Map<String, Object> config) {
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            BeanInstantiationException e = assertThrows(BeanInstantiationException.class,
+                () -> ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)));
+            ConfigurationException cause = configurationException(e);
+            assertNotNull(cause, "a ConfigurationException must cause the failure");
+            return cause;
+        }
+    }
+
+    private static KeyPair rsaKeyPair() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
+
+    private static @Nullable ConfigurationException configurationException(Throwable e) {
         Throwable cause = e;
         while (cause != null) {
-            if (cause instanceof ConfigurationException) {
-                return cause;
+            if (cause instanceof ConfigurationException configurationException) {
+                return configurationException;
             }
             cause = cause.getCause();
         }
@@ -559,6 +712,16 @@ class PrivateKeyJwtAuthenticationTest {
         public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
             assertEquals(CLIENT_ID, clientId);
             assertEquals(ISSUER_IDENTIFIER, issuerIdentifier);
+            return Mono.just(REMOTE_ASSERTION);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtApplicationSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class ApplicationClientAssertionGenerator implements ClientAssertionGenerator {
+        @Override
+        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
             return Mono.just(REMOTE_ASSERTION);
         }
     }

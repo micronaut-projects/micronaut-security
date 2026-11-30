@@ -20,6 +20,7 @@ import io.micronaut.context.Qualifier;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
 import org.jspecify.annotations.NonNull;
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MediaType;
@@ -203,7 +204,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
                 + "' client-assertion.audience must match the OpenID issuer identifier");
         }
         return issuerIdentifier.or(() -> audience)
-            .filter(value -> !value.isBlank())
+            .filter(StringUtils::hasText)
             .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientConfiguration.getName()
                 + "' uses private_key_jwt but no issuer identifier is configured; configure openid.issuer-identifier or token.client-assertion.audience"));
     }

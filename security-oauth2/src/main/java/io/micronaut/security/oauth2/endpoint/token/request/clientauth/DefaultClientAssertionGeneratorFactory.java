@@ -21,6 +21,7 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.JWSSigner;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.annotation.EachBean;
@@ -31,6 +32,7 @@ import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.context.exceptions.DisabledBeanException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.io.ResourceResolver;
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
@@ -45,13 +47,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.RSAPrivateKey;
-import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPrivateKeySpec;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -60,6 +60,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -102,48 +104,72 @@ public class DefaultClientAssertionGeneratorFactory {
     @EachBean(OauthClientConfiguration.class)
     ClientAssertionGenerator clientAssertionGenerator(@Parameter OauthClientConfiguration clientConfiguration) {
         String clientName = clientConfiguration.getName();
-        String authMethod = clientConfiguration.getToken()
-            .flatMap(SecureEndpointConfiguration::getAuthenticationMethod)
-            .orElse(null);
-        if (!AuthenticationMethods.PRIVATE_KEY_JWT.equals(authMethod)) {
-            throw new DisabledBeanException("OAuth client '" + clientName + "' does not use private_key_jwt authentication");
-        }
-        ClientAssertionConfiguration config = clientConfiguration.getToken()
-            .flatMap(SecureEndpointConfiguration::getClientAssertion)
-            .orElseThrow(() -> new DisabledBeanException("OAuth client '" + clientName + "' uses private_key_jwt but has no client-assertion configuration"));
-        if (config.isRemoteSigningEnabled()) {
-            throw new DisabledBeanException("OAuth client '" + clientName + "' uses remote signing for the client assertion");
-        }
+        ClientAssertionConfiguration config = localSigningConfiguration(clientConfiguration);
         String privateKey = config.getPrivateKey()
-            .filter(key -> !key.isBlank())
+            .filter(StringUtils::hasText)
             .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientName + "' uses private_key_jwt with local signing but no client-assertion.private-key is configured"));
-        String algorithm = config.getAlgorithm();
+        JWSAlgorithm algorithm;
         JWSSigner signer;
         try {
+            algorithm = parseAlgorithm(config.getAlgorithm());
             signer = createSigner(loadPemContent(privateKey), algorithm);
-        } catch (GeneralSecurityException | JOSEException | IOException | IllegalArgumentException | ClassCastException e) {
+        } catch (GeneralSecurityException | JOSEException | IOException | IllegalArgumentException e) {
             throw new ConfigurationException("Failed to create the client assertion signer of OAuth client '" + clientName + "': " + e.getMessage(), e);
         }
         if (LOG.isDebugEnabled()) {
             LOG.debug("Created a ClientAssertionGenerator for OAuth client '{}' signing with a local private key", clientName);
         }
         return new DefaultClientAssertionGenerator(signer,
-            JWSAlgorithm.parse(algorithm),
+            algorithm,
             config.getKeyId().orElse(null),
             config.getLifetime());
     }
 
-    private static JWSSigner createSigner(String pemContent, String algorithm) throws GeneralSecurityException, JOSEException {
-        if (isRsa(algorithm)) {
-            return new RSASSASigner(parsePrivateKey(pemContent, algorithm));
-        } else if (algorithm.startsWith("ES")) {
-            return new ECDSASigner((ECPrivateKey) parsePrivateKey(pemContent, algorithm));
+    /**
+     * @return The client assertion configuration of a client signing with a local private key
+     * @throws DisabledBeanException if the client does not use {@code private_key_jwt} with local signing
+     */
+    private static ClientAssertionConfiguration localSigningConfiguration(OauthClientConfiguration clientConfiguration) {
+        String clientName = clientConfiguration.getName();
+        Optional<SecureEndpointConfiguration> token = clientConfiguration.getToken();
+        String authMethod = token.flatMap(SecureEndpointConfiguration::getAuthenticationMethod).orElse(null);
+        if (!AuthenticationMethods.PRIVATE_KEY_JWT.equals(authMethod)) {
+            throw new DisabledBeanException("OAuth client '" + clientName + "' does not use private_key_jwt authentication");
         }
-        throw new IllegalArgumentException("Unsupported client assertion signing algorithm: " + algorithm);
+        ClientAssertionConfiguration config = token.flatMap(SecureEndpointConfiguration::getClientAssertion)
+            .orElseThrow(() -> new DisabledBeanException("OAuth client '" + clientName + "' uses private_key_jwt but has no client-assertion configuration"));
+        if (config.isRemoteSigningEnabled()) {
+            throw new DisabledBeanException("OAuth client '" + clientName + "' uses remote signing for the client assertion");
+        }
+        return config;
     }
 
-    private static boolean isRsa(String algorithm) {
-        return algorithm.startsWith("RS") || algorithm.startsWith("PS");
+    private static JWSAlgorithm parseAlgorithm(String algorithm) {
+        JWSAlgorithm jwsAlgorithm = JWSAlgorithm.parse(algorithm);
+        if (!isRsa(jwsAlgorithm) && !JWSAlgorithm.Family.EC.contains(jwsAlgorithm)) {
+            throw new IllegalArgumentException("Unsupported client assertion signing algorithm: " + algorithm);
+        }
+        return jwsAlgorithm;
+    }
+
+    private static boolean isRsa(JWSAlgorithm algorithm) {
+        return JWSAlgorithm.Family.RSA.contains(algorithm);
+    }
+
+    private static JWSSigner createSigner(String pemContent, JWSAlgorithm algorithm) throws GeneralSecurityException, JOSEException {
+        PrivateKey privateKey = parsePrivateKey(pemContent, algorithm);
+        JWSSigner signer;
+        if (isRsa(algorithm)) {
+            signer = new RSASSASigner(privateKey);
+        } else if (privateKey instanceof ECPrivateKey ecPrivateKey) {
+            signer = new ECDSASigner(ecPrivateKey);
+        } else {
+            throw new IllegalArgumentException("The " + algorithm + " algorithm requires an EC private key");
+        }
+        if (!signer.supportedJWSAlgorithms().contains(algorithm)) {
+            throw new IllegalArgumentException("The private key cannot sign with the " + algorithm + " algorithm");
+        }
+        return signer;
     }
 
     private String loadPemContent(String privateKeyConfig) throws IOException {
@@ -157,7 +183,7 @@ public class DefaultClientAssertionGeneratorFactory {
         }
     }
 
-    private static PrivateKey parsePrivateKey(String pemContent, String algorithm) throws GeneralSecurityException {
+    private static PrivateKey parsePrivateKey(String pemContent, JWSAlgorithm algorithm) throws GeneralSecurityException {
         String pem = pemContent.trim();
         if (pem.contains(PKCS8_HEADER)) {
             KeyFactory keyFactory = KeyFactory.getInstance(isRsa(algorithm) ? "RSA" : "EC");
@@ -195,27 +221,20 @@ public class DefaultClientAssertionGeneratorFactory {
     /**
      * Parses an RFC 5915 {@code ECPrivateKey} structure: version, privateKey. The curve is derived from the algorithm.
      */
-    private static ECPrivateKey parseSec1EcPrivateKey(byte[] der, String algorithm) throws GeneralSecurityException {
+    private static ECPrivateKey parseSec1EcPrivateKey(byte[] der, JWSAlgorithm algorithm) throws GeneralSecurityException {
         DerReader reader = new DerReader(der);
         reader.expectTag(DER_SEQUENCE);
         reader.readLength();
         reader.readPositiveInteger();
         byte[] privateKey = reader.readOctetString();
+        // Nimbus returns null for algorithms other than ES*
+        Set<Curve> curves = Curve.forJWSAlgorithm(algorithm);
+        if (curves == null) {
+            throw new IllegalArgumentException("The " + algorithm + " algorithm cannot sign with an EC private key");
+        }
+        ECParameterSpec curve = curves.iterator().next().toECParameterSpec();
         return (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(
-            new ECPrivateKeySpec(new BigInteger(1, privateKey), ecParameterSpec(algorithm)));
-    }
-
-    private static ECParameterSpec ecParameterSpec(String algorithm) throws GeneralSecurityException {
-        String curveName = switch (algorithm) {
-            case "ES256" -> "secp256r1";
-            case "ES384" -> "secp384r1";
-            case "ES512" -> "secp521r1";
-            case "ES256K" -> "secp256k1";
-            default -> throw new IllegalArgumentException("Unsupported EC signing algorithm: " + algorithm);
-        };
-        AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC");
-        parameters.init(new ECGenParameterSpec(curveName));
-        return parameters.getParameterSpec(ECParameterSpec.class);
+            new ECPrivateKeySpec(new BigInteger(1, privateKey), curve));
     }
 
     private static byte[] decodePem(String pem) {
