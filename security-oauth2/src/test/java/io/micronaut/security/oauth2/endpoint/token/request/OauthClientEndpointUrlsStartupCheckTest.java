@@ -1,0 +1,250 @@
+package io.micronaut.security.oauth2.endpoint.token.request;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanContext;
+import io.micronaut.context.annotation.Replaces;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.event.BeanCreatedEvent;
+import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.http.client.HttpClient;
+import io.micronaut.inject.qualifiers.Qualifiers;
+import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
+import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
+import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
+import jakarta.inject.Singleton;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class OauthClientEndpointUrlsStartupCheckTest {
+
+    private static final String SPEC_NAME = "OauthClientEndpointUrlsStartupCheckTest";
+    private static final String PREFIX = "micronaut.security.oauth2.clients.acme.";
+
+    private final Logger logger = (Logger) LoggerFactory.getLogger(OauthClientEndpointUrlsStartupCheck.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+
+    @BeforeEach
+    void attachAppender() {
+        appender.start();
+        logger.addAppender(appender);
+    }
+
+    @AfterEach
+    void detachAppender() {
+        logger.detachAppender(appender);
+        appender.stop();
+    }
+
+    @Test
+    void tokenUrlWithoutSchemeIsReportedOnce() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "idp.example.com/oauth/token")))) {
+            assertTrue(ctx.isRunning());
+            assertEquals(List.of("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [idp.example.com/oauth/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
+                + "or configure micronaut.http.services.acme.url if the value is meant as a relative path."), warnings());
+            HttpClientCreations creations = ctx.getBean(HttpClientCreations.class);
+            assertEquals(0, creations.count.get(), "the check must not create an HTTP client");
+
+            // control: the listener sees the client the first token request creates
+            OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName("acme"));
+            TokenEndpointClient tokenEndpointClient = ctx.getBean(TokenEndpointClient.class);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", clientConfiguration.getTokenEndpoint(), clientConfiguration);
+            assertThrows(ConfigurationException.class, () -> Mono.from(tokenEndpointClient.sendRequest(context)).block());
+            assertEquals(1, creations.count.get());
+        }
+    }
+
+    @Test
+    void absoluteUrlsAreNotReported() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of(
+            "token.url", "https://idp.example.com/oauth/token",
+            "authorization.url", "HTTP://idp.example.com/oauth/authorize")))) {
+            assertTrue(ctx.containsBean(OauthClientEndpointUrlsStartupCheck.class));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void relativeUrlWithNamedServiceIsNotReported() {
+        Map<String, Object> config = config(Map.of("token.url", "/oauth/token"));
+        config.put("micronaut.http.services.acme.url", "https://idp.example.com");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.containsBean(OauthClientEndpointUrlsStartupCheck.class));
+            assertEquals(List.of(), warnings());
+            assertEquals(0, ctx.getBean(HttpClientCreations.class).count.get(), "the check must not create an HTTP client");
+        }
+    }
+
+    @Test
+    void hostAndPortWithNamedServiceIsReported() {
+        Map<String, Object> config = config(Map.of("token.url", "localhost:8080/token"));
+        config.put("micronaut.http.services.acme.url", "https://idp.example.com");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertEquals(1, warnings().size(), warnings().toString());
+            assertTrue(warnings().get(0).contains("token.url is set to [localhost:8080/token]"));
+        }
+    }
+
+    @Test
+    void disabledClientIsNotReported() {
+        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
+        config.put(PREFIX + "enabled", false);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.containsBean(OauthClientEndpointUrlsStartupCheck.class));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void clientWithoutTokenConfigurationIsNotReported() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("client-credentials.enabled", true)))) {
+            assertTrue(ctx.containsBean(OauthClientEndpointUrlsStartupCheck.class));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void eachOffendingPropertyIsReported() {
+        Map<String, Object> config = config(Map.of(
+            "token.url", "idp.example.com/oauth/token",
+            "authorization.url", "idp.example.com/oauth/authorize",
+            "openid.token.url", "localhost:8080/token",
+            "openid.authorization.url", "/authorize"));
+        config.put("micronaut.security.oauth2.openid.fetch-configuration", false);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.isRunning());
+            List<String> warnings = warnings();
+            assertEquals(4, warnings.size(), warnings.toString());
+            assertTrue(warnings.contains("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.authorization.url is set to [idp.example.com/oauth/authorize], "
+                + "which is not an absolute http or https URL. The browser would resolve the login redirect against this application instead of the provider. "
+                + "Set a URL which starts with https:// (or http://)."), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.openid.authorization.url is set to [/authorize], ")), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.openid.token.url is set to [localhost:8080/token], ")), warnings.toString());
+            assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [idp.example.com/oauth/token], ")), warnings.toString());
+        }
+    }
+
+    @Test
+    void camelCaseClientNameIsShownAsTheKeyWhichBinds() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("spec.name", SPEC_NAME);
+        config.put("micronaut.security.oauth2.clients.myProvider.client-id", "client-id-fixture");
+        config.put("micronaut.security.oauth2.clients.myProvider.token.url", "idp.example.com/oauth/token");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertEquals(1, warnings().size(), warnings().toString());
+            assertTrue(warnings().get(0).startsWith("OAuth 2.0 client [my-provider]: micronaut.security.oauth2.clients.my-provider.token.url is set to"), warnings().get(0));
+            assertTrue(warnings().get(0).contains("configure micronaut.http.services.my-provider.url if"), warnings().get(0));
+        }
+        // the hyphenated service key is the one which applies to that client
+        config.put("micronaut.http.services.my-provider.url", "https://idp.example.com");
+        appender.list.clear();
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void checkIsAbsentWhenTheTokenEndpointClientIsReplaced() {
+        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
+        config.put("spec.name", SPEC_NAME + "Replaced");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.isRunning());
+            assertInstanceOf(CustomTokenEndpointClient.class, ctx.getBean(TokenEndpointClient.class));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void programmaticClientConfigurationAndFailingConfigurationDoNotBreakTheCheck() {
+        OauthClientConfiguration failing = Mockito.mock(OauthClientConfiguration.class);
+        Mockito.when(failing.isEnabled()).thenReturn(true);
+        Mockito.when(failing.getName()).thenThrow(new IllegalStateException("broken"));
+        OauthClientConfiguration built = OauthClientConfiguration.builder()
+            .name("built")
+            .clientId("client-id-fixture")
+            .token("idp.example.com/oauth/token")
+            .authorization("/oauth/authorize")
+            .build();
+        DefaultTokenEndpointClient tokenEndpointClient = new DefaultTokenEndpointClient((BeanContext) null, () -> null);
+        new OauthClientEndpointUrlsStartupCheck(List.of(failing, built), () -> tokenEndpointClient);
+        assertEquals(List.of(
+            "OAuth 2.0 client [built]: the token.url setting of the client configuration is set to [idp.example.com/oauth/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
+                + "or configure micronaut.http.services.built.url if the value is meant as a relative path.",
+            "OAuth 2.0 client [built]: the authorization.url setting of the client configuration is set to [/oauth/authorize], "
+                + "which is not an absolute http or https URL. The browser would resolve the login redirect against this application instead of the provider. "
+                + "Set a URL which starts with https:// (or http://)."), warnings());
+    }
+
+    @Test
+    void unresolvableTokenEndpointClientDoesNotBreakTheCheck() {
+        OauthClientConfiguration built = OauthClientConfiguration.builder()
+            .name("built")
+            .clientId("client-id-fixture")
+            .token("idp.example.com/oauth/token")
+            .build();
+        new OauthClientEndpointUrlsStartupCheck(List.of(built), () -> {
+            throw new IllegalStateException("several token endpoint clients");
+        });
+        assertEquals(List.of(), warnings());
+    }
+
+    private List<String> warnings() {
+        return appender.list.stream()
+            .filter(e -> e.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage)
+            .toList();
+    }
+
+    private static Map<String, Object> config(Map<String, Object> clientProperties) {
+        Map<String, Object> config = new HashMap<>();
+        config.put("spec.name", SPEC_NAME);
+        config.put(PREFIX + "client-id", "client-id-fixture");
+        config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+        clientProperties.forEach((key, value) -> config.put(PREFIX + key, value));
+        return config;
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME)
+    @Singleton
+    static class HttpClientCreations implements BeanCreatedEventListener<HttpClient> {
+        final AtomicInteger count = new AtomicInteger();
+
+        @Override
+        public HttpClient onCreated(BeanCreatedEvent<HttpClient> event) {
+            count.incrementAndGet();
+            return event.getBean();
+        }
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME + "Replaced")
+    @Replaces(DefaultTokenEndpointClient.class)
+    @Singleton
+    static class CustomTokenEndpointClient implements TokenEndpointClient {
+        @Override
+        public <G, R extends TokenResponse> Publisher<R> sendRequest(TokenRequestContext<G, R> requestContext) {
+            return Mono.empty();
+        }
+    }
+}

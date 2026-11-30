@@ -1,0 +1,278 @@
+package io.micronaut.security.oauth2.endpoint.token.request;
+
+import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.core.io.socket.SocketUtils;
+import io.micronaut.discovery.exceptions.NoAvailableServiceException;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.MediaType;
+import io.micronaut.http.annotation.Consumes;
+import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.annotation.Post;
+import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.exceptions.HttpClientException;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.http.client.exceptions.NoHostException;
+import io.micronaut.inject.qualifiers.Qualifiers;
+import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
+import io.micronaut.security.oauth2.endpoint.DefaultSecureEndpoint;
+import io.micronaut.security.oauth2.endpoint.SecureEndpoint;
+import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
+import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
+import io.micronaut.security.rules.SecurityRule;
+import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Mono;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A token endpoint url which is not an absolute http or https url fails with a {@link ConfigurationException} which
+ * names the client, the setting and the value, instead of an exception which names none of them.
+ */
+class DefaultTokenEndpointClientUrlErrorTest {
+
+    private static final String PROVIDER_SPEC = "DefaultTokenEndpointClientUrlErrorTestProvider";
+    private static final String ACCESS_TOKEN = "access-token-fixture-not-a-secret";
+
+    @Test
+    void tokenUrlWithoutSchemeNamesClientPropertyAndValue() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "idp.example.com/oauth/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertEquals("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): the URL has no scheme, so the request cannot be sent to any host. "
+                    + "Set an absolute URL which starts with https:// (or http://), for example [https://idp.example.com/oauth/token]. "
+                    + "A URL without a scheme is only valid as a path relative to micronaut.http.services.acme.url, which is not configured.",
+                e.getMessage());
+            assertInstanceOf(NoAvailableServiceException.class, e.getCause());
+        }
+    }
+
+    @Test
+    void tokenUrlWithLeadingSlashHasNoExample() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "/oauth/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertEquals("Invalid token endpoint URL [/oauth/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): the URL has no scheme, so the request cannot be sent to any host. "
+                    + "Set an absolute URL which starts with https:// (or http://). "
+                    + "A URL without a scheme is only valid as a path relative to micronaut.http.services.acme.url, which is not configured.",
+                e.getMessage());
+        }
+    }
+
+    @Test
+    void hostAndPortWithoutSchemeNamesClientPropertyAndValue() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "localhost:8080/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertEquals("Invalid token endpoint URL [localhost:8080/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
+                    + "Set a URL which starts with https:// (or http://), for example [https://localhost:8080/token].",
+                e.getMessage());
+            // Micronaut HTTP Client 5.2 fails with a NullPointerException for an opaque url; NoHostException is the documented failure
+            assertTrue(e.getCause() instanceof NullPointerException || e.getCause() instanceof NoHostException, e.getCause().toString());
+        }
+    }
+
+    @Test
+    void httpsUrlWithoutHost() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "https:///oauth/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertEquals("Invalid token endpoint URL [https:///oauth/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
+                    + "Set a URL which starts with https:// (or http://).",
+                e.getMessage());
+            assertInstanceOf(NoHostException.class, e.getCause());
+        }
+    }
+
+    @Test
+    void credentialsInTheValueAreNotEchoed() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "user:fixture-password@idp.example.com/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertFalse(e.getMessage().contains("fixture-password"), e.getMessage());
+            assertFalse(e.getMessage().contains("user:"), e.getMessage());
+            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [***@idp.example.com/token] for OAuth 2.0 client [acme]"), e.getMessage());
+        }
+    }
+
+    @Test
+    void openIdTokenUrlIsNamedWhenItIsTheSource() {
+        Map<String, Object> config = clientConfig("openid.token.url", "idp.example.com/oauth/token");
+        config.put("micronaut.security.oauth2.openid.fetch-configuration", false);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            ConfigurationException e = assertConfigurationException(ctx, endpoint("idp.example.com/oauth/token"));
+            assertTrue(e.getMessage().contains("(micronaut.security.oauth2.clients.acme.openid.token.url)"), e.getMessage());
+        }
+    }
+
+    @Test
+    void providerMetadataIsNamedWhenNoPropertyMatches() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "https://idp.example.com/oauth/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, endpoint("idp.example.com/metadata/token"));
+            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [idp.example.com/metadata/token] for OAuth 2.0 client [acme] "
+                + "(the token_endpoint of the OpenID provider metadata): "), e.getMessage());
+        }
+    }
+
+    @Test
+    void programmaticClientConfigurationHasNoPropertyName() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            OauthClientConfiguration clientConfiguration = OauthClientConfiguration.builder()
+                .name("built")
+                .clientId("client-id-fixture")
+                .token("idp.example.com/oauth/token")
+                .build();
+            TokenEndpointClient client = ctx.getBean(TokenEndpointClient.class);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", clientConfiguration.getTokenEndpoint(), clientConfiguration);
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(client.sendRequest(context)).block());
+            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [built] "
+                + "(the token.url setting of the client configuration): "), e.getMessage());
+        }
+    }
+
+    @Test
+    void relativeUrlWithNamedServiceStillWorks() {
+        try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
+            Map<String, Object> config = clientConfig("token.url", "/oauth/token");
+            config.put("micronaut.http.services.acme.url", provider.getURL().toString());
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                TokenResponse response = send(ctx, tokenEndpoint(ctx));
+                assertNotNull(response);
+                assertEquals(ACCESS_TOKEN, response.getAccessToken());
+            }
+        }
+    }
+
+    @Test
+    void failureFromTheNamedServiceIsNotRewritten() {
+        try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
+            Map<String, Object> config = clientConfig("token.url", "/oauth/failing-token");
+            config.put("micronaut.http.services.acme.url", provider.getURL().toString());
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                SecureEndpoint endpoint = tokenEndpoint(ctx);
+                assertThrows(HttpClientResponseException.class, () -> send(ctx, endpoint));
+            }
+        }
+    }
+
+    /**
+     * A service named after the client but without a url: the failure is about the service, not the token endpoint url.
+     */
+    @Test
+    void namedServiceWithoutUrlIsNotRewritten() {
+        Map<String, Object> config = clientConfig("token.url", "idp.example.com/oauth/token");
+        config.put("micronaut.http.services.acme.read-timeout", "5s");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            SecureEndpoint endpoint = tokenEndpoint(ctx);
+            assertThrows(NoAvailableServiceException.class, () -> send(ctx, endpoint));
+        }
+    }
+
+    @Test
+    void connectionFailureToAnAbsoluteUrlIsNotRewritten() {
+        String url = "http://localhost:" + SocketUtils.findAvailableTcpPort() + "/oauth/token";
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", url))) {
+            SecureEndpoint endpoint = tokenEndpoint(ctx);
+            HttpClientException e = assertThrows(HttpClientException.class, () -> send(ctx, endpoint));
+            assertFalse(e instanceof NoHostException);
+        }
+    }
+
+    /**
+     * A scheme other than http or https: the client tries to connect, and the connection failure is not rewritten.
+     */
+    @Test
+    void connectionFailureWithAnotherSchemeIsNotRewritten() {
+        String url = "htps://localhost:" + SocketUtils.findAvailableTcpPort() + "/oauth/token";
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", url))) {
+            SecureEndpoint endpoint = tokenEndpoint(ctx);
+            assertThrows(HttpClientException.class, () -> send(ctx, endpoint));
+        }
+    }
+
+    @Test
+    void callerSuppliedClientWithBaseUrlAndRelativeEndpointStillWorks() {
+        try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
+            try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "/oauth/token"));
+                 HttpClient httpClient = HttpClient.create(provider.getURL())) {
+                DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(httpClient);
+                ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
+                TokenResponse response = Mono.from(client.sendRequest(context)).block();
+                assertNotNull(response);
+                assertEquals(ACCESS_TOKEN, response.getAccessToken());
+            }
+        }
+    }
+
+    @Test
+    void callerSuppliedClientWithoutBaseUrl() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "idp.example.com/oauth/token"));
+             HttpClient httpClient = HttpClient.create(null)) {
+            DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(httpClient);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(client.sendRequest(context)).block());
+            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [acme] "), e.getMessage());
+        }
+    }
+
+    private static Map<String, Object> clientConfig(String urlProperty, String url) {
+        Map<String, Object> config = new HashMap<>();
+        config.put("spec.name", "DefaultTokenEndpointClientUrlErrorTest");
+        config.put("micronaut.security.oauth2.clients.acme.client-id", "client-id-fixture");
+        config.put("micronaut.security.oauth2.clients.acme.client-secret", "client-secret-fixture-not-a-secret");
+        config.put("micronaut.security.oauth2.clients.acme." + urlProperty, url);
+        return config;
+    }
+
+    private static OauthClientConfiguration clientConfiguration(ApplicationContext ctx) {
+        return ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName("acme"));
+    }
+
+    private static SecureEndpoint tokenEndpoint(ApplicationContext ctx) {
+        return clientConfiguration(ctx).getTokenEndpoint();
+    }
+
+    private static SecureEndpoint endpoint(String url) {
+        return new DefaultSecureEndpoint(url, Set.of(AuthenticationMethods.CLIENT_SECRET_BASIC));
+    }
+
+    private static TokenResponse send(ApplicationContext ctx, SecureEndpoint endpoint) {
+        TokenEndpointClient client = ctx.getBean(TokenEndpointClient.class);
+        return Mono.from(client.sendRequest(new ClientCredentialsTokenRequestContext("read", endpoint, clientConfiguration(ctx)))).block();
+    }
+
+    private static ConfigurationException assertConfigurationException(ApplicationContext ctx, SecureEndpoint endpoint) {
+        return assertThrows(ConfigurationException.class, () -> send(ctx, endpoint));
+    }
+
+    @Requires(property = "spec.name", value = PROVIDER_SPEC)
+    @Controller
+    static class ProviderController {
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+        @Post("/oauth/token")
+        Map<String, Object> token() {
+            return Map.of("access_token", ACCESS_TOKEN, "token_type", "Bearer", "expires_in", 3600);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+        @Post("/oauth/failing-token")
+        HttpResponse<?> failingToken() {
+            return HttpResponse.serverError();
+        }
+    }
+}
