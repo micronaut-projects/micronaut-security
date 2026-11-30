@@ -39,6 +39,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * IndieAuth fails closed when state, PKCE or the request persistence are not available.
@@ -83,6 +84,15 @@ class IndieAuthPrerequisitesTest {
             assertFalse(IndieAuthApp.isLoggedIn(callback));
         }
         assertEquals(0, web.requests("GET /alice/"));
+    }
+
+    @Test
+    void secureRequestCookieWhenConfigured() {
+        try (IndieAuthApp app = new IndieAuthApp(Map.of("micronaut.security.indieauth.cookie.cookie-secure", true))) {
+            String setCookie = IndieAuthLoginTest.requestCookieHeader(app.login(web.url("/alice/")));
+            assertTrue(setCookie.contains("Secure"), setCookie);
+            assertTrue(setCookie.toLowerCase(java.util.Locale.ROOT).contains("httponly"), setCookie);
+        }
     }
 
     @Test

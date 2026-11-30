@@ -25,7 +25,7 @@ The login route:
 
 . Validates and canonicalizes the profile URL: the scheme and host are lowercased, a missing path becomes `/`, and a URL with a fragment, user information, a port, dot segments or an IP address host is refused.
 . Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element.
-. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL without query or fragment, and a prefix of the metadata URL.
+. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL (or `http` with `allow-http`) without query or fragment, and a prefix of the metadata URL.
 . Without metadata, falls back to an `authorization_endpoint` link, unless `legacy-discovery` is `false`.
 . Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.
 

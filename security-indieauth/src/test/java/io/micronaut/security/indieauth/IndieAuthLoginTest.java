@@ -87,6 +87,19 @@ class IndieAuthLoginTest {
         assertNotNull(response.getCookies().get("OAUTH2_STATE"));
         assertNotNull(response.getCookies().get("OAUTH2_PKCE"));
         assertNotNull(response.getCookies().get("INDIEAUTH_REQUEST"));
+        String setCookie = requestCookieHeader(response);
+        assertTrue(setCookie.toLowerCase(java.util.Locale.ROOT).contains("httponly"), setCookie);
+        assertTrue(setCookie.contains("Path=/"), setCookie);
+        assertTrue(setCookie.contains("Max-Age=300"), setCookie);
+        // a strict cookie would not be sent with the cross-site redirect back from the authorization server
+        assertFalse(setCookie.contains("SameSite=Strict"), setCookie);
+    }
+
+    static String requestCookieHeader(HttpResponse<?> response) {
+        return response.getHeaders().getAll(HttpHeaders.SET_COOKIE).stream()
+            .filter(header -> header.startsWith("INDIEAUTH_REQUEST="))
+            .findFirst()
+            .orElseThrow();
     }
 
     @Test

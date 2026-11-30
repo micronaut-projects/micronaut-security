@@ -343,6 +343,33 @@ class IndieAuthCallbackTest {
         IndieAuthRequest forged = new IndieAuthRequest(URI.create(web.url("/alice/")),
             URI.create(otherServer.authorizationEndpoint()), authServer.issuer());
         assertLoginFailed(finish(flow.withCookie(Cookie.of("INDIEAUTH_REQUEST", forged.encode()))));
-        assertEquals(1, web.requests("POST /other/auth"), "the code was sent to the endpoint of the cookie");
+        // precondition, not a guarantee: the cookie is unsigned, so the code reaches the endpoint it names (when the
+        // IndieAuthUrlValidator allows it, see IndieAuthSsrfTest), and the confirmation is what refuses the sign-in
+        assertEquals(1, web.requests("POST /other/auth"), "Mallory's server answered that the user is Alice");
+    }
+
+    @Test
+    void returnedLegacyMeForAServerWithAnIssuerIsRejected() {
+        // the authorization endpoint is the same, but the returned profile URL does not confirm the issuer
+        web.html("/alice/legacy/", "<html><head><link rel=\"authorization_endpoint\" href=\"/as/auth\"></head></html>");
+        authServer.me = web.url("/alice/legacy/");
+        assertLoginFailed(finish(start("/alice/", authServer)));
+    }
+
+    @Test
+    void replayedCallbackIsRefusedByTheOneTimeCode() {
+        // the cookies stay valid for their lifetime; a replayed callback is refused because the server redeems a
+        // code only once (section 5.2.1)
+        Flow flow = start("/alice/", authServer);
+        assertTrue(IndieAuthApp.isLoggedIn(finish(flow)));
+        app.events.reset();
+        assertLoginFailed(finish(flow));
+        assertEquals(2, web.requests("POST /as/auth"));
+    }
+
+    @Test
+    void oversizedRedemptionIsRejected() {
+        authServer.redemptionBody = "{\"me\":\"" + web.url("/alice/") + "\",\"padding\":\"" + "x".repeat(1024 * 1024) + "\"}";
+        assertLoginFailed(finish(start("/alice/", authServer)));
     }
 }

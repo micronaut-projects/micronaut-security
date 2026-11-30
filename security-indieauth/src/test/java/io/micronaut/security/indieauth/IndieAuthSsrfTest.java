@@ -30,6 +30,7 @@ import java.net.URI;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * Requests to user supplied URLs must not reach internal addresses.
@@ -118,6 +119,27 @@ class IndieAuthSsrfTest {
             assertLoginFailed(app.login(web.url("/alice/")));
         }
         assertEquals(0, web.requests("GET /internal/metadata"));
+    }
+
+    @Test
+    void redemptionIsNotSentToABlockedEndpointOfATamperedRequest() {
+        // the request cookie is unsigned: the redemption POST must still go through the validator
+        IndieWeb.AuthServer authServer = web.authServer("/as/");
+        web.profileWithMetadata("/alice/", authServer);
+        web.route("POST", "/internal/auth", (request, form) -> reactor.core.publisher.Mono.just(HttpResponse.ok()));
+        try (IndieAuthApp app = new IndieAuthApp(Map.of(VALIDATOR, "internal"))) {
+            HttpResponse<?> login = app.login(web.url("/alice/"));
+            assertEquals(HttpStatus.FOUND, login.status());
+            java.util.List<io.micronaut.http.cookie.Cookie> cookies = new java.util.ArrayList<>(IndieAuthApp.cookies(login).stream()
+                .filter(cookie -> !cookie.getName().equals("INDIEAUTH_REQUEST")).toList());
+            cookies.add(io.micronaut.http.cookie.Cookie.of("INDIEAUTH_REQUEST", new IndieAuthRequest(URI.create(web.url("/alice/")),
+                URI.create(web.url("/internal/auth")), authServer.issuer()).encode()));
+            String callback = IndieAuthApp.location(authServer.authorizeResponse(io.micronaut.http.HttpRequest.GET(IndieAuthApp.location(login))));
+            HttpResponse<?> response = app.callback(callback, cookies);
+            assertLoginFailed(response);
+            assertFalse(IndieAuthApp.isLoggedIn(response));
+        }
+        assertEquals(0, web.requests("POST /internal/auth"));
     }
 
     @Test

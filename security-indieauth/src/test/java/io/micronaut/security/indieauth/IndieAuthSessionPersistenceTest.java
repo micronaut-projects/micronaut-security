@@ -64,8 +64,12 @@ class IndieAuthSessionPersistenceTest {
         String callback = IndieAuthApp.location(authServer.authorizeResponse(HttpRequest.GET(IndieAuthApp.location(login))));
 
         assertTrue(IndieAuthApp.isLoggedIn(app.callback(callback, cookies)));
-        // the request is removed from the session once read
+        // the request is removed from the session once read: even a server that redeems the code again,
+        // with the state and PKCE cookies still present, does not sign the user in a second time
+        authServer.me = web.url("/alice/");
+        authServer.acceptAnyCode = true;
         assertFalse(IndieAuthApp.isLoggedIn(app.callback(callback, cookies)));
+        assertEquals(1, web.requests("POST /as/auth"), "the replayed code was not redeemed");
         // without the session cookie there is no request
         assertFalse(IndieAuthApp.isLoggedIn(app.callback(callback, cookies.stream().filter(c -> !c.getName().equals("SESSION")).toList())));
     }
