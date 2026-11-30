@@ -68,7 +68,8 @@ import java.util.concurrent.TimeoutException;
  * {@code /oauth/callback/indieauth}.
  *
  * <p>The login discovers the authorization server of the profile URL and redirects to it with PKCE ({@code S256}),
- * {@code state} and {@code me}. The callback checks {@code state} and {@code iss}, redeems the code at the
+ * {@code state} and {@code me}. A login started from another site (a {@code Sec-Fetch-Site: cross-site} request) is
+ * refused, so that a page cannot sign its visitors in with a profile URL of its choice. The callback checks {@code state} and {@code iss}, redeems the code at the
  * authorization endpoint, and confirms that the authorization endpoint of the returned profile URL is the one that
  * issued the code before it calls the {@link IndieAuthAuthenticationMapper}.</p>
  *
@@ -98,6 +99,8 @@ public class IndieAuthClient implements OauthClient {
     private static final String LOGIN_FAILED = "IndieAuth sign-in failed";
     private static final String NO_STORE = "no-store";
     private static final String SCHEME_SEPARATOR = "://";
+    private static final String SEC_FETCH_SITE = "Sec-Fetch-Site";
+    private static final String CROSS_SITE = "cross-site";
 
     private final IndieAuthConfiguration configuration;
     private final String clientId;
@@ -175,6 +178,11 @@ public class IndieAuthClient implements OauthClient {
     @Override
     public Publisher<MutableHttpResponse<?>> authorizationRedirect(HttpRequest<?> originating) {
         if (!isFlowAvailable()) {
+            return Mono.just(loginFailed(originating));
+        }
+        if (CROSS_SITE.equalsIgnoreCase(originating.getHeaders().get(SEC_FETCH_SITE))) {
+            // another site cannot start a sign-in with a profile URL of its choice (login CSRF)
+            LOG.debug("IndieAuth login refused: the request comes from another site");
             return Mono.just(loginFailed(originating));
         }
         URI me = IndieAuthUrls.canonicalProfileUrl(originating.getParameters().get(PARAMETER_ME),

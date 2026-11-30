@@ -159,6 +159,26 @@ class IndieAuthLoginTest {
     }
 
     @Test
+    void loginStartedByAnotherSiteIsRefused() {
+        // a page of another site cannot sign its visitor in with a profile URL it chose
+        HttpResponse<?> response = app.exchange(io.micronaut.http.HttpRequest.GET(
+            io.micronaut.http.uri.UriBuilder.of("/oauth/login/indieauth").queryParam("me", web.url("/alice/")).build())
+            .header("Sec-Fetch-Site", "cross-site"));
+        assertEquals(HttpStatus.SEE_OTHER, response.status());
+        assertEquals(IndieAuthApp.LOGIN_FAILURE, IndieAuthApp.location(response));
+        assertEquals(0, web.requests("GET /alice/"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"same-origin", "same-site", "none"})
+    void loginStartedByTheApplicationOrTheUserIsAccepted(String site) {
+        HttpResponse<?> response = app.exchange(io.micronaut.http.HttpRequest.GET(
+            io.micronaut.http.uri.UriBuilder.of("/oauth/login/indieauth").queryParam("me", web.url("/alice/")).build())
+            .header("Sec-Fetch-Site", site));
+        assertEquals(HttpStatus.FOUND, response.status());
+    }
+
+    @Test
     void missingProfileUrlRedirectsToTheFailureUrl() {
         HttpResponse<?> response = app.login(null);
         assertEquals(HttpStatus.SEE_OTHER, response.status());

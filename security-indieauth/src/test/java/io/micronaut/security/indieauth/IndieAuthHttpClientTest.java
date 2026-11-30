@@ -98,6 +98,21 @@ class IndieAuthHttpClientTest {
     }
 
     @Test
+    void requestsBeyondTheConcurrencyLimitFailAtOnce() {
+        try (IndieAuthHttpClient indieAuthHttpClient = client(IndieAuthHttpClient.MAX_HOSTS_PER_CLIENT)) {
+            int permits = indieAuthHttpClient.requestPermits.drainPermits();
+            assertEquals(IndieAuthHttpClient.MAX_CONCURRENT_REQUESTS, permits);
+            IndieAuthException e = org.junit.jupiter.api.Assertions.assertThrows(IndieAuthException.class,
+                () -> indieAuthHttpClient.get(URI.create(url("localhost", "/page")), "text/html").block());
+            assertEquals("Too many IndieAuth requests are in flight", e.getMessage());
+            indieAuthHttpClient.requestPermits.release(permits);
+            indieAuthHttpClient.get(URI.create(url("localhost", "/page")), "text/html").block();
+            // the permit is returned once the request completes
+            assertEquals(IndieAuthHttpClient.MAX_CONCURRENT_REQUESTS, indieAuthHttpClient.requestPermits.availablePermits());
+        }
+    }
+
+    @Test
     void closeClosesTheCurrentClient() {
         IndieAuthHttpClient indieAuthHttpClient = client(IndieAuthHttpClient.MAX_HOSTS_PER_CLIENT);
         HttpClient client = indieAuthHttpClient.currentClient();

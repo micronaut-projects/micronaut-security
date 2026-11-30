@@ -22,7 +22,8 @@ import java.net.InetAddress;
 
 /**
  * The addresses that requests to user supplied URLs must not reach: loopback, unspecified, private, shared (CGNAT),
- * link-local, unique-local, multicast and reserved ranges, also when an IPv6 address embeds one of the IPv4 ranges.
+ * link-local, unique-local, multicast and reserved ranges, also when an IPv6 address embeds one of the IPv4 ranges,
+ * the local-use NAT64 prefix, Teredo, and the Azure WireServer address, which is public but internal to Azure.
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -60,6 +61,7 @@ final class BlockedAddresses {
             || first == 192 && second == 168
             || first == 192 && second == 0 && (bytes[2] & 0xFF) == 0 // IETF protocol assignments
             || first == 198 && (second == 18 || second == 19) // benchmarking
+            || first == 168 && second == 63 && (bytes[2] & 0xFF) == 129 && (bytes[3] & 0xFF) == 16 // Azure WireServer
             || first >= 224; // multicast, reserved and broadcast
     }
 
@@ -68,6 +70,14 @@ final class BlockedAddresses {
         if ((first & 0xFE) == 0xFC // unique-local fc00::/7
             || first == 0xFE && (bytes[1] & 0xC0) == 0xC0) { // site-local fec0::/10
             return true;
+        }
+        if (isLocalUseNat64(bytes) // 64:ff9b:1::/48 translates to networks of the operator
+            || first == 0x20 && bytes[1] == 0x01 && bytes[2] == 0 && bytes[3] == 0) { // Teredo 2001::/32
+            return true;
+        }
+        if (isZero(bytes, 0, 8) && (bytes[8] & 0xFF) == 0xFF && (bytes[9] & 0xFF) == 0xFF && isZero(bytes, 10, 12)) {
+            // IPv4-translated ::ffff:0:0:0/96 embeds an IPv4 address
+            return isBlockedIpv4(new byte[] {bytes[12], bytes[13], bytes[14], bytes[15]});
         }
         if (first == 0x20 && bytes[1] == 0x02) { // 6to4 2002::/16 embeds an IPv4 address
             return isBlockedIpv4(new byte[] {bytes[2], bytes[3], bytes[4], bytes[5]});
@@ -78,6 +88,11 @@ final class BlockedAddresses {
             return isBlockedIpv4(new byte[] {bytes[12], bytes[13], bytes[14], bytes[15]});
         }
         return false;
+    }
+
+    private static boolean isLocalUseNat64(byte[] bytes) {
+        return bytes[0] == 0 && bytes[1] == 0x64 && (bytes[2] & 0xFF) == 0xFF && (bytes[3] & 0xFF) == 0x9B
+            && bytes[4] == 0 && bytes[5] == 1;
     }
 
     private static boolean isNat64(byte[] bytes) {

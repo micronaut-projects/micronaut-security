@@ -187,6 +187,36 @@ class IndieAuthAddressResolverGroupTest {
     }
 
     @Test
+    void staleQueuedLookupIsDropped() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger lookupsRun = new java.util.concurrent.atomic.AtomicInteger();
+        ExecutorService lookups = IndieAuthAddressResolverGroup.newLookupExecutor(1, 1);
+        DefaultEventExecutor eventLoop = new DefaultEventExecutor();
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(false, java.time.Duration.ofMillis(200), lookups, host -> {
+            lookupsRun.incrementAndGet();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return fakeDns(host);
+        }, false)) {
+            AddressResolver<InetSocketAddress> resolver = eventLoop.submit(() -> group.getResolver(eventLoop)).get(5, TimeUnit.SECONDS);
+            Future<InetSocketAddress> running = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            Future<InetSocketAddress> stale = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            Thread.sleep(400);
+            release.countDown();
+            assertTrue(running.await(5, TimeUnit.SECONDS) && running.isSuccess(), "a lookup that started in time completes");
+            assertTrue(stale.await(5, TimeUnit.SECONDS));
+            assertInstanceOf(UnknownHostException.class, stale.cause());
+            assertEquals(1, lookupsRun.get(), "the stale lookup was not run");
+        } finally {
+            lookups.shutdownNow();
+            eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void shuttingTheGroupDownStopsItsLookupThreads() {
         IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(new IndieAuthConfigurationProperties());
         DefaultEventExecutor eventLoop = new DefaultEventExecutor();

@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.indieauth;
 
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.http.MediaType;
 import io.micronaut.scheduling.TaskExecutors;
 import jakarta.inject.Named;
@@ -135,7 +136,8 @@ final class IndieAuthDiscovery {
             .map(resource -> {
                 Map<String, Object> metadata = jsonReader.read(resource.body());
                 String issuer = string(metadata, ISSUER);
-                if (issuer == null || !isValidIssuer(issuer, metadataUrl)) {
+                // the URL the metadata was served from, after redirects
+                if (issuer == null || !isValidIssuer(issuer, resource.url())) {
                     throw new IndieAuthException("The metadata has no valid issuer");
                 }
                 String authorizationEndpoint = string(metadata, AUTHORIZATION_ENDPOINT);
@@ -155,6 +157,9 @@ final class IndieAuthDiscovery {
 
     /**
      * Section 3.1: the issuer identifier is an https URL without query or fragment, and a prefix of the metadata URL.
+     * The prefix is compared on parsed URLs: the same scheme, host and port as the metadata URL, and a path that
+     * contains the issuer path as whole segments, so that {@code https://a.example} is not a prefix of
+     * {@code https://a.example.evil.net/metadata}, nor {@code https://a.example/as} of {@code https://a.example/as-evil/}.
      */
     private boolean isValidIssuer(String issuer, URI metadataUrl) {
         URI uri;
@@ -164,9 +169,21 @@ final class IndieAuthDiscovery {
             return false;
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        boolean validScheme = HTTPS.equals(scheme) || configuration.isAllowHttp() && HTTP.equals(scheme);
-        return validScheme && uri.getHost() != null && uri.getRawQuery() == null && uri.getRawFragment() == null
-            && metadataUrl.toString().startsWith(issuer);
+        if (!HTTPS.equals(scheme) && !(configuration.isAllowHttp() && HTTP.equals(scheme))) {
+            return false;
+        }
+        if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            return false;
+        }
+        if (!scheme.equalsIgnoreCase(metadataUrl.getScheme())
+            || !uri.getHost().equalsIgnoreCase(metadataUrl.getHost())
+            || uri.getPort() != metadataUrl.getPort()) {
+            return false;
+        }
+        String issuerPath = StringUtils.isEmpty(uri.getRawPath()) ? "/" : uri.getRawPath();
+        String prefix = issuerPath.endsWith("/") ? issuerPath : issuerPath + "/";
+        String path = StringUtils.isEmpty(metadataUrl.getRawPath()) ? "/" : metadataUrl.getRawPath();
+        return path.startsWith(prefix);
     }
 
     private static @Nullable String string(Map<String, Object> json, String name) {

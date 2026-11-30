@@ -38,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 /**
@@ -47,7 +48,8 @@ import java.util.function.Supplier;
  *
  * <p>Connections are not pooled, so no idle socket stays open to a host an anonymous user chose. The Netty client
  * still keeps an entry for every host it connected to until it is closed, so the client is replaced by a new one after
- * {@value #MAX_HOSTS_PER_CLIENT} distinct hosts, and the old one is closed once its requests complete.</p>
+ * {@value #MAX_HOSTS_PER_CLIENT} distinct hosts, and the old one is closed once its requests complete. At most
+ * {@value #MAX_CONCURRENT_REQUESTS} requests are in flight at the same time; more fail at once.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -60,10 +62,20 @@ final class IndieAuthHttpClient implements AutoCloseable {
      */
     static final int MAX_HOSTS_PER_CLIENT = 256;
 
+    /**
+     * The number of requests in flight at the same time, beyond which requests fail at once.
+     */
+    static final int MAX_CONCURRENT_REQUESTS = 64;
+
     private static final int REDIRECTION_MIN = 300;
     private static final int REDIRECTION_MAX = 399;
     private static final int SUCCESS_MIN = 200;
     private static final int SUCCESS_MAX = 299;
+
+    /**
+     * Requests in flight, each of which may hold a response body of up to max-response-size.
+     */
+    final Semaphore requestPermits = new Semaphore(MAX_CONCURRENT_REQUESTS);
 
     private final Supplier<HttpClient> clientFactory;
     private final IndieAuthUrlValidator urlValidator;
@@ -122,9 +134,15 @@ final class IndieAuthHttpClient implements AutoCloseable {
 
     private <T> Mono<HttpResponse<T>> exchange(MutableHttpRequest<?> request, Class<T> bodyType) {
         return Mono.defer(() -> {
+            if (!requestPermits.tryAcquire()) {
+                return Mono.error(new IndieAuthException("Too many IndieAuth requests are in flight"));
+            }
             Generation generation = acquire(request.getUri());
             return Mono.from(generation.client.exchange(request, bodyType))
-                .doFinally(signal -> release(generation));
+                .doFinally(signal -> {
+                    release(generation);
+                    requestPermits.release();
+                });
         });
     }
 

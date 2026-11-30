@@ -161,6 +161,57 @@ class IndieAuthDiscoveryTest {
         assertNull(redirectsTo("/alice/"));
     }
 
+    private void metadataAt(String path, String issuer) {
+        web.json(path, "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\""
+            + authServer.authorizationEndpoint() + "\",\"code_challenge_methods_supported\":[\"S256\"]}");
+    }
+
+    @Test
+    void issuerOnALookalikeHostIsRejected() {
+        // http://localhost:6259 is a string prefix of http://localhost:62593/..., but another origin
+        String origin = web.url("");
+        metadataAt("/as/lookalike", origin.substring(0, origin.length() - 1));
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/as/lookalike\">"));
+        assertNull(redirectsTo("/alice/"));
+    }
+
+    @Test
+    void issuerOfASiblingPathIsRejected() {
+        metadataAt("/as-evil/metadata", web.url("/as"));
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/as-evil/metadata\">"));
+        assertNull(redirectsTo("/alice/"));
+    }
+
+    @Test
+    void issuerWithoutTrailingSlashOrPathIsAccepted() {
+        metadataAt("/as/no-slash", web.url("/as"));
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/as/no-slash\">"));
+        assertEquals(authServer.authorizationEndpoint(), redirectsTo("/alice/"));
+        metadataAt("/root/metadata", web.url(""));
+        web.html("/bob/", head("<link rel=\"indieauth-metadata\" href=\"/root/metadata\">"));
+        assertEquals(authServer.authorizationEndpoint(), redirectsTo("/bob/"));
+    }
+
+    @Test
+    void issuerIsComparedWithTheMetadataUrlAfterRedirects() {
+        web.redirect("/moved/metadata", "/as2/metadata");
+        metadataAt("/as2/metadata", web.url("/as2/"));
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/moved/metadata\">"));
+        assertEquals(authServer.authorizationEndpoint(), redirectsTo("/alice/"));
+        // the issuer of the requested URL, served from another path after a redirect, is refused
+        web.redirect("/as3/metadata", "/elsewhere/metadata");
+        metadataAt("/elsewhere/metadata", web.url("/as3/"));
+        web.html("/bob/", head("<link rel=\"indieauth-metadata\" href=\"/as3/metadata\">"));
+        assertNull(redirectsTo("/bob/"));
+    }
+
+    @Test
+    void issuerWithUserInformationIsRejected() {
+        metadataAt("/as/userinfo", web.url("/as/").replace("http://", "http://user@"));
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/as/userinfo\">"));
+        assertNull(redirectsTo("/alice/"));
+    }
+
     @Test
     void issuerWithQueryIsRejected() {
         web.json("/bad/metadata", "{\"issuer\":\"" + web.url("/bad/?x=1") + "\",\"authorization_endpoint\":\""

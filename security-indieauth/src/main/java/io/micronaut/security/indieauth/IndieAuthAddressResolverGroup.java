@@ -49,7 +49,8 @@ import java.util.function.Function;
  * their own, never on the event loop that Netty calls the resolver on, and never on the application's blocking
  * executor: a name server that never answers holds a thread until the operating system gives up, and with virtual
  * threads it would also pin a carrier thread of the whole application. When every lookup thread is busy and the queue
- * is full, a resolution fails at once.</p>
+ * is full, a resolution fails at once. A lookup that waited in the queue longer than the connect timeout, or whose
+ * connection was abandoned, is dropped without being run.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -76,14 +77,15 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
     private static final Duration LOOKUP_THREAD_KEEP_ALIVE = Duration.ofSeconds(60);
 
     private final boolean allowPrivateAddresses;
+    private final long maxQueueNanos;
     private final Executor lookupExecutor;
     private final Lookup lookup;
     private final @Nullable ExecutorService ownedExecutor;
 
     @Inject
     IndieAuthAddressResolverGroup(IndieAuthConfiguration configuration) {
-        this(configuration.isAllowPrivateAddresses(), newLookupExecutor(LOOKUP_THREADS, LOOKUP_QUEUE),
-            host -> List.of(InetAddress.getAllByName(host)), true);
+        this(configuration.isAllowPrivateAddresses(), configuration.getConnectTimeout(),
+            newLookupExecutor(LOOKUP_THREADS, LOOKUP_QUEUE), host -> List.of(InetAddress.getAllByName(host)), true);
     }
 
     /**
@@ -92,11 +94,19 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
      * @param lookup Looks the names up
      */
     IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Executor lookupExecutor, Lookup lookup) {
-        this(allowPrivateAddresses, lookupExecutor, lookup, false);
+        this(allowPrivateAddresses, Duration.ofMinutes(1), lookupExecutor, lookup, false);
     }
 
-    private IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Executor lookupExecutor, Lookup lookup, boolean owned) {
+    /**
+     * @param allowPrivateAddresses Whether blocked addresses are allowed
+     * @param maxQueueTime How long a lookup may wait for a thread before it is dropped
+     * @param lookupExecutor Runs the lookups
+     * @param lookup Looks the names up
+     * @param owned Whether the group shuts the executor down
+     */
+    IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Duration maxQueueTime, Executor lookupExecutor, Lookup lookup, boolean owned) {
         this.allowPrivateAddresses = allowPrivateAddresses;
+        this.maxQueueNanos = maxQueueTime.toNanos();
         this.lookupExecutor = lookupExecutor;
         this.lookup = lookup;
         this.ownedExecutor = owned && lookupExecutor instanceof ExecutorService executorService ? executorService : null;
@@ -179,8 +189,14 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
         }
 
         private <T> void resolveAllowed(String inetHost, Promise<T> promise, Function<List<InetAddress>, T> result) {
+            long enqueued = System.nanoTime();
             try {
                 lookupExecutor.execute(() -> {
+                    if (promise.isDone() || System.nanoTime() - enqueued > maxQueueNanos) {
+                        // the connection gave up already, or waited longer than it would: drop the lookup
+                        promise.tryFailure(new UnknownHostException("The lookup of " + inetHost + " waited too long"));
+                        return;
+                    }
                     try {
                         List<InetAddress> addresses = lookup.lookup(inetHost);
                         if (addresses.isEmpty()) {

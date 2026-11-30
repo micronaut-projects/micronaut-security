@@ -20,7 +20,6 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
-import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -41,13 +40,14 @@ class ClientMetadataControllerTest {
     @Client("/")
     HttpClient client;
 
-    @Inject
-    EmbeddedServer server;
-
     @Test
     void clientMetadata() {
         Map<String, Object> metadata = client.toBlocking().retrieve(HttpRequest.GET("/indieauth/client"), Argument.mapOf(String.class, Object.class));
         assertEquals("https://app.example/indieauth/client", metadata.get("client_id"));
-        assertEquals(List.of(server.getURL() + "/oauth/callback/indieauth"), metadata.get("redirect_uris"));
+        // built from the configured client identifier, never from the Host header of the request
+        assertEquals(List.of("https://app.example/oauth/callback/indieauth"), metadata.get("redirect_uris"));
+        Map<String, Object> spoofed = client.toBlocking().retrieve(HttpRequest.GET("/indieauth/client")
+            .header("Host", "attacker.example").header("X-Forwarded-Host", "attacker.example"), Argument.mapOf(String.class, Object.class));
+        assertEquals(List.of("https://app.example/oauth/callback/indieauth"), spoofed.get("redirect_uris"));
     }
 }

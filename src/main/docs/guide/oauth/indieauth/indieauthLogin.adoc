@@ -25,7 +25,7 @@ The login route:
 
 . Validates and canonicalizes the profile URL: the scheme and host are lowercased, a missing path becomes `/`, and a URL with a fragment, user information, a port, dot segments or an IP address host is refused.
 . Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element.
-. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL (or `http` with `allow-http`) without query or fragment, and a prefix of the metadata URL.
+. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL (or `http` with `allow-http`) without user information, query or fragment, with the same scheme, host and port as the URL the metadata was served from, after redirects, and a path that is a prefix of the metadata path in whole segments: `https://auth.example/as` is a prefix of `https://auth.example/as/metadata`, not of `https://auth.example/as-evil/metadata`.
 . Without metadata, falls back to an `authorization_endpoint` link, unless `legacy-discovery` is `false`.
 . Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.
 
@@ -57,6 +57,6 @@ include::{testssecurityindieauth}/ClientMetadataController.java[tag=clazz]
 
 <1> The path of the client identifier, `https://app.example/indieauth/client`.
 <2> The configured client identifier, `micronaut.security.indieauth.client-id`.
-<3> The callback URL of the IndieAuth client.
+<3> The callback URL of the IndieAuth client, on the host of the client identifier, never on the host of the request: a cache or a proxy that forwards a forged `Host` header could otherwise store a document that lists another callback.
 
-The `redirect_uri` of the authorization request and of this document is built from the host of the request. Authorization servers refuse a `redirect_uri` whose host differs from the host of the client identifier and that the document does not list. Behind a reverse proxy, configure `micronaut.server.host-resolution` so that the application resolves the public host, the one of `client-id`.
+The `redirect_uri` of the authorization request is built from the host of the request. Authorization servers refuse a `redirect_uri` whose host differs from the host of the client identifier and that the document does not list. Behind a reverse proxy, configure `micronaut.server.host-resolution` so that the application resolves the public host, the one of `client-id`.
