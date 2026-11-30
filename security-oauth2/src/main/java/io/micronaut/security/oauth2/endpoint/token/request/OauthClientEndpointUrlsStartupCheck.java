@@ -66,6 +66,10 @@ final class OauthClientEndpointUrlsStartupCheck implements ApplicationEventListe
 
     @Override
     public void onApplicationEvent(StartupEvent event) {
+        // without an enabled client there is nothing to check: do not create the token endpoint client
+        if (clientConfigurations.stream().noneMatch(OauthClientEndpointUrlsStartupCheck::isEnabled)) {
+            return;
+        }
         DefaultTokenEndpointClient tokenEndpointClient = defaultTokenEndpointClient();
         if (tokenEndpointClient == null) {
             return;
@@ -76,6 +80,15 @@ final class OauthClientEndpointUrlsStartupCheck implements ApplicationEventListe
             } catch (RuntimeException e) {
                 LOG.debug("Could not check the endpoint urls of an OAuth 2.0 client", e);
             }
+        }
+    }
+
+    private static boolean isEnabled(@NonNull OauthClientConfiguration clientConfiguration) {
+        try {
+            return clientConfiguration.isEnabled();
+        } catch (RuntimeException e) {
+            // let the per-client check decide, it never fails the startup
+            return true;
         }
     }
 

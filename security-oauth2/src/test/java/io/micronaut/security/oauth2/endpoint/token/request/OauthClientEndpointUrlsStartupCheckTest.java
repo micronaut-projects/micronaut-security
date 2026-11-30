@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.BeanContext;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Bean;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Replaces;
@@ -291,6 +292,8 @@ class OauthClientEndpointUrlsStartupCheckTest {
     void programmaticClientConfigurationAndFailingConfigurationDoNotBreakTheCheck() {
         OauthClientConfiguration failing = Mockito.mock(OauthClientConfiguration.class);
         Mockito.when(failing.isEnabled()).thenReturn(true);
+        OauthClientConfiguration failingToggle = Mockito.mock(OauthClientConfiguration.class);
+        Mockito.when(failingToggle.isEnabled()).thenThrow(new IllegalStateException("broken toggle"));
         Mockito.when(failing.getName()).thenThrow(new IllegalStateException("broken"));
         OauthClientConfiguration built = OauthClientConfiguration.builder()
             .name("built")
@@ -300,7 +303,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
             .build();
         BeanContext beanContext = Mockito.mock(BeanContext.class);
         DefaultTokenEndpointClient tokenEndpointClient = new DefaultTokenEndpointClient(beanContext, new DefaultHttpClientConfiguration());
-        new OauthClientEndpointUrlsStartupCheck(List.of(failing, built), () -> tokenEndpointClient, beanContext).onApplicationEvent(null);
+        new OauthClientEndpointUrlsStartupCheck(List.of(failingToggle, failing, built), () -> tokenEndpointClient, beanContext).onApplicationEvent(null);
         assertEquals(List.of(
             "OAuth 2.0 client [built]: the token.url of the client configuration created in code is set to [idp.example.com/oauth/token], "
                 + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
@@ -309,6 +312,28 @@ class OauthClientEndpointUrlsStartupCheckTest {
                 + "which is not an absolute http or https URL. The login redirect will not reach the provider: "
                 + "the browser resolves a URL without a scheme against this application. "
                 + "Set a URL which starts with https:// (or http://)."), warnings());
+    }
+
+    /**
+     * Without an enabled client there is nothing to check, so the token endpoint client is not created at startup.
+     */
+    @Test
+    void tokenEndpointClientIsNotResolvedWithoutAnEnabledClient() {
+        OauthClientConfiguration disabled = OauthClientConfiguration.builder()
+            .name("disabled")
+            .clientId("client-id-fixture")
+            .token("idp.example.com/oauth/token")
+            .enabled(false)
+            .build();
+        AtomicInteger resolutions = new AtomicInteger();
+        BeanProvider<TokenEndpointClient> provider = () -> {
+            resolutions.incrementAndGet();
+            throw new IllegalStateException("must not be resolved");
+        };
+        new OauthClientEndpointUrlsStartupCheck(List.of(), provider, Mockito.mock(BeanContext.class)).onApplicationEvent(null);
+        new OauthClientEndpointUrlsStartupCheck(List.of(disabled), provider, Mockito.mock(BeanContext.class)).onApplicationEvent(null);
+        assertEquals(0, resolutions.get());
+        assertEquals(List.of(), warnings());
     }
 
     @Test
