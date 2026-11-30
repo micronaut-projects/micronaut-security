@@ -58,7 +58,7 @@ record IndieAuthRequest(URI me, URI authorizationEndpoint, @Nullable String issu
         try {
             String issuer = decodePart(parts[2]);
             return new IndieAuthRequest(URI.create(decodePart(parts[0])), URI.create(decodePart(parts[1])), issuer.isEmpty() ? null : issuer);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }

@@ -55,7 +55,7 @@ final class LinkRelExtractor {
         }
         try {
             return documentUrl.resolve(target.strip());
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }
@@ -72,7 +72,8 @@ final class LinkRelExtractor {
     private static @Nullable String findInHeaders(List<String> headers, String rel) {
         for (String header : headers) {
             for (LinkValue link : parse(header)) {
-                if (link.rel() != null && hasRel(link.rel(), rel)) {
+                String linkRel = link.rel();
+                if (linkRel != null && hasRel(linkRel, rel)) {
                     return link.target();
                 }
             }
@@ -97,61 +98,9 @@ final class LinkRelExtractor {
      */
     static List<LinkValue> parse(String header) {
         List<LinkValue> links = new ArrayList<>();
-        int i = 0;
-        int length = header.length();
-        while (i < length) {
-            int start = header.indexOf('<', i);
-            if (start < 0) {
-                break;
-            }
-            int end = header.indexOf('>', start);
-            if (end < 0) {
-                break;
-            }
-            String target = header.substring(start + 1, end);
-            i = end + 1;
-            String rel = null;
-            // parameters until the next comma outside quotes
-            while (i < length && header.charAt(i) != ',') {
-                if (header.charAt(i) != ';') {
-                    i++;
-                    continue;
-                }
-                int nameStart = ++i;
-                while (i < length && header.charAt(i) != '=' && header.charAt(i) != ';' && header.charAt(i) != ',') {
-                    i++;
-                }
-                String name = header.substring(nameStart, i).trim().toLowerCase(Locale.ROOT);
-                String value = null;
-                if (i < length && header.charAt(i) == '=') {
-                    i++;
-                    while (i < length && header.charAt(i) == ' ') {
-                        i++;
-                    }
-                    StringBuilder builder = new StringBuilder();
-                    if (i < length && header.charAt(i) == '"') {
-                        i++;
-                        while (i < length && header.charAt(i) != '"') {
-                            if (header.charAt(i) == '\\' && i + 1 < length) {
-                                i++;
-                            }
-                            builder.append(header.charAt(i++));
-                        }
-                        i++;
-                    } else {
-                        while (i < length && header.charAt(i) != ';' && header.charAt(i) != ',') {
-                            builder.append(header.charAt(i++));
-                        }
-                    }
-                    value = builder.toString().trim();
-                }
-                // the first occurrence of a parameter wins (RFC 8288 section 3)
-                if ("rel".equals(name) && rel == null) {
-                    rel = value;
-                }
-            }
-            links.add(new LinkValue(target, rel));
-            i++;
+        LinkParser parser = new LinkParser(header);
+        for (LinkValue link = parser.next(); link != null; link = parser.next()) {
+            links.add(link);
         }
         return links;
     }
@@ -163,5 +112,106 @@ final class LinkRelExtractor {
      * @param rel The value of the {@code rel} parameter, or {@code null}
      */
     record LinkValue(String target, @Nullable String rel) {
+    }
+
+    /**
+     * A parameter of a link: its lowercased name, and its value, or {@code null} if it has none.
+     *
+     * @param name The name
+     * @param value The value
+     */
+    private record Parameter(String name, @Nullable String value) {
+    }
+
+    /**
+     * Reads the links of a {@code Link} header one after the other.
+     */
+    private static final class LinkParser {
+
+        private static final String REL = "rel";
+
+        private final String header;
+        private final int length;
+        private int i;
+
+        private LinkParser(String header) {
+            this.header = header;
+            this.length = header.length();
+        }
+
+        /**
+         * @return The next link, or {@code null} if there is none
+         */
+        private @Nullable LinkValue next() {
+            if (i >= length) {
+                return null;
+            }
+            int start = header.indexOf('<', i);
+            int end = start < 0 ? -1 : header.indexOf('>', start);
+            if (end < 0) {
+                return null;
+            }
+            String target = header.substring(start + 1, end);
+            i = end + 1;
+            String rel = null;
+            // parameters until the next comma outside quotes
+            while (i < length && header.charAt(i) != ',') {
+                char c = header.charAt(i++);
+                if (c == ';') {
+                    Parameter parameter = parameter();
+                    // the first occurrence of a parameter wins (RFC 8288 section 3)
+                    if (rel == null && REL.equals(parameter.name())) {
+                        rel = parameter.value();
+                    }
+                }
+            }
+            i++;
+            return new LinkValue(target, rel);
+        }
+
+        /**
+         * Reads a parameter, from after its {@code ;} to before the next {@code ;} or {@code ,}.
+         */
+        private Parameter parameter() {
+            int nameStart = i;
+            while (i < length && !isAt('=') && !isAt(';') && !isAt(',')) {
+                i++;
+            }
+            String name = header.substring(nameStart, i).trim().toLowerCase(Locale.ROOT);
+            if (!isAt('=')) {
+                return new Parameter(name, null);
+            }
+            i++;
+            while (isAt(' ')) {
+                i++;
+            }
+            String value = isAt('"') ? quotedString() : token();
+            return new Parameter(name, value.trim());
+        }
+
+        private String quotedString() {
+            StringBuilder builder = new StringBuilder();
+            i++;
+            while (i < length && !isAt('"')) {
+                if (isAt('\\') && i + 1 < length) {
+                    i++;
+                }
+                builder.append(header.charAt(i++));
+            }
+            i++;
+            return builder.toString();
+        }
+
+        private String token() {
+            int tokenStart = i;
+            while (i < length && !isAt(';') && !isAt(',')) {
+                i++;
+            }
+            return header.substring(tokenStart, i);
+        }
+
+        private boolean isAt(char c) {
+            return i < length && header.charAt(i) == c;
+        }
     }
 }

@@ -57,11 +57,8 @@ final class IndieAuthUrls {
      * @return The canonical profile URL, or {@code null} if the input is not a valid profile URL
      */
     static @Nullable URI canonicalProfileUrl(@Nullable String input, boolean allowHttp, boolean allowPort) {
-        if (StringUtils.isEmpty(input)) {
-            return null;
-        }
-        String value = input.strip();
-        if (value.length() > MAX_LENGTH) {
+        String value = input == null ? "" : input.strip();
+        if (value.isEmpty() || value.length() > MAX_LENGTH) {
             // the request cookie carries the URL, and browsers drop cookies over about 4 KB
             return null;
         }
@@ -94,7 +91,10 @@ final class IndieAuthUrls {
      * @return The client identifier, with the path {@code /} if it had none, or {@code null} if it is not valid
      */
     static @Nullable String canonicalClientId(@Nullable String clientId) {
-        URI uri = StringUtils.isEmpty(clientId) ? null : parse(clientId);
+        if (clientId == null) {
+            return null;
+        }
+        URI uri = parse(clientId);
         if (uri == null || !hasValidStructure(uri, true)) {
             return null;
         }
@@ -133,7 +133,7 @@ final class IndieAuthUrls {
     private static @Nullable URI parse(String value) {
         try {
             return new URI(value);
-        } catch (URISyntaxException e) {
+        } catch (URISyntaxException _) {
             return null;
         }
     }

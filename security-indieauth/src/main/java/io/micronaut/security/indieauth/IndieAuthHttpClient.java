@@ -232,7 +232,7 @@ final class IndieAuthHttpClient implements AutoCloseable {
     private static URI resolve(URI base, String location) {
         try {
             return base.resolve(location);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             throw new IndieAuthException("Invalid Location header");
         }
     }
@@ -259,13 +259,54 @@ final class IndieAuthHttpClient implements AutoCloseable {
     }
 
     /**
-     * A response to a GET request.
-     *
-     * @param url The URL of the response, after redirects
-     * @param links The values of the {@code Link} headers
-     * @param contentType The content type
-     * @param body The body
+     * A response to a GET request. Not a record: it holds the body as an array, which records compare by identity.
      */
-    record Resource(URI url, List<String> links, @Nullable MediaType contentType, byte[] body) {
+    static final class Resource {
+
+        private final URI url;
+        private final List<String> links;
+        private final @Nullable MediaType contentType;
+        private final byte[] body;
+
+        /**
+         * @param url The URL of the response, after redirects
+         * @param links The values of the {@code Link} headers
+         * @param contentType The content type
+         * @param body The body
+         */
+        Resource(URI url, List<String> links, @Nullable MediaType contentType, byte[] body) {
+            this.url = url;
+            this.links = links;
+            this.contentType = contentType;
+            this.body = body;
+        }
+
+        /**
+         * @return The URL of the response, after redirects
+         */
+        URI url() {
+            return url;
+        }
+
+        /**
+         * @return The values of the {@code Link} headers
+         */
+        List<String> links() {
+            return links;
+        }
+
+        /**
+         * @return The content type, or {@code null}
+         */
+        @Nullable MediaType contentType() {
+            return contentType;
+        }
+
+        /**
+         * @return The body
+         */
+        byte[] body() {
+            return body;
+        }
     }
 }

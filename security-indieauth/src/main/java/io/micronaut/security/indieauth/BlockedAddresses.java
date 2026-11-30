@@ -120,7 +120,7 @@ final class BlockedAddresses {
         try {
             // never a lookup, unlike InetAddress.getByName
             return InetAddress.ofLiteral(candidate);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }

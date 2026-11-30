@@ -48,7 +48,7 @@ final class IndieAuthJsonReader {
         Map<String, Object> json;
         try {
             json = jsonMapper.readValue(body, JSON_OBJECT);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException _) {
             json = null;
         }
         if (json == null) {

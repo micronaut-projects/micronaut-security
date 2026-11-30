@@ -124,12 +124,7 @@ public class IndieAuthClient implements OauthClient {
      * @param authenticationMapper Creates the authentication
      * @param oauthRouteUrlBuilder Builds the callback URL
      * @param loginHandler Responds to a login failure before the redirect
-     * @param stateFactory Creates the state, {@code null} if state is disabled
-     * @param stateSerDes Reads the state, {@code null} if state is disabled
-     * @param stateValidator Validates the state, {@code null} if state is disabled
-     * @param pkceFactory Creates the PKCE challenge, {@code null} if PKCE is disabled
-     * @param pkcePersistence Reads the PKCE code verifier, {@code null} if PKCE is disabled
-     * @param requestPersistence Keeps the request between the login and the callback
+     * @param flowBeans The state, PKCE and request persistence beans
      */
     IndieAuthClient(IndieAuthConfiguration configuration,
                     IndieAuthDiscovery discovery,
@@ -137,12 +132,7 @@ public class IndieAuthClient implements OauthClient {
                     IndieAuthAuthenticationMapper authenticationMapper,
                     OauthRouteUrlBuilder<HttpRequest<?>> oauthRouteUrlBuilder,
                     RedirectingLoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler,
-                    @Nullable StateFactory stateFactory,
-                    @Nullable StateSerDes stateSerDes,
-                    @Nullable StateValidator stateValidator,
-                    @Nullable PkceFactory pkceFactory,
-                    @Nullable PkcePersistence pkcePersistence,
-                    @Nullable IndieAuthRequestPersistence requestPersistence) {
+                    IndieAuthFlowBeans flowBeans) {
         String configuredClientId = IndieAuthUrls.canonicalClientId(configuration.getClientId());
         if (configuredClientId == null) {
             throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".client-id must be an http or https URL "
@@ -170,12 +160,12 @@ public class IndieAuthClient implements OauthClient {
         this.authenticationMapper = authenticationMapper;
         this.oauthRouteUrlBuilder = oauthRouteUrlBuilder;
         this.loginHandler = loginHandler;
-        this.stateFactory = stateFactory;
-        this.stateSerDes = stateSerDes;
-        this.stateValidator = stateValidator;
-        this.pkceFactory = pkceFactory;
-        this.pkcePersistence = pkcePersistence;
-        this.requestPersistence = requestPersistence;
+        this.stateFactory = flowBeans.stateFactory();
+        this.stateSerDes = flowBeans.stateSerDes();
+        this.stateValidator = flowBeans.stateValidator();
+        this.pkceFactory = flowBeans.pkceFactory();
+        this.pkcePersistence = flowBeans.pkcePersistence();
+        this.requestPersistence = flowBeans.requestPersistence();
     }
 
     private static void requirePositive(Duration duration, String property) {
@@ -251,7 +241,7 @@ public class IndieAuthClient implements OauthClient {
         State state = state(data.get(AuthorizationResponse.KEY_STATE));
         try {
             stateValidator.validate(request, state);
-        } catch (InvalidStateException e) {
+        } catch (InvalidStateException _) {
             return failure("State validation failed");
         }
         String code = data.get(AuthorizationResponse.KEY_CODE);
@@ -352,7 +342,7 @@ public class IndieAuthClient implements OauthClient {
         }
         try {
             return stateSerDes.deserialize(value);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             return null;
         }
     }

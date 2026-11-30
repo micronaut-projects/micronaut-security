@@ -29,6 +29,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
@@ -149,7 +150,7 @@ final class IndieAuthDiscovery {
                 }
                 try {
                     return new IndieAuthServer(issuer, resource.url().resolve(authorizationEndpoint));
-                } catch (IllegalArgumentException e) {
+                } catch (IllegalArgumentException _) {
                     throw new IndieAuthException("The metadata has an invalid authorization_endpoint");
                 }
             });
@@ -165,7 +166,7 @@ final class IndieAuthDiscovery {
         URI uri;
         try {
             uri = new URI(issuer);
-        } catch (URISyntaxException e) {
+        } catch (URISyntaxException _) {
             return false;
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -201,9 +202,9 @@ final class IndieAuthDiscovery {
             throw new IndieAuthException("Too many profile pages are being parsed");
         }
         String charset = contentType.getCharset().map(Charset::name).orElse(null);
-        try {
-            return Jsoup.parse(new ByteArrayInputStream(resource.body()), charset, resource.url().toString());
-        } catch (IOException e) {
+        try (InputStream body = new ByteArrayInputStream(resource.body())) {
+            return Jsoup.parse(body, charset, resource.url().toString());
+        } catch (IOException _) {
             throw new IndieAuthException("The profile page cannot be parsed");
         } finally {
             parsePermits.release();
