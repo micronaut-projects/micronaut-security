@@ -23,7 +23,8 @@ class EndpointUrlUtilsTest {
         htps://a                     | false | true  | false
         https:///x                   | false | true  | false
         user:secret@host/token       | false | true  | false
-        'a b'                        | false | false | true
+        'a b'                        | false | false | false
+        'a.b c'                      | false | false | true
         idp.example.com/t?k=v        | false | false | false
         idp.example.com/t#f          | false | false | false
         http://keycloak_1:8080/token | true  | true  | false
@@ -42,7 +43,16 @@ class EndpointUrlUtilsTest {
         assertFalse(EndpointUrlUtils.isAbsoluteHttpUrl(value));
         assertFalse(EndpointUrlUtils.hasScheme(value));
         assertFalse(EndpointUrlUtils.canPrefixWithHttps(value));
-        assertEquals(value == null ? "" : value, EndpointUrlUtils.sanitize(value));
+        assertEquals(value == null || value.isEmpty() ? "" : "<" + value.length() + " characters hidden>", EndpointUrlUtils.sanitize(value));
+    }
+
+    @Test
+    void valueWhichDoesNotLookLikeAUrlIsHidden() {
+        assertEquals("<27 characters hidden>", EndpointUrlUtils.sanitize("s3cret-fixture-not-a-secret"));
+        assertFalse(EndpointUrlUtils.canPrefixWithHttps("s3cret-fixture-not-a-secret"));
+        assertEquals("Set a URL which starts with https:// (or http://)", EndpointUrlUtils.advice("s3cret-fixture-not-a-secret"));
+        assertEquals("<9 characters hidden>", EndpointUrlUtils.sanitize("localhost"));
+        assertEquals("localhost:8080", EndpointUrlUtils.sanitize("localhost:8080"));
     }
 
     @Test
@@ -54,7 +64,7 @@ class EndpointUrlUtilsTest {
 
     @Test
     void valueOfMaximumLengthIsNotAbbreviated() {
-        String value = "a".repeat(EndpointUrlUtils.MAX_LENGTH);
+        String value = "/" + "a".repeat(EndpointUrlUtils.MAX_LENGTH - 1);
         assertEquals(value, EndpointUrlUtils.sanitize(value));
     }
 

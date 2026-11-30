@@ -101,11 +101,18 @@ public class HttpClientJwksClient implements JwksClient {
             .onErrorResume(HttpClientException.class, throwable -> {
                 if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
                     if (LOG.isDebugEnabled()) {
-                        LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", url, throwable);
+                        LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", EndpointUrlUtils.sanitize(url), throwable);
                     }
                 } else if (LOG.isErrorEnabled()) {
                     String message = invalidUrlMessage(throwable, providerName, url);
-                    LOG.error(message == null ? "Exception loading JWK from " + url : message, throwable);
+                    if (message == null) {
+                        LOG.error("Exception loading JWK from " + EndpointUrlUtils.sanitize(url), throwable);
+                    } else if (EndpointUrlFailures.isSafeToShow(throwable, url)) {
+                        LOG.error(message, throwable);
+                    } else {
+                        // the message of the failure could echo a part of the url which the hint hides
+                        LOG.error(message);
+                    }
                 }
                 return Mono.empty();
             }));

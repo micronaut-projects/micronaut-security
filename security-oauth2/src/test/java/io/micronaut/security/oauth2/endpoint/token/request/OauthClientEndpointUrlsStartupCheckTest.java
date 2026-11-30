@@ -271,6 +271,14 @@ class OauthClientEndpointUrlsStartupCheckTest {
     }
 
     @Test
+    void hostlessHttpsUrlWithCredentialsIsReportedWithoutThem() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "https://user:pw-fixture-not-a-secret@/oauth/token")))) {
+            assertEquals(List.of("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [https://***@/oauth/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. Put the host name after https://."), warnings());
+        }
+    }
+
+    @Test
     void underscoreHostIsNotReported() {
         try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "http://keycloak_1:8080/oauth/token")))) {
             assertEquals(List.of(), warnings());

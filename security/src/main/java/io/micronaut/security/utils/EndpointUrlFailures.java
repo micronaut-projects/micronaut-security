@@ -17,6 +17,8 @@ package io.micronaut.security.utils;
 
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.discovery.exceptions.NoAvailableServiceException;
+import io.micronaut.http.client.exceptions.HttpClientException;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.exceptions.NoHostException;
 import org.jspecify.annotations.NonNull;
 
@@ -41,7 +43,9 @@ public final class EndpointUrlFailures {
      *     client: without a server the client fails with a {@link NoAvailableServiceException}, without a load balancer
      *     with a {@link NoHostException}.</li>
      *     <li>A url with a scheme, such as {@code localhost:8080/token}, is sent as is: the client fails with a
-     *     {@link NoHostException}, or with a {@link NullPointerException} when the url is opaque, because it has no path.</li>
+     *     {@link NoHostException}, or with a {@link NullPointerException} when the url is opaque, because it has no path.
+     *     An {@code http} or {@code https} url without a host may fail with any other client exception, for example an
+     *     invalid port for {@code https://user:password@/token}.</li>
      * </ul>
      *
      * @param error The failure of the request
@@ -57,7 +61,37 @@ public final class EndpointUrlFailures {
             return (error instanceof NoAvailableServiceException || error instanceof NoHostException)
                 && !relativeUrlResolvable.getAsBoolean();
         }
-        return !EndpointUrlUtils.isAbsoluteHttpUrl(url)
-            && (error instanceof NoHostException || error instanceof NullPointerException);
+        if (EndpointUrlUtils.isAbsoluteHttpUrl(url)) {
+            return false;
+        }
+        return error instanceof NoHostException
+            || error instanceof NullPointerException
+            || isHostlessHttpUrlFailure(error, url);
+    }
+
+    /**
+     * The message of a failure may echo a part of the url which messages hide. For example, for
+     * {@code https://user:password@/token} the client fails with {@code URI specifies an invalid port: password@}.
+     *
+     * @param error The failure of the request, for which {@link #isCausedByUrl} is {@code true}
+     * @param url The endpoint url
+     * @return Whether the failure may be shown, as a cause or in a log, next to a message about the url
+     */
+    public static boolean isSafeToShow(@NonNull Throwable error, @NonNull String url) {
+        return !isHostlessHttpUrlFailure(error, url);
+    }
+
+    /**
+     * An {@code http} or {@code https} url without a host, such as {@code https://user:password@/token}, may fail with
+     * any client exception, for example an invalid port, before a connection is attempted.
+     */
+    private static boolean isHostlessHttpUrlFailure(@NonNull Throwable error, @NonNull String url) {
+        String scheme = EndpointUrlUtils.scheme(url);
+        return scheme != null
+            && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+            && !EndpointUrlUtils.isAbsoluteHttpUrl(url)
+            && error instanceof HttpClientException
+            && !(error instanceof NoHostException)
+            && !(error instanceof HttpClientResponseException);
     }
 }

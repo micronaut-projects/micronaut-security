@@ -17,7 +17,6 @@ package io.micronaut.security.oauth2.endpoint.token.request;
 
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
-import io.micronaut.context.exceptions.ConfigurationException;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.http.HttpRequest;
@@ -121,7 +120,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     @Override
     public <G, R extends TokenResponse> Publisher<R> sendRequest(TokenRequestContext<G, R> requestContext) {
         if (LOG.isTraceEnabled()) {
-            LOG.trace("Sending request to token endpoint [{}]", requestContext.getEndpoint().getUrl());
+            LOG.trace("Sending request to token endpoint [{}]", EndpointUrlUtils.sanitize(requestContext.getEndpoint().getUrl()));
         }
 
         MutableHttpRequest<G> request = HttpRequest.POST(
@@ -143,7 +142,12 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
                 LOG.debug("Could not tell whether the token request failed because of the token endpoint url", classificationFailure);
                 message = null;
             }
-            return Flux.error(message == null ? e : new ConfigurationException(message, e));
+            if (message == null) {
+                return Flux.error(e);
+            }
+            // the failure is the cause, unless its message could echo a part of the url which the message hides
+            Throwable cause = EndpointUrlFailures.isSafeToShow(e, requestContext.getEndpoint().getUrl()) ? e : null;
+            return Flux.error(new InvalidTokenEndpointUrlException(message, cause));
         });
     }
 

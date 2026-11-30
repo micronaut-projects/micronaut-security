@@ -136,10 +136,12 @@ public final class EndpointUrlUtils {
     /**
      * @param value A configured url
      * @return Whether an example made of {@code https://} followed by the value is a useful suggestion: the value is not blank,
-     * does not start with {@code /}, has no {@code ://}, no {@code @} and no query or fragment, which are not shown.
+     * looks like a url (it is shown), does not start with {@code /}, has no {@code ://}, no {@code @} and no query or
+     * fragment, which are not shown.
      */
     public static boolean canPrefixWithHttps(@Nullable String value) {
         return StringUtils.hasText(value)
+            && looksLikeUrl(value)
             && !value.startsWith("/")
             && !value.contains(SCHEME_SEPARATOR)
             && value.indexOf('@') < 0
@@ -148,7 +150,8 @@ public final class EndpointUrlUtils {
     }
 
     /**
-     * Renders a configured url for a message. Credentials embedded in the value (anything before its last {@code @}) and
+     * Renders a configured url for a message. A value without {@code .}, {@code /} or {@code :}, which may be a secret set in
+     * a url property by mistake, is replaced with its length. Credentials embedded in the value (anything before its last {@code @}) and
      * the query and fragment are replaced with {@code ***}, characters which could forge or disguise log lines (control,
      * format, line and paragraph separator characters, surrogates) are replaced with {@code _}, and the result is
      * abbreviated to {@value #MAX_LENGTH} characters.
@@ -158,10 +161,22 @@ public final class EndpointUrlUtils {
      */
     @NonNull
     public static String sanitize(@Nullable String value) {
-        if (value == null) {
+        if (StringUtils.isEmpty(value)) {
             return "";
         }
+        if (!looksLikeUrl(value)) {
+            // for example a client secret set in a url property by mistake
+            return "<" + value.length() + " characters hidden>";
+        }
         return printable(withoutQueryAndFragment(redactUserInfo(value)));
+    }
+
+    /**
+     * @param value A configured value
+     * @return Whether the value has a {@code .}, {@code /} or {@code :}, as a host or a url has
+     */
+    private static boolean looksLikeUrl(@NonNull String value) {
+        return value.indexOf('.') >= 0 || value.indexOf('/') >= 0 || value.indexOf(':') >= 0;
     }
 
     /**

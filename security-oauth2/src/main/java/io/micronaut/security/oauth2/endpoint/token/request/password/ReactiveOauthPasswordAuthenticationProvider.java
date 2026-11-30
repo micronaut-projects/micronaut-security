@@ -72,6 +72,7 @@ public class ReactiveOauthPasswordAuthenticationProvider<T, I, S> implements Rea
         OauthPasswordTokenRequestContext context = new OauthPasswordTokenRequestContext(authenticationRequest, secureEndpoint, clientConfiguration);
 
         return Flux.from(tokenEndpointClient.sendRequest(context))
+            .onErrorMap(PasswordGrantTokenRequestErrors::withoutConfigurationDetails)
             .flatMap(response -> authenticationMapper.createAuthenticationResponse(response, null),
                 t -> ThrowableAuthenticationResponseAdapter.onTokenRequestError(t, clientConfiguration),
                 Mono::empty);

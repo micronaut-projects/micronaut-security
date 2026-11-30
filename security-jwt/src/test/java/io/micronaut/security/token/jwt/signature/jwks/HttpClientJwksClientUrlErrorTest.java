@@ -3,6 +3,7 @@ package io.micronaut.security.token.jwt.signature.jwks;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -45,6 +46,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HttpClientJwksClientUrlErrorTest {
 
     private static final String PROVIDER_SPEC = "HttpClientJwksClientUrlErrorTestProvider";
+    private static final String SECRET = "s3cret-fixture-not-a-secret";
     private static final String NAMED_CLIENT_SPEC = "HttpClientJwksClientUrlErrorTestNamedClient";
     private static final String JWKS = "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"fixture\",\"k\":\"Zml4dHVyZS1ub3QtYS1zZWNyZXQ\"}]}";
 
@@ -196,6 +200,46 @@ class HttpClientJwksClientUrlErrorTest {
             JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
             assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("idp", "example.com/keys")).block());
             assertEquals(List.of(), appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList());
+        }
+    }
+
+    /**
+     * Neither the hint nor the following log entry of the fetcher echoes credentials or keys of the url.
+     */
+    @Test
+    void credentialsAndQueryAreNotLogged() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            DefaultJwkSetFetcher fetcher = ctx.getBean(DefaultJwkSetFetcher.class);
+            Mono.from(fetcher.fetch("idp", "user:" + SECRET + "@idp.example.com/keys?api_key=" + SECRET)).blockOptional();
+            assertEquals(2, appender.list.size(), appender.list.toString());
+            assertNothingEchoes();
+            String failure = single(Level.WARN, DefaultJwkSetFetcher.class).getFormattedMessage();
+            assertTrue(failure.startsWith("Failed to retrieve JWK Set from ***@idp.example.com/keys?***: "), failure);
+        }
+    }
+
+    /**
+     * For an https url whose user information hides the host, the client failure echoes the password: it is not logged.
+     */
+    @Test
+    void hostlessHttpsUrlWithCredentialsLogsTheHintWithoutTheFailure() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertTrue(Mono.from(jwksClient.load("idp", "https://user:" + SECRET + "@/keys")).blockOptional().isEmpty());
+            ILoggingEvent event = single(Level.ERROR);
+            assertEquals("Invalid JWKS URL [https://***@/keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Put the host name after https://.", event.getFormattedMessage());
+            assertNull(event.getThrowableProxy());
+            assertNothingEchoes();
+        }
+    }
+
+    private void assertNothingEchoes() {
+        for (ILoggingEvent event : appender.list) {
+            assertFalse(event.getFormattedMessage().contains(SECRET), event.getFormattedMessage());
+            for (IThrowableProxy t = event.getThrowableProxy(); t != null; t = t.getCause()) {
+                assertFalse(String.valueOf(t.getMessage()).contains(SECRET), t.getMessage());
+            }
         }
     }
 

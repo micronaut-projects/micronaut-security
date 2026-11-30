@@ -22,6 +22,7 @@ import io.micronaut.http.uri.QueryStringDecoder;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.authentication.AuthenticationResponse;
 import io.micronaut.security.oauth2.endpoint.authorization.state.State;
+import io.micronaut.security.oauth2.endpoint.token.request.InvalidTokenEndpointUrlException;
 import io.micronaut.security.oauth2.endpoint.token.response.OauthAuthenticationMapper;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import jakarta.inject.Named;
@@ -108,7 +109,7 @@ class OauthCallbackTokenUrlErrorTest {
 
     private static boolean namesTheTokenUrl(@Nullable IThrowableProxy throwable) {
         for (IThrowableProxy t = throwable; t != null; t = t.getCause()) {
-            if (t.getClassName().equals(ConfigurationException.class.getName())
+            if ((t.getClassName().equals(ConfigurationException.class.getName()) || t.getClassName().equals(InvalidTokenEndpointUrlException.class.getName()))
                 && t.getMessage().contains("(micronaut.security.oauth2.clients.acme.token.url)")) {
                 return true;
             }

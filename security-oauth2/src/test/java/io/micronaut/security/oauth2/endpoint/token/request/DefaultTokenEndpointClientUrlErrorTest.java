@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -119,6 +120,22 @@ class DefaultTokenEndpointClientUrlErrorTest {
                     + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
                     + "It is read as a URL with a scheme other than http or https. Set a URL which starts with https:// (or http://).",
                 e.getMessage());
+        }
+    }
+
+    /**
+     * The client failure for this url echoes the password (URI specifies an invalid port), so it is not attached as cause.
+     */
+    @Test
+    void hostlessHttpsUrlWithCredentialsHasNoCause() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "https://user:pw-fixture-not-a-secret@/oauth/token"))) {
+            ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
+            assertInstanceOf(InvalidTokenEndpointUrlException.class, e);
+            assertEquals("Invalid token endpoint URL [https://***@/oauth/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
+                    + "Put the host name after https://.",
+                e.getMessage());
+            assertNull(e.getCause());
         }
     }
 

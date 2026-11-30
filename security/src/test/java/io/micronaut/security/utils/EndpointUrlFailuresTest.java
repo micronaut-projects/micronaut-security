@@ -1,7 +1,9 @@
 package io.micronaut.security.utils;
 
 import io.micronaut.discovery.exceptions.NoAvailableServiceException;
+import io.micronaut.http.HttpResponse;
 import io.micronaut.http.client.exceptions.HttpClientException;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.exceptions.NoHostException;
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +39,21 @@ class EndpointUrlFailuresTest {
     void absoluteUrl() {
         assertFalse(EndpointUrlFailures.isCausedByUrl(NO_HOST, "https://idp.example.com/token", () -> false));
         assertFalse(EndpointUrlFailures.isCausedByUrl(new NullPointerException(), "https://idp.example.com/token", () -> false));
+    }
+
+    @Test
+    void hostlessHttpUrlFailsWithAnyClientException() {
+        HttpClientException invalidPort = new HttpClientException("URI specifies an invalid port: secret@");
+        String url = "https://user:secret@/token";
+        assertTrue(EndpointUrlFailures.isCausedByUrl(invalidPort, url, () -> false));
+        assertFalse(EndpointUrlFailures.isSafeToShow(invalidPort, url));
+        assertTrue(EndpointUrlFailures.isSafeToShow(NO_HOST, "https:///token"));
+        assertTrue(EndpointUrlFailures.isSafeToShow(invalidPort, "localhost:8080/token"));
+        assertTrue(EndpointUrlFailures.isSafeToShow(invalidPort, "https://idp.example.com/token"));
+        assertFalse(EndpointUrlFailures.isCausedByUrl(new HttpClientResponseException("Bad Request", HttpResponse.badRequest()), url, () -> false));
+        // another scheme connects: its failure is not caused by a missing host
+        assertFalse(EndpointUrlFailures.isCausedByUrl(new HttpClientException("Connect Error"), "htps://idp.example.com/token", () -> false));
+        assertTrue(EndpointUrlFailures.isSafeToShow(invalidPort, "idp.example.com/token"));
+        assertTrue(EndpointUrlFailures.isSafeToShow(new NullPointerException(), "HTTP:/token"));
     }
 }
