@@ -43,7 +43,9 @@ public interface ReactiveOpenIdTokenResponseValidator<T> {
      * While the {@link io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator} beans validate that ID
      * token, the request passed to them carries this attribute with the value {@link Boolean#TRUE}. A validator meant
      * for the credentials of incoming requests can read it from its {@code request} argument and accept the ID token,
-     * whose issuer the {@link OpenIdClaimsValidator} beans validate. The attribute is removed once those validators
+     * whose issuer the {@link OpenIdClaimsValidator} beans validate while OpenID issuer validation is enabled (the
+     * default). With {@code micronaut.security.oauth2.openid.claims-validation.issuer=false}, nothing else checks the
+     * issuer of the ID token, so such a validator must not accept it only because of this attribute. The attribute is removed once those validators
      * have run, and it is never set when a token is validated as the credential of a request, including an ID token
      * sent as the credential with {@code micronaut.security.authentication=idtoken}.
      * <p>

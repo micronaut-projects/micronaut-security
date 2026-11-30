@@ -46,7 +46,7 @@ class IssuerAllowlistValidator implements GenericJwtClaimsValidator<HttpRequest<
                         .filter(Boolean.TRUE::equals)
                         .isPresent();
         if (idTokenOfLogin) {
-            return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer
+            return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer unless claims-validation.issuer is false
         }
         return ALLOWED_ISSUERS.contains(claims.get(Claims.ISSUER));
     }
