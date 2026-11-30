@@ -16,7 +16,7 @@
 /**
  * Client authentication at the token endpoint with client assertions.
  *
- * @since 5.5.3
+ * @since 5.5.4
  */
 @NullMarked
 package io.micronaut.security.oauth2.endpoint.token.request.clientauth;

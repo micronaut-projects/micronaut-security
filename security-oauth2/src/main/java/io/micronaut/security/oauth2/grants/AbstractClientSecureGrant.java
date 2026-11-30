@@ -84,7 +84,7 @@ public abstract class AbstractClientSecureGrant implements SecureGrant, AsMap {
 
     /**
      * @return The client assertion (signed JWT) used for {@code private_key_jwt} client authentication.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     @Nullable
     public String getClientAssertion() {
@@ -93,7 +93,7 @@ public abstract class AbstractClientSecureGrant implements SecureGrant, AsMap {
 
     /**
      * @param clientAssertion The signed JWT assertion.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     @Override
     public void setClientAssertion(@Nullable String clientAssertion) {
@@ -102,7 +102,7 @@ public abstract class AbstractClientSecureGrant implements SecureGrant, AsMap {
 
     /**
      * @return The client assertion type URI.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     @Nullable
     public String getClientAssertionType() {
@@ -111,7 +111,7 @@ public abstract class AbstractClientSecureGrant implements SecureGrant, AsMap {
 
     /**
      * @param clientAssertionType The client assertion type URI.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     @Override
     public void setClientAssertionType(@Nullable String clientAssertionType) {

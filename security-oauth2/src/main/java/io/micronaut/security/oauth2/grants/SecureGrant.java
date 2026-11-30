@@ -30,13 +30,13 @@ public interface SecureGrant {
 
     /**
      * The key of the client assertion in the token request body.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     String KEY_CLIENT_ASSERTION = "client_assertion";
 
     /**
      * The key of the client assertion type in the token request body.
-     * @since 5.5.3
+     * @since 5.5.4
      */
     String KEY_CLIENT_ASSERTION_TYPE = "client_assertion_type";
 
@@ -58,7 +58,7 @@ public interface SecureGrant {
      * Sets the client assertion (signed JWT) used for {@code private_key_jwt} client authentication.
      *
      * @param clientAssertion The signed JWT assertion
-     * @since 5.5.3
+     * @since 5.5.4
      */
     default void setClientAssertion(@Nullable String clientAssertion) {
         // no-op for backward compatibility
@@ -68,7 +68,7 @@ public interface SecureGrant {
      * Sets the client assertion type, typically {@code urn:ietf:params:oauth:client-assertion-type:jwt-bearer}.
      *
      * @param clientAssertionType The assertion type URI
-     * @since 5.5.3
+     * @since 5.5.4
      */
     default void setClientAssertionType(@Nullable String clientAssertionType) {
         // no-op for backward compatibility

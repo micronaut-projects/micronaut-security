@@ -26,7 +26,7 @@ import org.reactivestreams.Publisher;
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Profile for OAuth 2.0 Client Authentication</a>
  * @see <a href="https://www.rfc-editor.org/rfc/rfc10070.html#section-4">RFC 10070 - Updated JWT Client Authentication Requirements</a>
  * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication">OpenID Connect Client Authentication</a>
- * @since 5.5.3
+ * @since 5.5.4
  */
 @FunctionalInterface
 public interface ClientAssertionGenerator {
@@ -40,7 +40,7 @@ public interface ClientAssertionGenerator {
      * Generates a signed JWT assertion to authenticate against the token endpoint.
      *
      * <p>The JWT must contain the {@code iss} and {@code sub} (the client id), {@code aud}, {@code exp}, {@code iat}
-     * and {@code jti} claims. The {@code aud} claim must contain only the authorization server's issuer identifier,
+     * and {@code jti} claims. The {@code aud} claim must contain only the authorization server's issuer identifier.
      * The returned publisher must be cold.</p>
      *
      * @param clientId The OAuth 2.0 client id

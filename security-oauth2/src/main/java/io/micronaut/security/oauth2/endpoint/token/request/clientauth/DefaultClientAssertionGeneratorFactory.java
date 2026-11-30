@@ -71,7 +71,7 @@ import java.util.UUID;
  * <p>No generator is created when {@code token.client-assertion.remote-signing-enabled} is {@code true}. In that case,
  * the application provides a {@link ClientAssertionGenerator} bean named after the client.</p>
  *
- * @since 5.5.3
+ * @since 5.5.4
  */
 @Internal
 @Factory

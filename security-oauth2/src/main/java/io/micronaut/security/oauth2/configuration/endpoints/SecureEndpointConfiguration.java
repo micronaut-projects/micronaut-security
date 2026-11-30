@@ -37,7 +37,7 @@ public interface SecureEndpointConfiguration extends EndpointConfiguration {
      * Only applicable when the authentication method is {@code private_key_jwt}.
      *
      * @return An optional client assertion configuration
-     * @since 5.5.3
+     * @since 5.5.4
      */
     default Optional<ClientAssertionConfiguration> getClientAssertion() {
         return Optional.empty();
