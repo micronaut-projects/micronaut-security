@@ -33,6 +33,7 @@ import io.micronaut.http.server.util.HttpHostResolver;
 import io.micronaut.http.server.util.locale.HttpLocaleResolver;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.authentication.Authentication;
+import io.micronaut.security.authentication.AuthenticationFailed;
 import io.micronaut.security.authentication.AuthenticationResponse;
 import io.micronaut.security.authentication.Authenticator;
 import io.micronaut.security.authentication.UsernamePasswordCredentials;
@@ -65,6 +66,7 @@ import java.util.Optional;
 public class LoginController<B> {
 
     private static final Logger LOG = LoggerFactory.getLogger(LoginController.class);
+    private static final String NO_AUTHENTICATION_RESPONSE_MESSAGE = "Login did not produce an authentication response";
 
     protected final Authenticator<HttpRequest<B>> authenticator;
     protected final LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler;
@@ -133,7 +135,24 @@ public class LoginController<B> {
                     publishLoginFailedEvent(authenticationResponse, usernamePasswordCredentials, request);
                     return loginHandler.loginFailed(authenticationResponse, request);
                 }
-            }).switchIfEmpty(Mono.defer(() -> Mono.just(HttpResponse.status(HttpStatus.UNAUTHORIZED))));
+            }).switchIfEmpty(Mono.fromSupplier(() -> noAuthenticationResponse(usernamePasswordCredentials, request)));
+    }
+
+    /**
+     * Answers a login for which no authentication provider responded with {@code 401 Unauthorized} and publishes a
+     * {@link LoginFailedEvent}.
+     *
+     * @param usernamePasswordCredentials The credentials of the login
+     * @param request The login request
+     * @return An unauthorized response
+     */
+    private MutableHttpResponse<?> noAuthenticationResponse(UsernamePasswordCredentials usernamePasswordCredentials,
+                                                            HttpRequest<?> request) {
+        if (LOG.isTraceEnabled()) {
+            LOG.trace("login did not produce an authentication response for username: {}", usernamePasswordCredentials.getUsername());
+        }
+        publishLoginFailedEvent(new AuthenticationFailed(NO_AUTHENTICATION_RESPONSE_MESSAGE), usernamePasswordCredentials, request);
+        return HttpResponse.status(HttpStatus.UNAUTHORIZED);
     }
 
     private void publishLoginSuccessfulEvent(Authentication authentication, HttpRequest<?> request) {

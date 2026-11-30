@@ -27,6 +27,7 @@ import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.server.util.HttpHostResolver;
 import io.micronaut.http.server.util.locale.HttpLocaleResolver;
 import io.micronaut.security.authentication.Authentication;
+import io.micronaut.security.authentication.AuthenticationFailed;
 import io.micronaut.security.authentication.AuthenticationResponse;
 import io.micronaut.security.event.LoginFailedEvent;
 import io.micronaut.security.event.LoginSuccessfulEvent;
@@ -38,6 +39,7 @@ import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * Default implementation of {@link OauthController}.
@@ -50,6 +52,7 @@ import reactor.core.publisher.Flux;
 public class DefaultOauthController implements OauthController {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultOauthController.class);
+    private static final String NO_AUTHENTICATION_RESPONSE_MESSAGE = "Login did not produce an authentication response";
 
     private final OauthClient oauthClient;
     private final RedirectingLoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler;
@@ -107,7 +110,29 @@ public class DefaultOauthController implements OauthController {
                 .map(response -> response.isAuthenticated() && response.getAuthentication().isPresent()
                         ? success(response.getAuthentication().get(), request)
                         : failure(response, request))
-                .defaultIfEmpty(HttpResponse.status(HttpStatus.UNAUTHORIZED));
+                .switchIfEmpty(Mono.fromSupplier(() -> noAuthenticationResponse(request)));
+    }
+
+    /**
+     * Answers a callback which produced no authentication response, for example because the ID token failed
+     * validation, with {@code 401 Unauthorized} and publishes a {@link LoginFailedEvent}.
+     *
+     * @param request The callback request
+     * @return An unauthorized response
+     */
+    private MutableHttpResponse<?> noAuthenticationResponse(@NonNull HttpRequest<Map<String, Object>> request) {
+        if (LOG.isTraceEnabled()) {
+            LOG.trace("Callback from oauth provider [{}] did not produce an authentication response", oauthClient.getName());
+        }
+        loginFailedEventPublisher.publishEvent(
+                new LoginFailedEvent(
+                        new AuthenticationFailed(NO_AUTHENTICATION_RESPONSE_MESSAGE),
+                        null,
+                        httpHostResolver.resolve(request),
+                        httpLocaleResolver.resolveOrDefault(request)
+                )
+        );
+        return HttpResponse.status(HttpStatus.UNAUTHORIZED);
     }
 
     private MutableHttpResponse<?> failure(@NonNull AuthenticationResponse response,

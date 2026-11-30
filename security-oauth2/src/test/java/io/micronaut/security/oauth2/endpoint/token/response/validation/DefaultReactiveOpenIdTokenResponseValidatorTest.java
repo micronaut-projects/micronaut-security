@@ -37,6 +37,7 @@ import io.micronaut.security.oauth2.mock.MockOpenIdProvider;
 import io.micronaut.security.token.Claims;
 import io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -53,7 +54,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -92,15 +95,57 @@ class DefaultReactiveOpenIdTokenResponseValidatorTest {
     }
 
     @Test
-    void genericClaimsValidatorsReceiveTheCurrentRequest() {
-        RequestRecorder recorder = server.getApplicationContext().getBean(RequestRecorder.class);
-        recorder.requests.clear();
+    void genericClaimsValidatorsReceiveTheCurrentRequestMarkedAsIdTokenValidation() {
+        RequestRecorder recorder = recorder();
         HttpRequest<?> request = HttpRequest.GET("/oauth/callback/auth");
         Optional<JWT> jwt = ServerRequestContext.with(request, (Supplier<Optional<JWT>>) () ->
             validate(provider.signedJwt(claims -> claims.subject("sherlock").audience(CLIENT_ID))));
         assertTrue(jwt.isPresent());
-        assertTrue(recorder.requests.stream().anyMatch(r -> r == request));
-        assertSame(request, recorder.requests.getLast());
+        assertEquals(1, recorder.calls.size(), "every generic claims validator must run exactly once");
+        Call call = recorder.calls.getFirst();
+        assertSame(request, call.request());
+        assertEquals(Boolean.TRUE, call.marker(), "the request must carry the ID token validation attribute");
+        assertSame(request, call.contextRequest(), "the request bound to ServerRequestContext must be the one validators receive");
+        assertEquals(Boolean.TRUE, call.contextMarker());
+        assertMarkerAbsent(request);
+    }
+
+    @Test
+    void markerIsRemovedWhenAGenericClaimsValidatorThrows() {
+        RequestRecorder recorder = recorder();
+        recorder.failure = new IllegalStateException("validator failure fixture");
+        HttpRequest<?> request = HttpRequest.GET("/oauth/callback/auth");
+        try {
+            IllegalStateException e = assertThrows(IllegalStateException.class, () ->
+                ServerRequestContext.with(request, (Supplier<Optional<JWT>>) () ->
+                    validate(provider.signedJwt(claims -> claims.subject("sherlock").audience(CLIENT_ID)))));
+            assertSame(recorder.failure, e);
+        } finally {
+            recorder.failure = null;
+        }
+        assertEquals(Boolean.TRUE, recorder.calls.getFirst().marker());
+        assertMarkerAbsent(request);
+    }
+
+    @Test
+    void genericClaimsValidatorsReceiveNullWithoutACurrentRequest() {
+        RequestRecorder recorder = recorder();
+        Optional<JWT> jwt = validate(provider.signedJwt(claims -> claims.subject("sherlock").audience(CLIENT_ID)));
+        assertTrue(jwt.isPresent(), "the ID token must be valid without a current request");
+        assertEquals(1, recorder.calls.size());
+        assertNull(recorder.calls.getFirst().request());
+        assertNull(recorder.calls.getFirst().contextRequest());
+    }
+
+    private static RequestRecorder recorder() {
+        RequestRecorder recorder = server.getApplicationContext().getBean(RequestRecorder.class);
+        recorder.calls.clear();
+        return recorder;
+    }
+
+    private static void assertMarkerAbsent(HttpRequest<?> request) {
+        assertTrue(request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE).isEmpty(),
+            "the ID token validation attribute must be removed once the generic claims validators have run");
     }
 
     @Test
@@ -153,15 +198,35 @@ class DefaultReactiveOpenIdTokenResponseValidatorTest {
         return Mono.from(validator.validate(clientConfiguration, metadata, response, null)).blockOptional();
     }
 
+    /**
+     * @param request The request the validator received
+     * @param marker The value of the ID token validation attribute of that request
+     * @param contextRequest The request bound to {@link ServerRequestContext}
+     * @param contextMarker The value of the ID token validation attribute of that request
+     */
+    record Call(@Nullable HttpRequest<?> request, @Nullable Object marker,
+                @Nullable HttpRequest<?> contextRequest, @Nullable Object contextMarker) {
+    }
+
     @Singleton
     @Requires(property = "spec.name", value = "DefaultReactiveOpenIdTokenResponseValidatorTest")
     static class RequestRecorder implements GenericJwtClaimsValidator<HttpRequest<?>> {
-        final List<HttpRequest<?>> requests = new CopyOnWriteArrayList<>();
+        final List<Call> calls = new CopyOnWriteArrayList<>();
+        volatile @Nullable RuntimeException failure;
 
         @Override
-        public boolean validate(Claims claims, HttpRequest<?> request) {
-            requests.add(request);
+        public boolean validate(Claims claims, @Nullable HttpRequest<?> request) {
+            HttpRequest<?> contextRequest = ServerRequestContext.currentRequest().orElse(null);
+            calls.add(new Call(request, marker(request), contextRequest, marker(contextRequest)));
+            RuntimeException e = failure;
+            if (e != null) {
+                throw e;
+            }
             return true;
+        }
+
+        private static @Nullable Object marker(@Nullable HttpRequest<?> request) {
+            return request == null ? null : request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE).orElse(null);
         }
     }
 }

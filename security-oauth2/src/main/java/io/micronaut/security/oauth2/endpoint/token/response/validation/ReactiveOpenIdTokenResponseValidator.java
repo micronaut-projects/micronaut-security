@@ -35,6 +35,23 @@ import org.reactivestreams.Publisher;
 public interface ReactiveOpenIdTokenResponseValidator<T> {
 
     /**
+     * Name of the request attribute which marks the validation of the ID token returned by the token endpoint of an
+     * OpenID provider during a login, in the authorization code and password grant flows.
+     * <p>
+     * While the {@link io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator} beans validate that ID
+     * token, the request passed to them carries this attribute with the value {@link Boolean#TRUE}. A validator meant
+     * for the credentials of incoming requests can read it from its {@code request} argument and accept the ID token,
+     * whose issuer the {@link OpenIdClaimsValidator} beans validate. The attribute is removed once those validators
+     * have run, and it is never set when a token is validated as the credential of a request, including an ID token
+     * sent as the credential with {@code micronaut.security.authentication=idtoken}.
+     * <p>
+     * Custom implementations of this interface should set and remove the attribute in the same way.
+     *
+     * @since 5.5.4
+     */
+    String ID_TOKEN_VALIDATION_ATTRIBUTE = "micronaut.security.oauth2.ID_TOKEN_VALIDATION";
+
+    /**
      * @param clientConfiguration The OAuth 2.0 client configuration
      * @param openIdProviderMetadata The OpenID provider metadata
      * @param openIdTokenResponse ID Token Access Token response

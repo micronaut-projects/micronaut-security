@@ -30,7 +30,9 @@ public interface JwtClaimsValidator<T> {
 
     /**
      * @param claims JWT Claims
-     * @param request HTTP request
+     * @param request HTTP request, or {@code null} when there is none. When the token is the ID token returned by an
+     *                OpenID provider during a login, the request carries the attribute
+     *                {@code micronaut.security.oauth2.ID_TOKEN_VALIDATION}.
      * @return whether the JWT claims pass validation.
      */
     boolean validate(@NonNull Claims claims, @Nullable T request);

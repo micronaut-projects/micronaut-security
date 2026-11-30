@@ -1,8 +1,34 @@
-A api:security.oauth2.endpoint.token.response.validation.OpenIdTokenResponseValidator[] bean is responsible for validating the JWT token. The default implementation follows the guidelines described in the OpenID Connect specification regarding https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[token validation] where possible.
+A api:security.oauth2.endpoint.token.response.validation.ReactiveOpenIdTokenResponseValidator[] bean is responsible for validating the JWT token. The default implementation follows the guidelines described in the OpenID Connect specification regarding https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation[token validation] where possible.
 
 By default all implementations of api:io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator[] and api:io.micronaut.security.oauth2.endpoint.token.response.validation.OpenIdClaimsValidator[] are used to validate the token.
 
 To allow for additional or custom  validations, register an api:io.micronaut.security.oauth2.endpoint.token.response.validation.OpenIdClaimsValidator[] bean.
+
+=== Generic claims validators and the ID token
+
+The api:security.token.jwt.validator.GenericJwtClaimsValidator[] beans also validate the ID token returned by the token endpoint. They receive the callback request of the authorization code flow, or the `POST /login` request of the password grant. During that validation, the request carries the attribute `ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE` (`micronaut.security.oauth2.ID_TOKEN_VALIDATION`) with the value `true`. Read it from the `request` argument of the validator. The attribute is removed once the generic claims validators have run.
+
+A validator meant for the bearer tokens of incoming requests, for example one which only accepts tokens of some issuers, can check the attribute and accept the ID token. The api:io.micronaut.security.oauth2.endpoint.token.response.validation.OpenIdClaimsValidator[] beans validate the issuer of the ID token. A `null` request means that the token is not the credential of a request.
+
+[source,java]
+----
+@Singleton
+class IssuerAllowlistValidator implements GenericJwtClaimsValidator<HttpRequest<?>> {
+    private static final Set<String> ALLOWED_ISSUERS = Set.of("my-app", "https://trusted.example.com");
+
+    @Override
+    public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
+        if (request == null || request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class).orElse(false)) {
+            return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer
+        }
+        return ALLOWED_ISSUERS.contains(claims.get(Claims.ISSUER));
+    }
+}
+----
+
+With `micronaut.security.authentication=idtoken`, the ID token is later sent as the credential of every request. It is then validated with the request and without the attribute, so an issuer allowlist must include the issuer of the OpenID provider.
+
+If a generic claims validator rejects the ID token, the login fails with `401 Unauthorized`, an error naming the provider and the class of the validator is logged, and a api:security.event.LoginFailedEvent[] is published.
 
 === Issuer validation
 

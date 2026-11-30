@@ -18,6 +18,8 @@ package io.micronaut.security.oauth2.endpoint.authorization.response;
 import com.nimbusds.jwt.JWT;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.scheduling.TaskExecutors;
@@ -48,6 +50,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
 import java.text.ParseException;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Supplier;
 import reactor.core.publisher.Mono;
 
 /**
@@ -152,7 +155,8 @@ public class DefaultOpenIdAuthorizationResponseHandler<T> implements OpenIdAutho
             return Flux.just(new AuthenticationFailed("No OpenID authentication mapper is registered for provider [" + clientConfiguration.getName() + "]"));
         }
         return Flux.from(sendRequest(authorizationResponse, clientConfiguration, tokenEndpoint))
-                .switchMap(response -> Flux.from(createAuthenticationResponse(authorizationResponse.getNonce(),
+                .switchMap(response -> Flux.from(createAuthenticationResponse(authorizationResponse.getCallbackRequest(),
+                    authorizationResponse.getNonce(),
                     clientConfiguration,
                     openIdProviderMetadata,
                     response,
@@ -200,7 +204,10 @@ public class DefaultOpenIdAuthorizationResponseHandler<T> implements OpenIdAutho
     }
 
     /**
+     * Validates the ID token with the callback request bound to {@link ServerRequestContext}, so that the
+     * {@link io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator} beans receive it.
      *
+     * @param callbackRequest The callback request
      * @param nonce Nonce
      * @param clientConfiguration The client configuration
      * @param openIdProviderMetadata The provider metadata
@@ -210,7 +217,8 @@ public class DefaultOpenIdAuthorizationResponseHandler<T> implements OpenIdAutho
      * @return An Authentication response if the open id token could  be validated
      * @throws ParseException If the payload of the JWT doesn't represent a valid JSON object and a JWT claims set.
      */
-    private Mono<AuthenticationResponse> createAuthenticationResponse(String nonce,
+    private Mono<AuthenticationResponse> createAuthenticationResponse(HttpRequest<?> callbackRequest,
+                                                                      String nonce,
                                                                       OauthClientConfiguration clientConfiguration,
                                                                       OpenIdProviderMetadata openIdProviderMetadata,
                                                                       OpenIdTokenResponse openIdTokenResponse,
@@ -219,7 +227,9 @@ public class DefaultOpenIdAuthorizationResponseHandler<T> implements OpenIdAutho
         if (LOG.isTraceEnabled()) {
             LOG.trace("Token endpoint returned a success response. Validating the JWT");
         }
-        return Mono.from(tokenResponseValidator.validate(clientConfiguration, openIdProviderMetadata, openIdTokenResponse, nonce))
+        Publisher<JWT> validation = ServerRequestContext.with(callbackRequest, (Supplier<Publisher<JWT>>)
+            () -> tokenResponseValidator.validate(clientConfiguration, openIdProviderMetadata, openIdTokenResponse, nonce));
+        return Mono.from(validation)
                 .flatMap(jwt -> {
                     if (LOG.isTraceEnabled()) {
                         LOG.trace("Token validation succeeded. Creating a user details");
