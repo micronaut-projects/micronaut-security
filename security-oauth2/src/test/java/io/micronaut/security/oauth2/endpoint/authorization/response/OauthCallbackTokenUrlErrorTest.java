@@ -37,6 +37,7 @@ import reactor.core.publisher.Mono;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -93,6 +94,10 @@ class OauthCallbackTokenUrlErrorTest {
 
             assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, e.getStatus());
             assertNull(e.getResponse().getCookies().get("JWT"));
+            // with the default micronaut.server.error-response-include-message the response does not carry the message
+            String body = e.getResponse().getBody(String.class).orElse("");
+            assertFalse(body.contains("idp.example.com"), body);
+            assertFalse(body.contains("micronaut.security.oauth2"), body);
             assertTrue(appender.list.stream()
                     .filter(event -> event.getLevel() == Level.ERROR)
                     .map(ILoggingEvent::getThrowableProxy)

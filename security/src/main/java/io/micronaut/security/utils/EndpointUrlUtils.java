@@ -136,19 +136,22 @@ public final class EndpointUrlUtils {
     /**
      * @param value A configured url
      * @return Whether an example made of {@code https://} followed by the value is a useful suggestion: the value is not blank,
-     * does not start with {@code /}, has no {@code ://} and no {@code @}.
+     * does not start with {@code /}, has no {@code ://}, no {@code @} and no query or fragment, which are not shown.
      */
     public static boolean canPrefixWithHttps(@Nullable String value) {
         return StringUtils.hasText(value)
             && !value.startsWith("/")
             && !value.contains(SCHEME_SEPARATOR)
-            && value.indexOf('@') < 0;
+            && value.indexOf('@') < 0
+            && value.indexOf('?') < 0
+            && value.indexOf('#') < 0;
     }
 
     /**
-     * Renders a configured url for a message. Credentials embedded in the value (anything before an {@code @} in the
-     * authority-like part) are replaced with {@code ***}, control characters such as CR and LF are replaced with {@code _}
-     * so that the value cannot forge log lines, and the result is abbreviated to {@value #MAX_LENGTH} characters.
+     * Renders a configured url for a message. Credentials embedded in the value (anything before its last {@code @}) and
+     * the query and fragment are replaced with {@code ***}, characters which could forge or disguise log lines (control,
+     * format, line and paragraph separator characters, surrogates) are replaced with {@code _}, and the result is
+     * abbreviated to {@value #MAX_LENGTH} characters.
      *
      * @param value A configured url
      * @return The value to show in a message
@@ -158,12 +161,12 @@ public final class EndpointUrlUtils {
         if (value == null) {
             return "";
         }
-        return printable(redactUserInfo(value));
+        return printable(withoutQueryAndFragment(redactUserInfo(value)));
     }
 
     /**
-     * Renders a name, such as a client or provider name, for a message: control characters such as CR and LF are replaced
-     * with {@code _} and the result is abbreviated to {@value #MAX_LENGTH} characters. Unlike {@link #sanitize(String)},
+     * Renders a name, such as a client or provider name, for a message: control, format, line and paragraph separator
+     * characters and surrogates are replaced with {@code _} and the result is abbreviated to {@value #MAX_LENGTH} characters. Unlike {@link #sanitize(String)},
      * nothing is redacted.
      *
      * @param value A name
@@ -178,7 +181,7 @@ public final class EndpointUrlUtils {
         StringBuilder sb = new StringBuilder(length);
         for (int i = 0; i < length; i++) {
             char c = value.charAt(i);
-            sb.append(Character.isISOControl(c) ? '_' : c);
+            sb.append(unsafe(c) ? '_' : c);
         }
         if (value.length() > MAX_LENGTH) {
             sb.append("... (").append(value.length()).append(" characters)");
@@ -186,28 +189,44 @@ public final class EndpointUrlUtils {
         return sb.toString();
     }
 
+    /**
+     * Redacts everything before the last {@code @} of the value, after {@code <scheme>://} if the value starts with one.
+     * The value is malformed by definition, and a password may contain a raw {@code /}, {@code ?} or {@code #}, so the
+     * redaction does not rely on parsing the authority: it hides too much rather than echo a credential.
+     */
     @NonNull
     private static String redactUserInfo(@NonNull String value) {
-        // the authority follows "<scheme>://" only when what precedes the first "://" is a scheme
         int schemeSeparator = value.indexOf(SCHEME_SEPARATOR);
         boolean schemePrefix = schemeSeparator > 0 && SCHEME.matcher(value.substring(0, schemeSeparator)).matches();
         int authorityStart = schemePrefix ? schemeSeparator + SCHEME_SEPARATOR.length() : 0;
-        // with a "://" which does not follow a scheme, such as 1http://user:password@host, a '/' does not end the
-        // credentials: redact up to the last '@' before the query or the fragment
-        boolean slashEndsAuthority = schemePrefix || schemeSeparator < 0;
-        int authorityEnd = value.length();
-        for (int i = authorityStart; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if ((c == '/' && slashEndsAuthority) || c == '?' || c == '#') {
-                authorityEnd = i;
-                break;
-            }
-        }
-        int at = value.lastIndexOf('@', authorityEnd - 1);
+        int at = value.lastIndexOf('@');
         if (at < authorityStart) {
             return value;
         }
         return value.substring(0, authorityStart) + REDACTED_USER_INFO + value.substring(at);
+    }
+
+    /**
+     * Hides the query and the fragment, which may carry keys such as {@code api_key=...}.
+     */
+    @NonNull
+    private static String withoutQueryAndFragment(@NonNull String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '?' || c == '#') {
+                return value.substring(0, i + 1) + REDACTED_USER_INFO;
+            }
+        }
+        return value;
+    }
+
+    private static boolean unsafe(char c) {
+        int type = Character.getType(c);
+        return Character.isISOControl(c)
+            || type == Character.FORMAT
+            || type == Character.LINE_SEPARATOR
+            || type == Character.PARAGRAPH_SEPARATOR
+            || type == Character.SURROGATE;
     }
 
     @Nullable

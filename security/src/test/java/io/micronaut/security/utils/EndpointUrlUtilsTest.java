@@ -24,6 +24,8 @@ class EndpointUrlUtilsTest {
         https:///x                   | false | true  | false
         user:secret@host/token       | false | true  | false
         'a b'                        | false | false | true
+        idp.example.com/t?k=v        | false | false | false
+        idp.example.com/t#f          | false | false | false
         http://keycloak_1:8080/token | true  | true  | false
         http://u@keycloak_1/token    | false | true  | false
         """)
@@ -77,6 +79,13 @@ class EndpointUrlUtilsTest {
         assertEquals(expected, EndpointUrlUtils.advice(value));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\u2028", "\u2029", "\u202E", "\u200E", "\u0085", "\u001B", "\uD800"})
+    void lineSeparatorsAndFormatCharactersAreReplaced(String unsafe) {
+        assertEquals("a_b", EndpointUrlUtils.printable("a" + unsafe + "b"));
+        assertEquals("idp.example.com/a_b", EndpointUrlUtils.sanitize("idp.example.com/a" + unsafe + "b"));
+    }
+
     @Test
     void printableReplacesControlCharactersWithoutRedacting() {
         assertEquals("user@acme_WARN forged", EndpointUrlUtils.printable("user@acme\nWARN forged"));
@@ -88,13 +97,23 @@ class EndpointUrlUtilsTest {
     @CsvSource(delimiter = '|', textBlock = """
         user:secret@idp.example.com/token          | ***@idp.example.com/token
         https://user:secret@idp.example.com/token  | https://***@idp.example.com/token
-        https://a:b@c@idp.example.com?x=1          | https://***@idp.example.com?x=1
+        https://a:b@c@idp.example.com?x=1          | https://***@idp.example.com?***
         user:secret@idp.example.com                | ***@idp.example.com
-        https://idp.example.com/token@v2           | https://idp.example.com/token@v2
-        /path@segment                              | /path@segment
-        https://idp.example.com#frag@x             | https://idp.example.com#frag@x
+        https://idp.example.com/token@v2           | https://***@v2
+        /path@segment                              | ***@segment
+        https://idp.example.com#frag@x             | https://***@x
         user:secret@host/x://y                     | ***@host/x://y
         1http://u:p@host/x                         | ***@host/x
+        //user:pass@host/token                     | ***@host/token
+        https:///u:p@h/token                       | https://***@h/token
+        HTTP:/u:p@h/x                              | ***@h/x
+        user:p/ss@host/token                       | ***@host/token
+        htps://user:p/ss@host/token                | htps://***@host/token
+        user:p?ss@host/token                       | ***@host/token
+        user:p#ss@host/token                       | ***@host/token
+        idp.example.com/token?api_key=k3y          | idp.example.com/token?***
+        localhost:8080/token#client_secret=s3cr3t  | localhost:8080/token#***
+        https://idp.example.com/token?a=1#b        | https://idp.example.com/token?***
         """)
     void userInformationIsRedacted(String value, String expected) {
         assertEquals(expected, EndpointUrlUtils.sanitize(value));

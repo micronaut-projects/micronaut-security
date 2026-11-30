@@ -12,13 +12,19 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanContext;
+import io.micronaut.context.annotation.Bean;
+import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.io.socket.SocketUtils;
 import io.micronaut.discovery.exceptions.NoAvailableServiceException;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
+import io.micronaut.http.client.DefaultHttpClientConfiguration;
+import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.HttpClientRegistry;
 import io.micronaut.http.client.exceptions.NoHostException;
 import io.micronaut.inject.qualifiers.Qualifiers;
@@ -26,6 +32,8 @@ import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.security.token.jwt.nimbus.ReactiveJwksSignature;
+import jakarta.inject.Named;
+import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HttpClientJwksClientUrlErrorTest {
 
     private static final String PROVIDER_SPEC = "HttpClientJwksClientUrlErrorTestProvider";
+    private static final String NAMED_CLIENT_SPEC = "HttpClientJwksClientUrlErrorTestNamedClient";
     private static final String JWKS = "{\"keys\":[{\"kty\":\"oct\",\"kid\":\"fixture\",\"k\":\"Zml4dHVyZS1ub3QtYS1zZWNyZXQ\"}]}";
 
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -178,6 +187,18 @@ class HttpClientJwksClientUrlErrorTest {
         return jwt;
     }
 
+    /**
+     * Decision 5: an HttpClient bean named after the provider silences the hint for a url without a scheme.
+     */
+    @Test
+    void namedHttpClientBeanGetsNoHint() {
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of("spec.name", NAMED_CLIENT_SPEC))) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("idp", "example.com/keys")).block());
+            assertEquals(List.of(), appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList());
+        }
+    }
+
     @Test
     void relativeUrlWithNamedServiceStillLoads() {
         try (EmbeddedServer provider = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", PROVIDER_SPEC))) {
@@ -258,6 +279,17 @@ class HttpClientJwksClientUrlErrorTest {
         List<ILoggingEvent> events = appender.list.stream().filter(e -> e.getLevel() == level).toList();
         assertEquals(1, events.size(), events.toString());
         return events.get(0);
+    }
+
+    @Requires(property = "spec.name", value = NAMED_CLIENT_SPEC)
+    @Factory
+    static class NamedClientFactory {
+        @Bean(preDestroy = "close")
+        @Singleton
+        @Named("idp")
+        HttpClient idpClient(BeanContext beanContext) {
+            return beanContext.createBean(HttpClient.class, LoadBalancer.empty(), new DefaultHttpClientConfiguration());
+        }
     }
 
     @Requires(property = "spec.name", value = PROVIDER_SPEC)

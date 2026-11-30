@@ -148,11 +148,14 @@ public class HttpClientJwksClient implements JwksClient {
     }
 
     /**
-     * A subclass may override {@link #getClient(String)} and resolve a relative url in another way.
+     * A subclass may override {@link #getClient(String)} and resolve a relative url in another way. A url without a scheme
+     * is not reported either when a service configuration or an {@link HttpClient} bean is named after the provider.
      */
     private boolean relativeUrlResolvable(@Nullable String providerName) {
         return getClass() != HttpClientJwksClient.class
-            || (providerName != null && beanContext.findBean(ServiceHttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent());
+            || (providerName != null
+                && (beanContext.findBean(ServiceHttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent()
+                    || beanContext.containsBean(HttpClient.class, Qualifiers.byName(providerName))));
     }
 
     private static boolean alreadyVerified(ContextView ctx) {
