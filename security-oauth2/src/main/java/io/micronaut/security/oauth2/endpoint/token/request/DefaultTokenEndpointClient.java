@@ -42,7 +42,9 @@ import io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAsse
 import io.micronaut.security.oauth2.endpoint.token.request.clientauth.LocalClientAssertionGenerator;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
+import io.micronaut.security.oauth2.grants.AsMap;
 import io.micronaut.security.oauth2.grants.SecureGrant;
+import io.micronaut.security.oauth2.grants.SecureGrantMap;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
@@ -147,23 +149,26 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             LOG.trace("Sending request to token endpoint [{}]", requestContext.getEndpoint().getUrl());
         }
 
-        MutableHttpRequest<G> request = HttpRequest.POST(
-                requestContext.getEndpoint().getUrl(),
-                requestContext.getGrant())
+        return Mono.defer(() -> {
+            MutableHttpRequest<G> request = HttpRequest.POST(requestContext.getEndpoint().getUrl(), requestContext.getGrant())
                 .contentType(requestContext.getMediaType())
                 .accept(MediaType.APPLICATION_JSON_TYPE);
-
-        // Securing the request on subscription delivers configuration and bean lookup failures as error signals
-        return Mono.defer(() -> secure(request, requestContext))
-            .flatMapMany(securedRequest -> getClient(requestContext.getClientConfiguration().getName())
-                .retrieve(securedRequest, requestContext.getResponseType(), requestContext.getErrorResponseType()));
+            return secure(request, requestContext);
+        }).flatMapMany(securedRequest -> getClient(requestContext.getClientConfiguration().getName())
+            .retrieve(securedRequest, requestContext.getResponseType(), requestContext.getErrorResponseType()));
     }
 
-    private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secure(MutableHttpRequest<G> request,
-                                                                          TokenRequestContext<G, R> requestContext) {
+    private <G, R extends TokenResponse> Mono<MutableHttpRequest<?>> secure(MutableHttpRequest<G> request,
+                                                                            TokenRequestContext<G, R> requestContext) {
         OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
         Optional<ClientAssertionConfiguration> clientAssertion = clientConfiguration.getToken()
             .flatMap(SecureEndpointConfiguration::getClientAssertion);
+        boolean explicitlyRequired = clientConfiguration.getToken()
+            .flatMap(SecureEndpointConfiguration::getAuthenticationMethod)
+            .filter(AuthenticationMethods.PRIVATE_KEY_JWT::equals).isPresent()
+            || clientConfiguration.getOpenid().flatMap(OpenIdClientConfiguration::getToken)
+                .flatMap(SecureEndpointConfiguration::getAuthenticationMethod)
+                .filter(AuthenticationMethods.PRIVATE_KEY_JWT::equals).isPresent();
         if (supportsPrivateKeyJwt(requestContext)) {
             ClientAssertionConfiguration configuration = clientAssertion.orElse(null);
             Mono<Optional<ClientAssertionGenerator>> generator = Mono.fromCallable(() -> findClientAssertionGenerator(clientConfiguration, configuration));
@@ -173,30 +178,29 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             }
             return generator.flatMap(clientAssertionGenerator -> {
                 if (clientAssertionGenerator.isPresent()) {
-                    return secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get());
+                    return secureRequestWithClientAssertion(request, clientConfiguration, clientAssertionGenerator.get());
                 }
                 if (clientAssertion.isPresent()) {
                     return Mono.error(missingGeneratorException(clientConfiguration.getName(), clientAssertion.get()));
                 }
+                if (explicitlyRequired) {
+                    return Mono.error(new ConfigurationException("OAuth client '" + clientConfiguration.getName()
+                        + "' requires private_key_jwt but has no client assertion generator"));
+                }
                 secureRequest(request, requestContext);
                 return Mono.just(request);
             });
-        } else if (clientAssertion.isPresent()) {
-            String name = clientConfiguration.getName();
-            boolean explicit = clientConfiguration.getToken()
-                .flatMap(SecureEndpointConfiguration::getAuthenticationMethod)
-                .filter(AuthenticationMethods.PRIVATE_KEY_JWT::equals)
-                .isPresent();
-            if (explicit || clientAssertion.get().isRemoteSigningEnabled()) {
-                return Mono.error(new ConfigurationException("OAuth client '" + name + "' is configured for private_key_jwt, but its token endpoint supports only "
-                    + requestContext.getEndpoint().getAuthenticationMethodsSupported() + ". Set " + propertyPrefix(name)
-                    + "token.authentication-method (OAuth 2.0) or " + propertyPrefix(name)
-                    + "openid.token.authentication-method (OpenID Connect) to private_key_jwt; refusing to fall back to another client authentication method"));
-            }
-            if (clientsWarnedOfUnusedClientAssertion.add(name) && LOG.isWarnEnabled()) {
-                LOG.warn("OAuth client '{}' configures {}token.client-assertion, but its token endpoint supports only {}, so no client assertion is sent. Set {}token.authentication-method (OAuth 2.0) or {}openid.token.authentication-method (OpenID Connect) to private_key_jwt",
-                    name, propertyPrefix(name), requestContext.getEndpoint().getAuthenticationMethodsSupported(), propertyPrefix(name), propertyPrefix(name));
-            }
+        }
+        String name = clientConfiguration.getName();
+        if (explicitlyRequired || clientAssertion.filter(ClientAssertionConfiguration::isRemoteSigningEnabled).isPresent()) {
+            return Mono.error(new ConfigurationException("OAuth client '" + name + "' is configured for private_key_jwt, but its token endpoint supports only "
+                + requestContext.getEndpoint().getAuthenticationMethodsSupported() + ". Set " + propertyPrefix(name)
+                + "token.authentication-method (OAuth 2.0) or " + propertyPrefix(name)
+                + "openid.token.authentication-method (OpenID Connect) to private_key_jwt; refusing to fall back to another client authentication method"));
+        }
+        if (clientAssertion.isPresent() && clientsWarnedOfUnusedClientAssertion.add(name) && LOG.isWarnEnabled()) {
+            LOG.warn("OAuth client '{}' configures {}token.client-assertion, but its token endpoint supports only {}, so no client assertion is sent. Set {}token.authentication-method (OAuth 2.0) or {}openid.token.authentication-method (OpenID Connect) to private_key_jwt",
+                name, propertyPrefix(name), requestContext.getEndpoint().getAuthenticationMethodsSupported(), propertyPrefix(name), propertyPrefix(name));
         }
         secureRequest(request, requestContext);
         return Mono.just(request);
@@ -258,16 +262,19 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         return Optional.empty();
     }
 
-    private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secureRequestWithClientAssertion(MutableHttpRequest<G> request,
-                                                                                                      TokenRequestContext<G, R> requestContext,
-                                                                                                      ClientAssertionGenerator clientAssertionGenerator) {
-        OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
-        Optional<SecureGrant> body = request.getBody()
-            .filter(SecureGrant.class::isInstance)
-            .map(SecureGrant.class::cast);
-        if (body.isEmpty()) {
+    private Mono<MutableHttpRequest<?>> secureRequestWithClientAssertion(MutableHttpRequest<?> request,
+                                                                        OauthClientConfiguration clientConfiguration,
+                                                                        ClientAssertionGenerator clientAssertionGenerator) {
+        if (!(request.getBody().orElse(null) instanceof AsMap grant)) {
             return Mono.error(new IllegalStateException("private_key_jwt authentication of OAuth client '" + clientConfiguration.getName()
-                + "' requires a token request body implementing SecureGrant"));
+                + "' requires a token request body implementing AsMap"));
+        }
+        // A request context may return the same grant to multiple subscribers. Only modify our own copy.
+        SecureGrantMap form = new SecureGrantMap();
+        form.putAll(grant.toMap());
+        if (form.containsKey(SecureGrant.KEY_CLIENT_SECRET)) {
+            return Mono.error(new ConfigurationException("OAuth client '" + clientConfiguration.getName()
+                + "' cannot combine private_key_jwt with client_secret in the token request body"));
         }
         if (LOG.isTraceEnabled()) {
             LOG.trace("Using private_key_jwt authentication. The client_id, client_assertion and client_assertion_type will be present in the body");
@@ -275,11 +282,10 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         return Mono.defer(() -> Mono.from(clientAssertionGenerator.generateAssertion(clientConfiguration.getClientId(), resolveIssuerIdentifier(clientConfiguration))))
             .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client assertion generated for OAuth client '" + clientConfiguration.getName() + "'")))
             .map(assertion -> {
-                SecureGrant grant = body.get();
-                grant.setClientId(clientConfiguration.getClientId());
-                grant.setClientAssertion(assertion);
-                grant.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
-                return request;
+                form.setClientId(clientConfiguration.getClientId());
+                form.setClientAssertion(assertion);
+                form.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
+                return request.body(form);
             });
     }
 

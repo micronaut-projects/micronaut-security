@@ -57,25 +57,22 @@ public interface SecureGrant {
     /**
      * Sets the client assertion (signed JWT) used for {@code private_key_jwt} client authentication.
      *
-     * <p>The default implementation does nothing, so that existing implementations keep compiling. Implementations
-     * must override it, and {@link #setClientAssertionType(String)}, to support {@code private_key_jwt}; otherwise the
-     * token request is sent without a client assertion.</p>
-     *
      * @param clientAssertion The signed JWT assertion
+     * @throws UnsupportedOperationException if this grant does not support setting an assertion
      * @since 5.6.0
      */
     default void setClientAssertion(@Nullable String clientAssertion) {
-        // no-op for backward compatibility
+        throw new UnsupportedOperationException("This grant does not support client assertions");
     }
 
     /**
      * Sets the client assertion type, typically {@code urn:ietf:params:oauth:client-assertion-type:jwt-bearer}.
-     * The default implementation does nothing; see {@link #setClientAssertion(String)}.
      *
      * @param clientAssertionType The assertion type URI
+     * @throws UnsupportedOperationException if this grant does not support setting an assertion type
      * @since 5.6.0
      */
     default void setClientAssertionType(@Nullable String clientAssertionType) {
-        // no-op for backward compatibility
+        throw new UnsupportedOperationException("This grant does not support client assertions");
     }
 }

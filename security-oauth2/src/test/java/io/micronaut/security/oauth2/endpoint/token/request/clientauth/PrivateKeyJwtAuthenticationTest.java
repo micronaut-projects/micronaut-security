@@ -44,6 +44,7 @@ import io.micronaut.security.oauth2.endpoint.token.request.context.OauthPassword
 import io.micronaut.security.oauth2.grants.AuthorizationCodeGrant;
 import io.micronaut.security.oauth2.grants.ClientCredentialsGrant;
 import io.micronaut.security.oauth2.grants.PasswordGrant;
+import io.micronaut.security.oauth2.grants.RefreshTokenGrant;
 import io.micronaut.security.oauth2.grants.SecureGrant;
 import io.micronaut.security.oauth2.grants.SecureGrantMap;
 import io.micronaut.security.rules.SecurityRule;
@@ -80,9 +81,11 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 class PrivateKeyJwtAuthenticationTest {
 
@@ -317,7 +320,7 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("no issuer identifier is configured"));
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -332,7 +335,7 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("no issuer identifier is configured"));
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -350,7 +353,7 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("token.client-assertion.audience [" + ISSUER_IDENTIFIER + "] differs from the OpenID issuer identifier [" + ISSUER_IDENTIFIER + "/]"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -520,7 +523,7 @@ class PrivateKeyJwtAuthenticationTest {
                 Publisher<TokenResponse> response = assertDoesNotThrow(() -> ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext));
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(response).block());
                 assertTrue(e.getMessage().contains(PREFIX + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator bean annotated @Named(\"jwt-client\") exists"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -535,7 +538,7 @@ class PrivateKeyJwtAuthenticationTest {
                 Publisher<TokenResponse> response = assertDoesNotThrow(() -> client.requestToken());
                 BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> Mono.from(response).block());
                 assertNotNull(configurationException(e));
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -553,28 +556,57 @@ class PrivateKeyJwtAuthenticationTest {
                 Publisher<TokenResponse> response = assertDoesNotThrow(() -> ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext));
                 BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> Mono.from(response).block());
                 assertTrue(e.getMessage().contains("KMS client unavailable"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
 
     @Test
-    void privateKeyJwtWithoutClientAssertionConfigurationSendsOnlyTheClientId() {
+    void namedOpenIdGeneratorSignsWithoutAClientAssertionBlock() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = openIdConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtRemoteSigning");
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                assertEquals(REMOTE_ASSERTION, request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+            }
+        }
+    }
+
+    @Test
+    void discoveryOnlyPrivateKeyJwtWithoutGeneratorWarnsOnce() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = Map.of(PREFIX + "client-id", CLIENT_ID);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration client = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                var endpoint = new DefaultSecureEndpoint(tokenUrl(authServer), Set.of(AuthenticationMethods.PRIVATE_KEY_JWT));
+                var context = new ClientCredentialsTokenRequestContext("read", endpoint, client);
+                var response = Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(context));
+                List<String> warnings = warnings(() -> {
+                    assertNotNull(response.block());
+                    assertNotNull(response.block());
+                });
+                assertEquals(1, warnings.size());
+                assertTrue(warnings.getFirst().contains("no client assertion is configured"));
+                CapturedRequest request = captured(authServer);
+                assertEquals(CLIENT_ID, request.form().get(SecureGrant.KEY_CLIENT_ID));
+                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertNull(request.authorization());
+            }
+        }
+    }
+
+    @Test
+    void explicitlySelectedPrivateKeyJwtRequiresAGenerator() {
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
             config.remove(PREFIX + "token.client-assertion.audience");
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
-                List<String> warnings = warnings(() -> {
-                    assertTokenResponse(ctx);
-                    assertForcedTokenResponse(ctx);
-                });
-                assertEquals(1, warnings.size(), "warned once per client: " + warnings);
-                assertTrue(warnings.getFirst().contains("no client assertion is configured. Configure " + PREFIX + "token.client-assertion.private-key"), warnings.getFirst());
-                CapturedRequest request = captured(authServer);
-                assertNull(request.authorization());
-                assertEquals(CLIENT_ID, request.form().get(SecureGrant.KEY_CLIENT_ID));
-                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_ASSERTION));
-                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_SECRET));
+                ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("requires private_key_jwt but has no client assertion generator"));
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -590,7 +622,7 @@ class PrivateKeyJwtAuthenticationTest {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("token.client-assertion for local signing, but the local signer is not available: set "
                     + PREFIX + "token.authentication-method to private_key_jwt"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -646,34 +678,18 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
-    void tokenRequestBodyWhichIsNotASecureGrantFailsBeforeSendingRequest() {
+    void customSecureGrantWithoutFormParametersFailsBeforeSendingRequest() {
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
             config.put("spec.name", "PrivateKeyJwtRemoteSigning");
             config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
-                TokenRequestContext<Map<String, String>, TokenResponse> requestContext = new AbstractTokenRequestContext<>(
-                    MediaType.APPLICATION_FORM_URLENCODED_TYPE, clientConfiguration.getTokenEndpoint(), clientConfiguration) {
-                    @Override
-                    public Map<String, String> getGrant() {
-                        return Map.of("grant_type", "client_credentials");
-                    }
-
-                    @Override
-                    public Argument<TokenResponse> getResponseType() {
-                        return Argument.of(TokenResponse.class);
-                    }
-
-                    @Override
-                    public Argument<?> getErrorResponseType() {
-                        return Argument.of(Map.class);
-                    }
-                };
+                var requestContext = formContext(clientConfiguration, mock(SecureGrant.class));
                 IllegalStateException e = assertThrows(IllegalStateException.class,
                     () -> Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext)).block());
-                assertTrue(e.getMessage().contains("requires a token request body implementing SecureGrant"));
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertTrue(e.getMessage().contains("requires a token request body implementing AsMap"));
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -758,22 +774,26 @@ class PrivateKeyJwtAuthenticationTest {
         assertTrue(e.getMessage().contains("The private key must contain a single PEM-encoded key"), e.getMessage());
     }
 
-    @Test
-    void explicitPrivateKeyJwtDoesNotFallBackToTheClientSecret() throws Exception {
-        KeyPair keyPair = ecKeyPair("secp256r1");
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void explicitPrivateKeyJwtDoesNotFallBackToTheClientSecret(boolean localSigning) throws Exception {
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = openIdConfig(authServer);
             // as if the discovery document did not list private_key_jwt
             config.put(PREFIX + "openid.token.authentication-method", AuthenticationMethods.CLIENT_SECRET_BASIC);
             config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
             config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
-            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
-            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            if (localSigning) {
+                config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+                config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", ecKeyPair("secp256r1").getPrivate().getEncoded()));
+            } else {
+                config.put("spec.name", "PrivateKeyJwtApplicationSigning");
+            }
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("is configured for private_key_jwt, but its token endpoint supports only [client_secret_basic]"), e.getMessage());
                 assertTrue(e.getMessage().contains("refusing to fall back to another client authentication method"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -789,7 +809,7 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("is configured for private_key_jwt, but its token endpoint supports only [client_secret_basic]"), e.getMessage());
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -839,7 +859,7 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 IllegalStateException e = assertThrows(IllegalStateException.class, () -> assertTokenResponse(ctx));
                 assertTrue(e.getMessage().contains("No client assertion generated"));
-                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
     }
@@ -924,8 +944,8 @@ class PrivateKeyJwtAuthenticationTest {
                 values.put(KEY_CLIENT_SECRET, clientSecret);
             }
         };
-        grantWithoutAssertionSupport.setClientAssertion(REMOTE_ASSERTION);
-        grantWithoutAssertionSupport.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
+        assertThrows(UnsupportedOperationException.class, () -> grantWithoutAssertionSupport.setClientAssertion(REMOTE_ASSERTION));
+        assertThrows(UnsupportedOperationException.class, () -> grantWithoutAssertionSupport.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE));
         assertTrue(values.isEmpty());
     }
 
@@ -939,7 +959,7 @@ class PrivateKeyJwtAuthenticationTest {
             config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
-                TokenRequestContext<Map<String, String>, TokenResponse> requestContext = switch (grantType) {
+                TokenRequestContext<?, TokenResponse> requestContext = switch (grantType) {
                     case "password" -> new OauthPasswordTokenRequestContext(new UsernamePasswordCredentials("user-fixture", "password-fixture"),
                         clientConfiguration.getTokenEndpoint(), clientConfiguration);
                     case "authorization_code" -> {
@@ -950,9 +970,9 @@ class PrivateKeyJwtAuthenticationTest {
                         yield formContext(clientConfiguration, grant.toMap());
                     }
                     default -> {
-                        SecureGrantMap grant = new SecureGrantMap();
-                        grant.put("grant_type", "refresh_token");
-                        grant.put("refresh_token", "refresh-token-fixture");
+                        RefreshTokenGrant grant = new RefreshTokenGrant();
+                        grant.setRefreshToken("refresh-token-fixture");
+                        grant.setScope("read");
                         yield formContext(clientConfiguration, grant);
                     }
                 };
@@ -971,7 +991,10 @@ class PrivateKeyJwtAuthenticationTest {
                         assertEquals("https://app.example/callback", request.form().get("redirect_uri"));
                         assertEquals("verifier-fixture", request.form().get("code_verifier"));
                     }
-                    default -> assertEquals("refresh-token-fixture", request.form().get("refresh_token"));
+                    default -> {
+                        assertEquals("refresh-token-fixture", request.form().get("refresh_token"));
+                        assertEquals("read", request.form().get("scope"));
+                    }
                 }
                 SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
                 assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
@@ -1022,11 +1045,49 @@ class PrivateKeyJwtAuthenticationTest {
         }
     }
 
-    private static TokenRequestContext<Map<String, String>, TokenResponse> formContext(OauthClientConfiguration clientConfiguration,
-                                                                                       Map<String, String> grant) {
+    @Test
+    void aSecretInAdditionalFormParametersFailsBeforeSendingRequest() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtRemoteSigning");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            config.put(PREFIX + "client-credentials.additional-request-params", Map.of(SecureGrant.KEY_CLIENT_SECRET, "client-secret-fixture"));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                ConfigurationException error = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(error.getMessage().contains("cannot combine private_key_jwt with client_secret"));
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
+            }
+        }
+    }
+
+    @Test
+    void concurrentSubscriptionsSendDistinctAssertionsAndLeaveTheOriginalGrantIntact() throws Exception {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", ecKeyPair("secp256r1").getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration client = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                SecureGrantMap grant = new SecureGrantMap();
+                grant.put("grant_type", "client_credentials");
+                var response = ctx.getBean(TokenEndpointClient.class).sendRequest(formContext(client, grant));
+                Mono.when(response, response).block(Duration.ofSeconds(10));
+
+                var requests = authServer.getApplicationContext().getBean(TokenController.class).requests;
+                assertEquals(2, requests.size());
+                requests.forEach(PrivateKeyJwtAuthenticationTest::assertPrivateKeyJwtRequest);
+                String first = requests.getFirst().form().get(SecureGrant.KEY_CLIENT_ASSERTION);
+                String second = requests.getLast().form().get(SecureGrant.KEY_CLIENT_ASSERTION);
+                assertNotEquals(SignedJWT.parse(first).getJWTClaimsSet().getJWTID(), SignedJWT.parse(second).getJWTClaimsSet().getJWTID());
+                assertEquals(Map.of("grant_type", "client_credentials"), grant);
+            }
+        }
+    }
+
+    private static <G> TokenRequestContext<G, TokenResponse> formContext(OauthClientConfiguration clientConfiguration, G grant) {
         return new AbstractTokenRequestContext<>(MediaType.APPLICATION_FORM_URLENCODED_TYPE, clientConfiguration.getTokenEndpoint(), clientConfiguration) {
             @Override
-            public Map<String, String> getGrant() {
+            public G getGrant() {
                 return grant;
             }
 
@@ -1114,7 +1175,7 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     private static CapturedRequest captured(EmbeddedServer authServer) {
-        CapturedRequest request = authServer.getApplicationContext().getBean(TokenController.class).last;
+        CapturedRequest request = authServer.getApplicationContext().getBean(TokenController.class).last();
         assertNotNull(request);
         return request;
     }
@@ -1244,7 +1305,12 @@ class PrivateKeyJwtAuthenticationTest {
     @Requires(property = "spec.name", value = "PrivateKeyJwtAuthServer")
     @Controller("/token")
     static class TokenController {
-        volatile CapturedRequest last;
+        final List<CapturedRequest> requests = new CopyOnWriteArrayList<>();
+
+        @Nullable
+        CapturedRequest last() {
+            return requests.isEmpty() ? null : requests.getLast();
+        }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
         @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
@@ -1256,7 +1322,7 @@ class PrivateKeyJwtAuthenticationTest {
                 form.put(URLDecoder.decode(pair.substring(0, separator), StandardCharsets.UTF_8),
                     URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8));
             }
-            last = new CapturedRequest(form, body, authorization);
+            requests.add(new CapturedRequest(form, body, authorization));
             return Map.of("access_token", ACCESS_TOKEN, "token_type", "Bearer", "expires_in", 3600);
         }
     }

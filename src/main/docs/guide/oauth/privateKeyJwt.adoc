@@ -77,9 +77,11 @@ The configuration of the client decides:
 
 - With `token.client-assertion` and `remote-signing-enabled: false` (the default), the client signs with `private-key`. An application `ClientAssertionGenerator` named after the client is not used, even if it is `@Primary`, and a warning is logged.
 - With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` named after the client. Without one, the token request fails before it is sent.
-- Without `token.client-assertion`, an OpenID Connect client whose token endpoint supports `private_key_jwt` uses an application `ClientAssertionGenerator` named after the client if there is one. Otherwise, it sends only the client id and logs a warning.
+- Without `token.client-assertion`, an OpenID Connect client can use an application `ClientAssertionGenerator` named after the client. An explicitly selected `private_key_jwt` method requires a generator.
 
-If `token.client-assertion` is configured but the token endpoint does not support `private_key_jwt`, for example because the discovery document does not list it, the client does not fall back to its client secret when `token.authentication-method` is `private_key_jwt` or `remote-signing-enabled` is `true`: the token request fails before it is sent, and the error names the property to set. Otherwise, no client assertion is sent, and a warning names the property to set: the client authenticates with the method the token endpoint lists, for example with its client secret. To make sure a client never falls back to its client secret, set `token.authentication-method` to `private_key_jwt`, or `remote-signing-enabled` to `true`, or remove the client secret from its configuration.
+If the client explicitly selects `private_key_jwt` or enables remote signing, the token request fails before transmission when the endpoint does not support the method. If only discovery advertises `private_key_jwt` and the client has no signer, it can use another advertised authentication method.
+
+Each subscription generates a new assertion and adds it to a separate copy of the grant's form parameters. A custom grant can expose those parameters by implementing api:security.oauth2.grants.AsMap[]. The client rejects a grant containing `client_secret` before sending a signed request.
 
 == OpenID Connect clients
 

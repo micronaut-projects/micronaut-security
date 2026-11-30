@@ -18,6 +18,7 @@ package io.micronaut.security.oauth2.grants;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.Map;
 
 /**
  * An implementation of {@link HashMap} that also implements {@link SecureGrant}.
@@ -25,7 +26,7 @@ import java.util.HashMap;
  * @author James Kleeh
  * @since 1.2.0
  */
-public class SecureGrantMap extends HashMap<String, String> implements SecureGrant {
+public class SecureGrantMap extends HashMap<String, String> implements SecureGrant, AsMap {
 
     /**
      * @param initialCapacity The initial capacity
@@ -39,6 +40,15 @@ public class SecureGrantMap extends HashMap<String, String> implements SecureGra
      */
     public SecureGrantMap() {
         super();
+    }
+
+    /**
+     * @return This grant's form parameters
+     * @since 5.6.0
+     */
+    @Override
+    public Map<String, String> toMap() {
+        return this;
     }
 
     @Override
