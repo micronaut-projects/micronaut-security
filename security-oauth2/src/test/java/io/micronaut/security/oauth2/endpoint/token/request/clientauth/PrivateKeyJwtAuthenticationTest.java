@@ -39,7 +39,11 @@ import io.micronaut.security.oauth2.endpoint.token.request.context.AbstractToken
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
+import io.micronaut.security.authentication.UsernamePasswordCredentials;
+import io.micronaut.security.oauth2.endpoint.token.request.context.OauthPasswordTokenRequestContext;
+import io.micronaut.security.oauth2.grants.AuthorizationCodeGrant;
 import io.micronaut.security.oauth2.grants.ClientCredentialsGrant;
+import io.micronaut.security.oauth2.grants.PasswordGrant;
 import io.micronaut.security.oauth2.grants.SecureGrant;
 import io.micronaut.security.oauth2.grants.SecureGrantMap;
 import io.micronaut.security.rules.SecurityRule;
@@ -57,6 +61,7 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.math.BigInteger;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,6 +80,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -781,6 +787,119 @@ class PrivateKeyJwtAuthenticationTest {
         assertTrue(values.isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"authorization_code", "password", "refresh_token"})
+    void everyGrantBodyCarriesTheClientAssertion(String grantType) throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                TokenRequestContext<Map<String, String>, TokenResponse> requestContext = switch (grantType) {
+                    case "password" -> new OauthPasswordTokenRequestContext(new UsernamePasswordCredentials("user-fixture", "password-fixture"),
+                        clientConfiguration.getTokenEndpoint(), clientConfiguration);
+                    case "authorization_code" -> {
+                        AuthorizationCodeGrant grant = new AuthorizationCodeGrant();
+                        grant.setCode("code-fixture");
+                        grant.setRedirectUri("https://app.example/callback");
+                        grant.setCodeVerifier("verifier-fixture");
+                        yield formContext(clientConfiguration, grant.toMap());
+                    }
+                    default -> {
+                        SecureGrantMap grant = new SecureGrantMap();
+                        grant.put("grant_type", "refresh_token");
+                        grant.put("refresh_token", "refresh-token-fixture");
+                        yield formContext(clientConfiguration, grant);
+                    }
+                };
+                assertNotNull(Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext)).block());
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                assertEquals(1, request.body().split("(^|&)client_id=", -1).length - 1, request.body());
+                assertEquals(grantType, request.form().get("grant_type"));
+                switch (grantType) {
+                    case "password" -> {
+                        assertEquals("user-fixture", request.form().get("username"));
+                        assertEquals("password-fixture", request.form().get("password"));
+                    }
+                    case "authorization_code" -> {
+                        assertEquals("code-fixture", request.form().get("code"));
+                        assertEquals("https://app.example/callback", request.form().get("redirect_uri"));
+                        assertEquals("verifier-fixture", request.form().get("code_verifier"));
+                    }
+                    default -> assertEquals("refresh-token-fixture", request.form().get("refresh_token"));
+                }
+                SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    @Test
+    void privateKeyJwtTakesPrecedenceOverClientSecretMethods() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                ClientCredentialsTokenRequestContext requestContext = new ClientCredentialsTokenRequestContext("read",
+                    new DefaultSecureEndpoint(tokenUrl(authServer), Set.of(AuthenticationMethods.CLIENT_SECRET_BASIC,
+                        AuthenticationMethods.CLIENT_SECRET_POST, AuthenticationMethods.PRIVATE_KEY_JWT)),
+                    clientConfiguration);
+                assertNotNull(Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext)).block());
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    @Test
+    void generatorIsInvokedOnlyWhenTheRequestIsSubscribed() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtCountingSigning");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                CountingClientAssertionGenerator generator = ctx.getBean(CountingClientAssertionGenerator.class);
+                OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                ClientCredentialsTokenRequestContext requestContext = new ClientCredentialsTokenRequestContext("read",
+                    clientConfiguration.getTokenEndpoint(), clientConfiguration);
+                Publisher<TokenResponse> response = ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext);
+                assertEquals(0, generator.invocations.get());
+                assertNotNull(Mono.from(response).block());
+                assertEquals(1, generator.invocations.get());
+                assertEquals(REMOTE_ASSERTION, captured(authServer).form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+            }
+        }
+    }
+
+    private static TokenRequestContext<Map<String, String>, TokenResponse> formContext(OauthClientConfiguration clientConfiguration,
+                                                                                       Map<String, String> grant) {
+        return new AbstractTokenRequestContext<>(MediaType.APPLICATION_FORM_URLENCODED_TYPE, clientConfiguration.getTokenEndpoint(), clientConfiguration) {
+            @Override
+            public Map<String, String> getGrant() {
+                return grant;
+            }
+
+            @Override
+            public Argument<TokenResponse> getResponseType() {
+                return Argument.of(TokenResponse.class);
+            }
+
+            @Override
+            public Argument<?> getErrorResponseType() {
+                return Argument.of(Map.class);
+            }
+        };
+    }
+
     @Test
     void secureGrantMapRemovesNullClientAssertion() {
         SecureGrantMap secureGrantMap = new SecureGrantMap();
@@ -801,6 +920,20 @@ class PrivateKeyJwtAuthenticationTest {
         assertEquals(REMOTE_ASSERTION, map.get(SecureGrant.KEY_CLIENT_ASSERTION));
         assertEquals(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE, map.get(SecureGrant.KEY_CLIENT_ASSERTION_TYPE));
         assertFalse(map.containsKey(SecureGrant.KEY_CLIENT_SECRET));
+
+        AuthorizationCodeGrant codeGrant = new AuthorizationCodeGrant();
+        codeGrant.setCode("code-fixture");
+        codeGrant.setClientAssertion(REMOTE_ASSERTION);
+        codeGrant.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
+        assertEquals(REMOTE_ASSERTION, codeGrant.toMap().get(SecureGrant.KEY_CLIENT_ASSERTION));
+        assertEquals(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE, codeGrant.toMap().get(SecureGrant.KEY_CLIENT_ASSERTION_TYPE));
+
+        PasswordGrant passwordGrant = new PasswordGrant(new UsernamePasswordCredentials("user-fixture", "password-fixture"),
+            OauthClientConfiguration.builder().name(CLIENT).clientId(CLIENT_ID).build());
+        passwordGrant.setClientAssertion(REMOTE_ASSERTION);
+        passwordGrant.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
+        assertEquals(REMOTE_ASSERTION, passwordGrant.toMap().get(SecureGrant.KEY_CLIENT_ASSERTION));
+        assertEquals(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE, passwordGrant.toMap().get(SecureGrant.KEY_CLIENT_ASSERTION_TYPE));
 
         SecureGrantMap secureGrantMap = new SecureGrantMap();
         secureGrantMap.setClientAssertion(REMOTE_ASSERTION);
@@ -934,7 +1067,7 @@ class PrivateKeyJwtAuthenticationTest {
         return null;
     }
 
-    record CapturedRequest(Map<String, String> form, @Nullable String authorization) {
+    record CapturedRequest(Map<String, String> form, String body, @Nullable String authorization) {
     }
 
     @Requires(property = "spec.name", value = "PrivateKeyJwtAuthServer")
@@ -945,8 +1078,14 @@ class PrivateKeyJwtAuthenticationTest {
         @Secured(SecurityRule.IS_ANONYMOUS)
         @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
         @Post
-        Map<String, Object> token(@Body Map<String, String> form, @Header(HttpHeaders.AUTHORIZATION) @Nullable String authorization) {
-            last = new CapturedRequest(form, authorization);
+        Map<String, Object> token(@Body String body, @Header(HttpHeaders.AUTHORIZATION) @Nullable String authorization) {
+            Map<String, String> form = new HashMap<>();
+            for (String pair : body.split("&")) {
+                int separator = pair.indexOf('=');
+                form.put(URLDecoder.decode(pair.substring(0, separator), StandardCharsets.UTF_8),
+                    URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8));
+            }
+            last = new CapturedRequest(form, body, authorization);
             return Map.of("access_token", ACCESS_TOKEN, "token_type", "Bearer", "expires_in", 3600);
         }
     }
@@ -1005,6 +1144,19 @@ class PrivateKeyJwtAuthenticationTest {
         @Override
         public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
             return Mono.empty();
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtCountingSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class CountingClientAssertionGenerator implements ClientAssertionGenerator {
+        final AtomicInteger invocations = new AtomicInteger();
+
+        @Override
+        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
+            invocations.incrementAndGet();
+            return Mono.just(REMOTE_ASSERTION);
         }
     }
 
