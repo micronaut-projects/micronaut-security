@@ -446,6 +446,27 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
+    void endpointWithoutSupportedClientAuthenticationSendsOnlyTheClientId() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = new HashMap<>();
+            config.put(PREFIX + "client-id", CLIENT_ID);
+            config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                OauthClientConfiguration clientConfiguration = ctx.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT));
+                ClientCredentialsTokenRequestContext requestContext = new ClientCredentialsTokenRequestContext("read",
+                    new DefaultSecureEndpoint(tokenUrl(authServer), Set.of(AuthenticationMethods.NONE)),
+                    clientConfiguration);
+                assertNotNull(Mono.from(ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext)).block());
+                CapturedRequest request = captured(authServer);
+                assertNull(request.authorization());
+                assertEquals(CLIENT_ID, request.form().get(SecureGrant.KEY_CLIENT_ID));
+                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_SECRET));
+                assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_ASSERTION));
+            }
+        }
+    }
+
+    @Test
     void privateKeyJwtWithoutGeneratorSendsNoClientAssertion() {
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
