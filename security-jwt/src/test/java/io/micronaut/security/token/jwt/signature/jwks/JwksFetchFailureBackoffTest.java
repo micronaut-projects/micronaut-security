@@ -56,7 +56,7 @@ class JwksFetchFailureBackoffTest {
 
     private static final String FAILURE_BACKOFF_PROPERTY = "micronaut.security.token.jwt.signatures.jwks-client.failure-backoff";
 
-    private static final String RETRY_ATTEMPTS_PROPERTY = "micronaut.security.token.jwt.signatures.jwks-client.retry.attempts";
+    private static final String RETRY_ATTEMPTS_PROPERTY = JwksClientConfigurationProperties.RetryConfigurationProperties.PREFIX + ".attempts";
 
     static Stream<Arguments> fetchers() {
         return Stream.of(

@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -72,6 +73,8 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     @Nullable
     private final RetryOperations retryOperations;
     private final int retryAttempts;
+    @NonNull
+    private final Duration retryDelay;
     /**
      * Provider name and JWKS url to the monotonic time (see {@link System#nanoTime()}) at which the JWK Set may be requested again.
      * Keyed like {@link #inFlight}, since the provider selects the {@link JwksClient} settings and two providers sharing a url may fail independently.
@@ -89,7 +92,8 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     }
 
     /**
-     * A failed retrieval is not retried, whatever {@link JwksClientConfiguration#getRetryAttempts()} says.
+     * A failed retrieval is not retried, whatever {@link JwksClientConfiguration#getRetryAttempts()} says: the retry needs Micronaut
+     * Retry, which only the constructor used for dependency injection receives. A subclass calling this constructor does not retry.
      * @param jwksClient JWKS Client
      * @param jwksClientConfiguration JWKS Client Configuration
      * @since 5.5.2
@@ -135,13 +139,16 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         Duration timeout = jwksClientConfiguration.getRetrievalTimeout();
         this.retrievalTimeout = timeout.isZero() || timeout.isNegative() ? null : timeout;
         this.nanoTime = nanoTime;
-        int attempts = jwksClientConfiguration.getRetryAttempts();
+        // Micronaut Retry computes attempts + 1, which overflows for Integer.MAX_VALUE and would silently disable the retry
+        int attempts = Math.min(jwksClientConfiguration.getRetryAttempts(), Integer.MAX_VALUE - 1);
+        Duration delay = jwksClientConfiguration.getRetryDelay();
+        this.retryDelay = delay.isNegative() ? Duration.ZERO : delay;
         if (retryOperationsFactory == null || attempts <= 0) {
             this.retryAttempts = 0;
             this.retryOperations = null;
         } else {
             this.retryAttempts = attempts;
-            this.retryOperations = retryOperationsFactory.createRetryOperations(retryPolicy(attempts, jwksClientConfiguration.getRetryDelay()));
+            this.retryOperations = retryOperationsFactory.createRetryOperations(retryPolicy(attempts, retryDelay));
         }
     }
 
@@ -246,28 +253,43 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * Retries a failed request with Micronaut Retry. Only the request is retried: parsing happens afterwards, so an unparseable response is not retried.
      * @param request The request to the {@link JwksClient}
      * @param key The provider name and Jwks uri
-     * @return The response, or empty if every attempt completed empty
+     * @return The response; empty if every attempt completed empty (the client logs why); the error of the last attempt which signalled
+     * one, so that it is logged, if the last attempt completed empty after an earlier one failed with an error
      */
     @NonNull
     private Mono<String> retried(@NonNull Mono<String> request, @NonNull FetchKey key) {
-        Mono<String> attempt = request.switchIfEmpty(Mono.error(NO_RESPONSE));
         return Mono.defer(() -> {
             AtomicInteger attempts = new AtomicInteger();
+            AtomicReference<Throwable> lastError = new AtomicReference<>();
             return Mono.from(retryOperations.executePublisher(() -> {
-                int retry = attempts.getAndIncrement();
-                if (retry > 0 && LOG.isDebugEnabled()) {
-                    LOG.debug("Retrying JWK Set retrieval from {} for provider {} (retry {} of {})", key.url(), key.providerName(), retry, retryAttempts);
-                }
-                return attempt;
-            }));
-        }).onErrorResume(NoResponseException.class, e -> Mono.empty()); // the client already logged why it has no response
+                    int attempt = attempts.incrementAndGet();
+                    return request
+                        .switchIfEmpty(Mono.error(NO_RESPONSE))
+                        .doOnError(e -> onAttemptFailed(key, attempt, e, lastError));
+                }))
+                .onErrorResume(NoResponseException.class, e -> {
+                    Throwable error = lastError.get();
+                    return error == null ? Mono.empty() : Mono.error(error);
+                });
+        });
+    }
+
+    private void onAttemptFailed(@NonNull FetchKey key, int attempt, @NonNull Throwable e, @NonNull AtomicReference<Throwable> lastError) {
+        if (e != NO_RESPONSE) {
+            lastError.set(e);
+        }
+        // the last attempt is reported by the WARN of retrieve, or by the client which completed empty
+        if (attempt <= retryAttempts && e instanceof Exception && LOG.isDebugEnabled()) {
+            LOG.debug("JWK Set request {} of {} to {} for provider {} failed, retrying in {}: {}",
+                attempt, retryAttempts + 1, key.url(), key.providerName(), retryDelay, e == NO_RESPONSE ? "no response" : e.toString());
+        }
     }
 
     @NonNull
     private static RetryPolicy retryPolicy(int attempts, @NonNull Duration delay) {
         return RetryPolicy.builder()
             .maxAttempts(attempts) // Micronaut Retry counts retries after the first invocation
-            .delay(delay.isNegative() ? Duration.ZERO : delay)
+            .delay(delay)
             .multiplier(1) // fixed delay
             .jitter(0)
             .capturedException(Exception.class) // any error signal of the client, checked exceptions such as TimeoutException included

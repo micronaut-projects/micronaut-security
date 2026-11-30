@@ -65,7 +65,6 @@ public interface JwksClientConfiguration {
 
     /**
      * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. A zero or negative duration retries immediately.
-     * A retry invokes the {@link JwksClient} on a Reactor scheduler thread, so a client must not block the calling thread.
      * <p>
      * The default implementation returns {@link Duration#ZERO}.
      * </p>

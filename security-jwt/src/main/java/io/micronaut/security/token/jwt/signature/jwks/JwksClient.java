@@ -31,6 +31,11 @@ public interface JwksClient {
 
     /**
      * Loads remote Json Web Key Set content over http.
+     * <p>
+     * A failed load may be retried (see {@link JwksClientConfiguration#getRetryAttempts()}), and a retry may invoke this method on a
+     * non-blocking thread other than the caller's. Return a lazy publisher and do not block in this method nor in the publisher's
+     * subscription; move blocking work to a blocking scheduler with {@code subscribeOn}.
+     * </p>
      *
      * @param providerName The jwks provider name
      * @param url The URL for loading the remote JWK Set

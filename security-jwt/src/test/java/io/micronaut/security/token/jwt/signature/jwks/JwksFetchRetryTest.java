@@ -49,8 +49,9 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
  */
 class JwksFetchRetryTest {
 
-    private static final String RETRY_ATTEMPTS_PROPERTY = "micronaut.security.token.jwt.signatures.jwks-client.retry.attempts";
-    private static final String RETRY_DELAY_PROPERTY = "micronaut.security.token.jwt.signatures.jwks-client.retry.delay";
+    private static final String RETRY_ATTEMPTS_PROPERTY = JwksClientConfigurationProperties.RetryConfigurationProperties.PREFIX + ".attempts";
+    private static final String RETRY_DELAY_PROPERTY = JwksClientConfigurationProperties.RetryConfigurationProperties.PREFIX + ".delay";
+    private static final String HTTP_CLIENT_ENABLED_PROPERTY = JwksClientConfigurationProperties.PREFIX + ".http-client.enabled";
     private static final int ALWAYS_FAILING = Integer.MAX_VALUE;
 
     private static RSAKey rsaKey;
@@ -108,6 +109,27 @@ class JwksFetchRetryTest {
                     assertUnauthorized(client);
                 }
                 assertEquals(3, keysController.invocations.get(), "no request while the failure back-off lasts");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("fetchers")
+    void resourceRetrieverClientIsRetried(Class<?> fetcherClass, Map<String, Object> fetcherConfig) {
+        try (EmbeddedServer authServer = ApplicationContext.run(EmbeddedServer.class, authServerConfig(1))) {
+            KeysController keysController = authServer.getApplicationContext().getBean(KeysController.class);
+            Map<String, Object> config = resourceServerConfig(authServer, fetcherConfig);
+            config.put(HTTP_CLIENT_ENABLED_PROPERTY, false);
+            config.put(RETRY_ATTEMPTS_PROPERTY, 2);
+            config.put(RETRY_DELAY_PROPERTY, "50ms");
+            try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, config)) {
+                assertInstanceOf(fetcherClass, server.getApplicationContext().getBean(JwkSetFetcher.class));
+                assertInstanceOf(ResourceRetrieverJwksClient.class, server.getApplicationContext().getBean(JwksClient.class));
+                BlockingHttpClient client = server.getApplicationContext().createBean(HttpClient.class, server.getURL()).toBlocking();
+
+                // the blocking client is retried from a non-blocking thread: it must move its work to its own scheduler
+                assertEquals("Hello World", client.retrieve(HttpRequest.GET("/hello").bearerAuth(token)));
+                assertEquals(2, keysController.invocations.get());
             }
         }
     }

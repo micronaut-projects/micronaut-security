@@ -57,6 +57,7 @@ class DefaultJwkSetFetcherRetryTest {
 
     @BeforeAll
     static void setUp() throws Exception {
+        // required by the factory; the publisher retries used by the fetcher schedule their delays with Reactor, not on this executor
         scheduler = Executors.newSingleThreadScheduledExecutor();
         retryOperationsFactory = RetryOperationsFactory.create(scheduler);
         jwks = new JWKSet(new RSAKeyGenerator(2048).keyID("test-kid").algorithm(JWSAlgorithm.RS256).generate().toPublicJWK()).toString(true);
@@ -157,9 +158,37 @@ class DefaultJwkSetFetcherRetryTest {
             assertEquals(3, client.invocations.get());
             List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
             assertEquals(List.of(
-                "Retrying JWK Set retrieval from " + URL + " for provider " + PROVIDER + " (retry 1 of 2)",
-                "Retrying JWK Set retrieval from " + URL + " for provider " + PROVIDER + " (retry 2 of 2)",
+                "JWK Set request 1 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: boom 1",
+                "JWK Set request 2 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: boom 2",
                 "Failed to retrieve JWK Set from " + URL + ": java.lang.IllegalStateException: boom 3"), messages);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(originalLevel);
+        }
+    }
+
+    @Test
+    void errorFollowedByEmptyResultsIsLoggedAsAWarning() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.error(new IllegalStateException("bad TLS config")) : Mono.empty());
+            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+            assertTrue(fetch(fetcher).isEmpty());
+            assertEquals(3, client.invocations.get());
+            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertEquals(List.of(
+                "JWK Set request 1 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: bad TLS config",
+                "JWK Set request 2 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: no response",
+                "Failed to retrieve JWK Set from " + URL + ": java.lang.IllegalStateException: bad TLS config"), messages);
+            assertEquals(Level.WARN, appender.list.getLast().getLevel());
+            // the failure is recorded
+            assertTrue(fetch(fetcher).isEmpty());
+            assertEquals(3, client.invocations.get());
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(originalLevel);
@@ -200,6 +229,20 @@ class DefaultJwkSetFetcherRetryTest {
         assertTrue(fetch(fetcher).isEmpty());
         assertTrue(fetch(fetcher).isEmpty());
         assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void largestAttemptsRetries() {
+        AtomicReference<RetryPolicy> policy = new AtomicReference<>();
+        RetryOperationsFactory capturing = retryPolicy -> {
+            policy.set(retryPolicy);
+            return retryOperationsFactory.createRetryOperations(retryPolicy);
+        };
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = new DefaultJwkSetFetcher(client, configuration(Integer.MAX_VALUE, SHORT_DELAY), capturing);
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get(), "Integer.MAX_VALUE must not overflow into no retry");
+        assertEquals(Integer.MAX_VALUE - 1, policy.get().maxAttempts());
     }
 
     @Test
@@ -286,6 +329,25 @@ class DefaultJwkSetFetcherRetryTest {
     }
 
     @Test
+    void callerArrivingDuringTheDelayJoinsTheRetriedRetrieval() throws Exception {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, Duration.ofMillis(500)));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Optional<JWKSet>> first = executor.submit(() -> fetch(fetcher));
+            awaitTrue(() -> client.invocations.get() == 1);
+            // the first attempt completed empty: the retrieval is waiting for its first retry
+            Future<Optional<JWKSet>> second = executor.submit(() -> fetch(fetcher));
+            assertKeySet(first.get(10, TimeUnit.SECONDS));
+            assertKeySet(second.get(10, TimeUnit.SECONDS));
+            // a second caller starting its own retrieval would have made a third request
+            assertEquals(2, client.invocations.get());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void cancelledCallerDoesNotStopTheRetriesAndTheFailureIsRecorded() {
         CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
         DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, Duration.ofMillis(200)));
@@ -315,15 +377,15 @@ class DefaultJwkSetFetcherRetryTest {
     @Test
     void retrievalTimeoutBoundsTheRetriesAndTheirDelays() throws InterruptedException {
         CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
-        JwksClientConfigurationProperties configuration = configuration(2, Duration.ofMillis(400));
+        JwksClientConfigurationProperties configuration = configuration(2, Duration.ofSeconds(2));
         configuration.setRetrievalTimeout(Duration.ofMillis(200));
         DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
         long start = System.nanoTime();
         assertTrue(fetch(fetcher).isEmpty());
-        assertTrue(System.nanoTime() - start < Duration.ofMillis(400).toNanos(), "the timeout fires during the first delay");
+        assertTrue(System.nanoTime() - start < Duration.ofMillis(1500).toNanos(), "the timeout fires during the first delay");
         assertEquals(1, client.invocations.get());
-        // the pending retry was cancelled with the retrieval
-        Thread.sleep(600);
+        // the pending retry was cancelled with the retrieval: nothing happens once its delay would have elapsed
+        Thread.sleep(2500);
         assertEquals(1, client.invocations.get());
         assertTrue(fetch(fetcher).isEmpty());
         assertEquals(1, client.invocations.get());
