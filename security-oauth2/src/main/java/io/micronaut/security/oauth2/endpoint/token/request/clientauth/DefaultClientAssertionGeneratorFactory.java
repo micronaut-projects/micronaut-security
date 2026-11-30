@@ -32,6 +32,7 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.context.exceptions.DisabledBeanException;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.io.ResourceResolver;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.scheduling.TaskExecutors;
@@ -426,6 +427,7 @@ public class DefaultClientAssertionGeneratorFactory {
                                                    Scheduler scheduler) implements LocalClientAssertionGenerator {
 
         @Override
+        @SingleResult
         public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
             return Mono.fromCallable(() -> {
                 Instant now = Instant.now();

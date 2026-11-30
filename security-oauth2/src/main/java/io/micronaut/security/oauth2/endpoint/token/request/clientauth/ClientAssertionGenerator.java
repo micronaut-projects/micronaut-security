@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.oauth2.endpoint.token.request.clientauth;
 
+import io.micronaut.core.async.annotation.SingleResult;
 import org.reactivestreams.Publisher;
 
 /**
@@ -55,5 +56,6 @@ public interface ClientAssertionGenerator {
      * @param issuerIdentifier The authorization server's issuer identifier, used as the sole audience
      * @return A publisher emitting the serialized signed JWT
      */
+    @SingleResult
     Publisher<String> generateAssertion(String clientId, String issuerIdentifier);
 }

@@ -76,6 +76,7 @@ class KmsClientAssertionGenerator implements ClientAssertionGenerator {
     }
 
     @Override
+    @SingleResult
     public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
         return Mono.fromCallable(() -> signWithKms(clientId, issuerIdentifier)) // <1>
             .subscribeOn(scheduler); // <2>
