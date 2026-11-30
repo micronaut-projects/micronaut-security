@@ -552,7 +552,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The JWT kid header value of the client assertion. Local signing only: an application ClientAssertionGenerator sets its own headers.
+             * The JWT kid header value of the client assertion. Local signing only: an application client assertion generator sets its own headers.
              *
              * @param keyId The key identifier
              */
@@ -566,7 +566,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The name of the key held by the remote signer, for the application ClientAssertionGenerator to read. Micronaut Security does not read it. Only meaningful when remote-signing-enabled is true.
+             * The name of the key held by the remote signer, for the application client assertion generator to read. Micronaut Security does not read it. Only meaningful when remote-signing-enabled is true.
              *
              * @param keyName The remote key name
              */
@@ -626,7 +626,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * Whether the client assertion is signed by an application ClientAssertionGenerator bean named after the client (for example backed by a KMS or HSM) instead of private-key. While it is false, such a bean is not used. Default value (false).
+             * Whether the client assertion is signed by an application ClientAssertionGenerator or ReactiveClientAssertionGenerator bean named after the client (for example backed by a KMS or HSM) instead of private-key. While it is false, such a bean is not used. Default value (false).
              *
              * @param remoteSigningEnabled Whether remote signing is enabled
              */

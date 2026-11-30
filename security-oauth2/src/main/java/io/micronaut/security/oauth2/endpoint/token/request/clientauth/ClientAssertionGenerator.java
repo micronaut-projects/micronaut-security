@@ -15,18 +15,18 @@
  */
 package io.micronaut.security.oauth2.endpoint.token.request.clientauth;
 
-import io.micronaut.core.async.annotation.SingleResult;
-import org.reactivestreams.Publisher;
-
 /**
  * Generates a signed JWT client assertion used for {@code private_key_jwt} client authentication at the token endpoint.
  *
- * <p>Implementations are qualified with {@code @Named} matching the OAuth 2.0 client name
- * (for example {@code @Named("my-client")}) to associate them with an OAuth 2.0 client configuration.</p>
+ * <p>The generator may block, for example while a KMS or HSM signs the assertion. Micronaut Security calls it on the
+ * {@code TaskExecutors.BLOCKING} executor, never on the thread which subscribes to the token request, so
+ * implementations need no scheduler. For a non-blocking signer, implement {@link ReactiveClientAssertionGenerator}
+ * instead.</p>
  *
- * <p>The token request, and with it the returned publisher, may be subscribed on a Netty event loop thread. A generator
- * must not block that thread: use a non-blocking signer, or move blocking work, such as a call to a synchronous KMS
- * client, to the {@code TaskExecutors.BLOCKING} executor with {@code subscribeOn}.</p>
+ * <p>Implementations are qualified with {@code @Named} matching the OAuth 2.0 client name
+ * (for example {@code @Named("my-client")}) to associate them with an OAuth 2.0 client configuration. A client must not
+ * have both a {@code ClientAssertionGenerator} and a {@link ReactiveClientAssertionGenerator}: its token requests then
+ * fail.</p>
  *
  * <p>An application generator is used only when {@code token.client-assertion.remote-signing-enabled} is {@code true},
  * or when the client configures no {@code token.client-assertion}. While a client signs with
@@ -46,16 +46,15 @@ public interface ClientAssertionGenerator {
     String JWT_BEARER_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
     /**
-     * Generates a signed JWT assertion to authenticate against the token endpoint.
+     * Generates a signed JWT assertion to authenticate against the token endpoint. It may block.
      *
      * <p>The JWT must contain the {@code iss} and {@code sub} (the client id), {@code aud}, {@code exp}, {@code iat}
      * and {@code jti} claims. The {@code aud} claim must contain only the authorization server's issuer identifier.
-     * The returned publisher must be cold.</p>
+     * If the generator returns a blank value, the token request fails.</p>
      *
      * @param clientId The OAuth 2.0 client id
      * @param issuerIdentifier The authorization server's issuer identifier, used as the sole audience
-     * @return A publisher emitting the serialized signed JWT
+     * @return The serialized signed JWT
      */
-    @SingleResult
-    Publisher<String> generateAssertion(String clientId, String issuerIdentifier);
+    String generateAssertion(String clientId, String issuerIdentifier);
 }

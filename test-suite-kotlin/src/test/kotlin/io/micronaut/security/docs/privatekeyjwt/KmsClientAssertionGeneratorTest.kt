@@ -9,7 +9,6 @@ import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
-import reactor.core.publisher.Mono
 
 @Property(name = "spec.name", value = "KmsClientAssertionGeneratorTest")
 @MicronautTest(startApplication = false)
@@ -19,10 +18,9 @@ internal class KmsClientAssertionGeneratorTest {
     lateinit var beanContext: BeanContext
 
     @Test
-    fun generatorIsNamedAfterTheClientAndEmitsTheAssertion() {
+    fun generatorIsNamedAfterTheClientAndReturnsTheAssertion() {
         val generator = beanContext.getBean(ClientAssertionGenerator::class.java, Qualifiers.byName("companyauthserver"))
         assertInstanceOf(KmsClientAssertionGenerator::class.java, generator)
-        val assertion = Mono.from(generator.generateAssertion("XXX", "https://foo.bar")).block()
-        assertEquals("signed-by-kms:XXX:https://foo.bar", assertion)
+        assertEquals("signed-by-kms:XXX:https://foo.bar", generator.generateAssertion("XXX", "https://foo.bar"))
     }
 }

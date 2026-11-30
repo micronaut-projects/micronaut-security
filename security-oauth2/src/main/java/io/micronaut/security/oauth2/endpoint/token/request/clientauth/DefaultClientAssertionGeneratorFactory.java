@@ -32,22 +32,15 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.context.exceptions.DisabledBeanException;
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.io.ResourceResolver;
 import io.micronaut.core.util.StringUtils;
-import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import org.jspecify.annotations.Nullable;
-import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import jakarta.inject.Named;
-import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Scheduler;
-import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -69,14 +62,14 @@ import java.util.Date;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
 
 /**
  * Creates a {@link ClientAssertionGenerator} for each OAuth 2.0 client configured with the {@code private_key_jwt}
  * authentication method and a local PEM-encoded private key ({@code token.client-assertion.private-key}).
  *
  * <p>No generator is created when {@code token.client-assertion.remote-signing-enabled} is {@code true}. In that case,
- * the application provides a {@link ClientAssertionGenerator} bean named after the client.</p>
+ * the application provides a {@link ClientAssertionGenerator} or {@link ReactiveClientAssertionGenerator} bean named
+ * after the client.</p>
  *
  * @since 5.6.0
  */
@@ -107,16 +100,12 @@ public class DefaultClientAssertionGeneratorFactory {
     private static final JOSEObjectType CLIENT_AUTHENTICATION_JWT = new JOSEObjectType("client-authentication+jwt");
 
     private final ResourceResolver resourceResolver;
-    private final Scheduler signingScheduler;
 
     /**
      * @param resourceResolver The resource resolver used to load the private key from a {@code classpath:} or {@code file:} resource
-     * @param blockingExecutor The executor which signs the client assertions, so that RSA signing does not hold the event loop
      */
-    public DefaultClientAssertionGeneratorFactory(ResourceResolver resourceResolver,
-                                                  @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
+    public DefaultClientAssertionGeneratorFactory(ResourceResolver resourceResolver) {
         this.resourceResolver = resourceResolver;
-        this.signingScheduler = Schedulers.fromExecutorService(blockingExecutor);
     }
 
     /**
@@ -152,8 +141,7 @@ public class DefaultClientAssertionGeneratorFactory {
         return new DefaultClientAssertionGenerator(signer,
             algorithm,
             config.getKeyId().orElse(null),
-            lifetime,
-            signingScheduler);
+            lifetime);
     }
 
     /**
@@ -412,41 +400,42 @@ public class DefaultClientAssertionGeneratorFactory {
     }
 
     /**
-     * {@link ClientAssertionGenerator} signing the client assertion with Nimbus JOSE + JWT.
+     * {@link ClientAssertionGenerator} signing the client assertion with Nimbus JOSE + JWT. Signing blocks for up to a
+     * few milliseconds with RSA keys, so, like any {@link ClientAssertionGenerator}, the token endpoint client calls it
+     * on the blocking executor.
      *
      * @param signer The JWS signer
      * @param algorithm The JWS algorithm
      * @param keyId The {@code kid} header value
      * @param lifetime The client assertion lifetime
-     * @param scheduler The scheduler which signs the client assertion
      */
     private record DefaultClientAssertionGenerator(JWSSigner signer,
                                                    JWSAlgorithm algorithm,
                                                    @Nullable String keyId,
-                                                   Duration lifetime,
-                                                   Scheduler scheduler) implements LocalClientAssertionGenerator {
+                                                   Duration lifetime) implements LocalClientAssertionGenerator {
 
         @Override
-        @SingleResult
-        public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
-            return Mono.fromCallable(() -> {
-                Instant now = Instant.now();
-                JWSHeader.Builder header = new JWSHeader.Builder(algorithm).type(CLIENT_AUTHENTICATION_JWT);
-                if (keyId != null) {
-                    header.keyID(keyId);
-                }
-                JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                    .issuer(clientId)
-                    .subject(clientId)
-                    .audience(issuerIdentifier)
-                    .jwtID(UUID.randomUUID().toString())
-                    .issueTime(Date.from(now))
-                    .expirationTime(Date.from(now.plus(lifetime)))
-                    .build();
-                SignedJWT signedJWT = new SignedJWT(header.build(), claims);
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            Instant now = Instant.now();
+            JWSHeader.Builder header = new JWSHeader.Builder(algorithm).type(CLIENT_AUTHENTICATION_JWT);
+            if (keyId != null) {
+                header.keyID(keyId);
+            }
+            JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .issuer(clientId)
+                .subject(clientId)
+                .audience(issuerIdentifier)
+                .jwtID(UUID.randomUUID().toString())
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plus(lifetime)))
+                .build();
+            SignedJWT signedJWT = new SignedJWT(header.build(), claims);
+            try {
                 signedJWT.sign(signer);
-                return signedJWT.serialize();
-            }).subscribeOn(scheduler);
+            } catch (JOSEException e) {
+                throw new IllegalStateException("Failed to sign the client assertion of OAuth client id '" + clientId + "': " + e.getMessage(), e);
+            }
+            return signedJWT.serialize();
         }
     }
 }

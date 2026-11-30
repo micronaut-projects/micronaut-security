@@ -29,7 +29,8 @@ import java.util.Optional;
  *       assertion and {@link #getKeyId()} is sent as the JWT {@code kid} header.</li>
  *   <li><b>Remote signing</b>: {@link #getKeyName()} names the key held by a remote signer (for example a KMS or HSM)
  *       and signing is delegated to a user-provided
- *       {@link io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator} bean.</li>
+ *       {@link io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator} or
+ *       {@link io.micronaut.security.oauth2.endpoint.token.request.clientauth.ReactiveClientAssertionGenerator} bean.</li>
  * </ul>
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Profile for OAuth 2.0 Client Authentication</a>

@@ -22,7 +22,8 @@ import io.micronaut.core.annotation.Internal;
  * {@code token.client-assertion.private-key}, so that the token endpoint client picks it, or an application
  * generator, from the configuration rather than from bean resolution.
  *
- * <p>It has no dependency on Nimbus JOSE + JWT, so checking for it works without {@code micronaut-security-jwt}.</p>
+ * <p>It has no dependency on Nimbus JOSE + JWT, so checking for it works without {@code micronaut-security-jwt}. It
+ * extends the blocking {@link ClientAssertionGenerator}, so the token endpoint client signs on the blocking executor.</p>
  *
  * @since 5.6.0
  */

@@ -7,7 +7,6 @@ import io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAsse
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
-import reactor.core.publisher.Mono;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -20,10 +19,9 @@ class KmsClientAssertionGeneratorTest {
     BeanContext beanContext;
 
     @Test
-    void generatorIsNamedAfterTheClientAndEmitsTheAssertion() {
+    void generatorIsNamedAfterTheClientAndReturnsTheAssertion() {
         ClientAssertionGenerator generator = beanContext.getBean(ClientAssertionGenerator.class, Qualifiers.byName("companyauthserver"));
         assertInstanceOf(KmsClientAssertionGenerator.class, generator);
-        String assertion = Mono.from(generator.generateAssertion("XXX", "https://foo.bar")).block();
-        assertEquals("signed-by-kms:XXX:https://foo.bar", assertion);
+        assertEquals("signed-by-kms:XXX:https://foo.bar", generator.generateAssertion("XXX", "https://foo.bar"));
     }
 }

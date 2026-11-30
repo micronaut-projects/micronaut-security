@@ -40,6 +40,7 @@ import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfig
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator;
 import io.micronaut.security.oauth2.endpoint.token.request.clientauth.LocalClientAssertionGenerator;
+import io.micronaut.security.oauth2.endpoint.token.request.clientauth.ReactiveClientAssertionGenerator;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.oauth2.grants.AsMap;
@@ -49,6 +50,7 @@ import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,8 +77,9 @@ import reactor.core.scheduler.Schedulers;
  * the load balancer of the service. The named {@link HttpClient} bean itself is not used, because its redirect policy
  * cannot be enforced.</p>
  *
- * <p>When the token endpoint supports {@code private_key_jwt} and a {@link ClientAssertionGenerator} bean named after
- * the client exists, the request is authenticated with a client assertion (RFC 7523).</p>
+ * <p>When the token endpoint supports {@code private_key_jwt} and a {@link ClientAssertionGenerator} or
+ * {@link ReactiveClientAssertionGenerator} bean named after the client exists, the request is authenticated with a client
+ * assertion (RFC 7523). A {@link ClientAssertionGenerator} is called on the {@code TaskExecutors.BLOCKING} executor.</p>
  *
  * @author James Kleeh
  * @since 1.2.0
@@ -133,7 +136,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     }
 
     /**
-     * Without a bean context, this client cannot find {@link ClientAssertionGenerator} beans, so it does not support
+     * Without a bean context, this client cannot find client assertion generator beans, so it does not support
      * {@code private_key_jwt} authentication.
      *
      * @param client HttpClient. The caller is responsible for configuring the client so that it does not follow redirects.
@@ -171,7 +174,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
                 .filter(AuthenticationMethods.PRIVATE_KEY_JWT::equals).isPresent();
         if (supportsPrivateKeyJwt(requestContext)) {
             ClientAssertionConfiguration configuration = clientAssertion.orElse(null);
-            Mono<Optional<ClientAssertionGenerator>> generator = Mono.fromCallable(() -> findClientAssertionGenerator(clientConfiguration, configuration));
+            Mono<Optional<ReactiveClientAssertionGenerator>> generator = Mono.fromCallable(() -> findClientAssertionGenerator(clientConfiguration, configuration));
             if (beanContext != null && isLocalSigning(configuration)) {
                 // Creating the local signer reads and parses the private key, which must not happen on an event loop thread
                 generator = generator.subscribeOn(blockingScheduler.get());
@@ -209,7 +212,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     private static ConfigurationException missingGeneratorException(String name, ClientAssertionConfiguration clientAssertion) {
         if (clientAssertion.isRemoteSigningEnabled()) {
             return new ConfigurationException("OAuth client '" + name + "' sets " + propertyPrefix(name)
-                + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator bean annotated @Named(\"" + name + "\") exists");
+                + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator or ReactiveClientAssertionGenerator bean annotated @Named(\"" + name + "\") exists");
         }
         return new ConfigurationException("OAuth client '" + name + "' configures " + propertyPrefix(name)
             + "token.client-assertion for local signing, but the local signer is not available: set " + propertyPrefix(name)
@@ -230,41 +233,77 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     }
 
     /**
-     * Resolves the {@link ClientAssertionGenerator} named after the client. The configuration decides which one applies:
+     * Resolves the client assertion generator named after the client. The configuration decides which one applies:
      * the generator signing with {@code token.client-assertion.private-key} unless {@code remote-signing-enabled} is
-     * {@code true}, and otherwise an application generator. Without a generator,
+     * {@code true}, and otherwise an application {@link ClientAssertionGenerator} or {@link ReactiveClientAssertionGenerator}.
+     * A blocking generator is adapted to run on the blocking executor. Without a generator,
      * {@link #secureRequest(MutableHttpRequest, TokenRequestContext)} applies.
+     *
+     * @throws ConfigurationException if the client has both a blocking and a reactive application generator
      */
-    private Optional<ClientAssertionGenerator> findClientAssertionGenerator(OauthClientConfiguration clientConfiguration,
-                                                                            @Nullable ClientAssertionConfiguration clientAssertion) {
+    private Optional<ReactiveClientAssertionGenerator> findClientAssertionGenerator(OauthClientConfiguration clientConfiguration,
+                                                                                    @Nullable ClientAssertionConfiguration clientAssertion) {
         if (beanContext == null) {
             return Optional.empty();
         }
-        boolean localSigning = isLocalSigning(clientAssertion);
         String name = clientConfiguration.getName();
         // The definitions are selected by type before any bean is created, so that the local signer is only created
         // for a client signing locally, and an application generator only for a client which uses it.
-        for (BeanDefinition<ClientAssertionGenerator> definition : beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(name))) {
-            boolean local = LocalClientAssertionGenerator.class.isAssignableFrom(definition.getBeanType());
-            if (local != localSigning) {
-                if (localSigning && clientsWarnedOfIgnoredGenerator.add(name) && LOG.isWarnEnabled()) {
-                    LOG.warn("Ignoring ClientAssertionGenerator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
-                        definition.getBeanType().getName(), name, propertyPrefix(name));
-                }
-                continue;
-            }
+        Collection<BeanDefinition<ClientAssertionGenerator>> blockingDefinitions = beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(name));
+        Collection<BeanDefinition<ReactiveClientAssertionGenerator>> reactiveDefinitions = beanContext.getBeanDefinitions(ReactiveClientAssertionGenerator.class, Qualifiers.byName(name));
+        if (isLocalSigning(clientAssertion)) {
+            blockingDefinitions.stream().filter(definition -> !isLocal(definition)).forEach(definition -> warnOfIgnoredGenerator(name, definition));
+            reactiveDefinitions.forEach(definition -> warnOfIgnoredGenerator(name, definition));
+            return Optional.ofNullable(firstEnabled(blockingDefinitions.stream().filter(DefaultTokenEndpointClient::isLocal).toList()))
+                .map(this::onBlockingExecutor);
+        }
+        ClientAssertionGenerator blocking = firstEnabled(blockingDefinitions.stream().filter(definition -> !isLocal(definition)).toList());
+        ReactiveClientAssertionGenerator reactive = firstEnabled(reactiveDefinitions);
+        if (blocking != null && reactive != null) {
+            throw new ConfigurationException("OAuth client '" + name + "' has both a ClientAssertionGenerator (" + blocking.getClass().getName()
+                + ") and a ReactiveClientAssertionGenerator (" + reactive.getClass().getName() + ") annotated @Named(\"" + name
+                + "\"). Provide only one of them");
+        }
+        return blocking != null ? Optional.of(onBlockingExecutor(blocking)) : Optional.ofNullable(reactive);
+    }
+
+    private static boolean isLocal(BeanDefinition<?> definition) {
+        return LocalClientAssertionGenerator.class.isAssignableFrom(definition.getBeanType());
+    }
+
+    private void warnOfIgnoredGenerator(String name, BeanDefinition<?> definition) {
+        if (clientsWarnedOfIgnoredGenerator.add(name) && LOG.isWarnEnabled()) {
+            LOG.warn("Ignoring client assertion generator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
+                definition.getBeanType().getName(), name, propertyPrefix(name));
+        }
+    }
+
+    /**
+     * @return The first enabled bean of the definitions, or {@code null}
+     */
+    private <T> @Nullable T firstEnabled(Collection<BeanDefinition<T>> definitions) {
+        for (BeanDefinition<T> definition : definitions) {
             try {
-                return Optional.of(beanContext.getBean(definition));
+                return Objects.requireNonNull(beanContext).getBean(definition);
             } catch (DisabledBeanException | NoSuchBeanException e) {
                 // a disabled candidate, for example the local signer of a client which does not use private_key_jwt
             }
         }
-        return Optional.empty();
+        return null;
+    }
+
+    /**
+     * @return A generator calling the blocking generator on the blocking executor, and emitting nothing if it returns null
+     */
+    private ReactiveClientAssertionGenerator onBlockingExecutor(ClientAssertionGenerator generator) {
+        Scheduler scheduler = blockingScheduler.get();
+        return (clientId, issuerIdentifier) -> Mono.fromCallable(() -> generator.generateAssertion(clientId, issuerIdentifier))
+            .subscribeOn(scheduler);
     }
 
     private Mono<MutableHttpRequest<?>> secureRequestWithClientAssertion(MutableHttpRequest<?> request,
                                                                         OauthClientConfiguration clientConfiguration,
-                                                                        ClientAssertionGenerator clientAssertionGenerator) {
+                                                                        ReactiveClientAssertionGenerator clientAssertionGenerator) {
         if (!(request.getBody().orElse(null) instanceof AsMap grant)) {
             return Mono.error(new IllegalStateException("private_key_jwt authentication of OAuth client '" + clientConfiguration.getName()
                 + "' requires a token request body implementing AsMap"));
@@ -280,6 +319,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             LOG.trace("Using private_key_jwt authentication. The client_id, client_assertion and client_assertion_type will be present in the body");
         }
         return Mono.defer(() -> Mono.from(clientAssertionGenerator.generateAssertion(clientConfiguration.getClientId(), resolveIssuerIdentifier(clientConfiguration))))
+            .filter(StringUtils::hasText)
             .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client assertion generated for OAuth client '" + clientConfiguration.getName() + "'")))
             .map(assertion -> {
                 form.setClientId(clientConfiguration.getClientId());

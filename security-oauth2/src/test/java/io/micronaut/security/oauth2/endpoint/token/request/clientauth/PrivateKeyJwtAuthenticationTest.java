@@ -135,30 +135,14 @@ class PrivateKeyJwtAuthenticationTest {
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ClientAssertionGenerator generator = ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
                 String issuerIdentifier = "https://another-issuer.example";
-                Publisher<String> assertion = generator.generateAssertion(CLIENT_ID, issuerIdentifier);
-                String firstAssertion = Mono.from(assertion).block();
-                String secondAssertion = Mono.from(assertion).block();
-                assertNotNull(firstAssertion);
-                assertNotNull(secondAssertion);
+                assertInstanceOf(LocalClientAssertionGenerator.class, generator);
+                String firstAssertion = generator.generateAssertion(CLIENT_ID, issuerIdentifier);
+                String secondAssertion = generator.generateAssertion(CLIENT_ID, issuerIdentifier);
                 assertEquals(List.of(issuerIdentifier), SignedJWT.parse(firstAssertion).getJWTClaimsSet().getAudience());
                 assertNotEquals(firstAssertion, secondAssertion);
                 assertNotEquals(SignedJWT.parse(firstAssertion).getJWTClaimsSet().getJWTID(),
                     SignedJWT.parse(secondAssertion).getJWTClaimsSet().getJWTID());
             }
-        }
-    }
-
-    @Test
-    void localSigningDoesNotRunOnTheSubscribingThread() throws Exception {
-        KeyPair keyPair = rsaKeyPair();
-        Map<String, Object> config = localSigningConfig("RS256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
-        try (ApplicationContext ctx = ApplicationContext.run(config)) {
-            ClientAssertionGenerator generator = ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
-            Thread signingThread = Mono.from(generator.generateAssertion(CLIENT_ID, ISSUER_IDENTIFIER))
-                .map(assertion -> Thread.currentThread())
-                .block();
-            assertNotNull(signingThread);
-            assertNotEquals(Thread.currentThread(), signingThread);
         }
     }
 
@@ -262,11 +246,13 @@ class PrivateKeyJwtAuthenticationTest {
                     .orElseThrow());
                 Collection<ClientAssertionGenerator> generators = ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
                 assertEquals(1, generators.size());
-                assertInstanceOf(RemoteClientAssertionGenerator.class, generators.iterator().next());
+                RemoteClientAssertionGenerator generator = assertInstanceOf(RemoteClientAssertionGenerator.class, generators.iterator().next());
                 assertTokenResponse(ctx);
                 CapturedRequest request = captured(authServer);
                 assertPrivateKeyJwtRequest(request);
                 assertEquals(REMOTE_ASSERTION, request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertNotNull(generator.thread);
+                assertNotEquals(Thread.currentThread(), generator.thread, "a blocking generator runs on the blocking executor");
             }
         }
     }
@@ -522,7 +508,7 @@ class PrivateKeyJwtAuthenticationTest {
                     clientConfiguration.getTokenEndpoint(), clientConfiguration);
                 Publisher<TokenResponse> response = assertDoesNotThrow(() -> ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext));
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(response).block());
-                assertTrue(e.getMessage().contains(PREFIX + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator bean annotated @Named(\"jwt-client\") exists"), e.getMessage());
+                assertTrue(e.getMessage().contains(PREFIX + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator or ReactiveClientAssertionGenerator bean annotated @Named(\"jwt-client\") exists"), e.getMessage());
                 assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
             }
         }
@@ -851,6 +837,53 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
+    void reactiveApplicationGeneratorSendsItsAssertion() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtReactiveSigning");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTrue(ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).isEmpty());
+                assertTokenResponse(ctx);
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                assertEquals(REMOTE_ASSERTION, request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+            }
+        }
+    }
+
+    @Test
+    void blockingAndReactiveGeneratorsOfOneClientFailBeforeSendingRequest() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtBothSigning");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("OAuth client 'jwt-client' has both a ClientAssertionGenerator ("
+                    + BlockingOfBothClientAssertionGenerator.class.getName() + ") and a ReactiveClientAssertionGenerator ("
+                    + ReactiveOfBothClientAssertionGenerator.class.getName() + ")"), e.getMessage());
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PrivateKeyJwtNullSigning", "PrivateKeyJwtBlankSigning"})
+    void nullOrBlankAssertionOfABlockingGeneratorFailsBeforeSendingRequest(String specName) {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", specName);
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                IllegalStateException e = assertThrows(IllegalStateException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("No client assertion generated for OAuth client 'jwt-client'"), e.getMessage());
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last());
+            }
+        }
+    }
+
+    @Test
     void emptyClientAssertionFailsBeforeSendingRequest() {
         try (EmbeddedServer authServer = authServer()) {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
@@ -874,13 +907,14 @@ class PrivateKeyJwtAuthenticationTest {
             config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
             config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
-                assertEquals(2, ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).size());
+                assertEquals(2, ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).size()
+                    + ctx.getBeansOfType(ReactiveClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).size());
                 List<String> warnings = warnings(() -> {
                     assertTokenResponse(ctx);
                     assertForcedTokenResponse(ctx);
                 });
                 assertEquals(1, warnings.size(), "warned once per client: " + warnings);
-                assertTrue(warnings.getFirst().startsWith("Ignoring ClientAssertionGenerator "), warnings.getFirst());
+                assertTrue(warnings.getFirst().startsWith("Ignoring client assertion generator "), warnings.getFirst());
                 assertTrue(warnings.getFirst().contains(PREFIX + "token.client-assertion.remote-signing-enabled is false"), warnings.getFirst());
                 CapturedRequest request = captured(authServer);
                 assertPrivateKeyJwtRequest(request);
@@ -1331,11 +1365,14 @@ class PrivateKeyJwtAuthenticationTest {
     @Singleton
     @Named(CLIENT)
     static class RemoteClientAssertionGenerator implements ClientAssertionGenerator {
+        volatile @Nullable Thread thread;
+
         @Override
-        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
+        public String generateAssertion(String clientId, String issuerIdentifier) {
             assertEquals(CLIENT_ID, clientId);
             assertEquals(ISSUER_IDENTIFIER, issuerIdentifier);
-            return Mono.just(REMOTE_ASSERTION);
+            thread = Thread.currentThread();
+            return REMOTE_ASSERTION;
         }
     }
 
@@ -1344,8 +1381,8 @@ class PrivateKeyJwtAuthenticationTest {
     @Named(CLIENT)
     static class ApplicationClientAssertionGenerator implements ClientAssertionGenerator {
         @Override
-        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
-            return Mono.just(REMOTE_ASSERTION);
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            return REMOTE_ASSERTION;
         }
     }
 
@@ -1353,7 +1390,7 @@ class PrivateKeyJwtAuthenticationTest {
     @Primary
     @Singleton
     @Named(CLIENT)
-    static class PrimaryClientAssertionGenerator implements ClientAssertionGenerator {
+    static class PrimaryClientAssertionGenerator implements ReactiveClientAssertionGenerator {
         @Override
         public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
             return Mono.just(REMOTE_ASSERTION);
@@ -1365,7 +1402,7 @@ class PrivateKeyJwtAuthenticationTest {
     static class ClientAssertionGeneratorFactory {
         @Singleton
         @Named(CLIENT)
-        ClientAssertionGenerator kmsClientAssertionGenerator() {
+        ReactiveClientAssertionGenerator kmsClientAssertionGenerator() {
             return (clientId, issuerIdentifier) -> Mono.just(REMOTE_ASSERTION);
         }
     }
@@ -1379,15 +1416,15 @@ class PrivateKeyJwtAuthenticationTest {
         }
 
         @Override
-        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
-            return Mono.empty();
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            return REMOTE_ASSERTION;
         }
     }
 
     @Requires(property = "spec.name", value = "PrivateKeyJwtCountingSigning")
     @Singleton
     @Named(CLIENT)
-    static class CountingClientAssertionGenerator implements ClientAssertionGenerator {
+    static class CountingClientAssertionGenerator implements ReactiveClientAssertionGenerator {
         final AtomicInteger invocations = new AtomicInteger();
 
         @Override
@@ -1400,10 +1437,63 @@ class PrivateKeyJwtAuthenticationTest {
     @Requires(property = "spec.name", value = "PrivateKeyJwtEmptySigning")
     @Singleton
     @Named(CLIENT)
-    static class EmptyClientAssertionGenerator implements ClientAssertionGenerator {
+    static class EmptyClientAssertionGenerator implements ReactiveClientAssertionGenerator {
         @Override
         public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
             return Mono.empty();
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtReactiveSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class ReactiveApplicationClientAssertionGenerator implements ReactiveClientAssertionGenerator {
+        @Override
+        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
+            assertEquals(CLIENT_ID, clientId);
+            assertEquals(ISSUER_IDENTIFIER, issuerIdentifier);
+            return Mono.just(REMOTE_ASSERTION);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtBothSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class BlockingOfBothClientAssertionGenerator implements ClientAssertionGenerator {
+        @Override
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            return REMOTE_ASSERTION;
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtBothSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class ReactiveOfBothClientAssertionGenerator implements ReactiveClientAssertionGenerator {
+        @Override
+        public @NonNull Publisher<String> generateAssertion(@NonNull String clientId, @NonNull String issuerIdentifier) {
+            return Mono.just(REMOTE_ASSERTION);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtNullSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class NullClientAssertionGenerator implements ClientAssertionGenerator {
+        @Override
+        @SuppressWarnings("NullAway")
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            return null;
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtBlankSigning")
+    @Singleton
+    @Named(CLIENT)
+    static class BlankClientAssertionGenerator implements ClientAssertionGenerator {
+        @Override
+        public String generateAssertion(String clientId, String issuerIdentifier) {
+            return "  ";
         }
     }
 }

@@ -67,17 +67,26 @@ micronaut:
 snippet::io.micronaut.security.docs.privatekeyjwt.KmsClientAssertionGenerator[tags="clazz"]
 
 <1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, set the `typ` header to `client-authentication+jwt`, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
-<2> The token request may be subscribed on a Netty event loop thread. Run a blocking KMS client on the blocking executor, so that it does not hold the event loop. A non-blocking signer does not need it.
 
-The returned `Publisher` must be cold and emit the serialized signed JWT. The generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
+A `ClientAssertionGenerator` may block, for example while a synchronous KMS client signs. Micronaut Security calls it on the `TaskExecutors.BLOCKING` executor, never on the thread which subscribes to the token request, so it needs no scheduler. It must return the serialized signed JWT; a null or blank value fails the token request.
+
+For a non-blocking signer, provide a bean of type api:security.oauth2.endpoint.token.request.clientauth.ReactiveClientAssertionGenerator[] named after the client instead:
+
+snippet::io.micronaut.security.docs.privatekeyjwt.ReactiveKmsClientAssertionGenerator[tags="clazz"]
+
+<1> Return the publisher of a non-blocking signer, which builds the same claims and header as above. The token request may be subscribed on a Netty event loop thread, so a `ReactiveClientAssertionGenerator` must not block.
+
+The returned `Publisher` must be cold and emit the serialized signed JWT. A client must not have both a `ClientAssertionGenerator` and a `ReactiveClientAssertionGenerator`: its token requests then fail before they are sent.
+
+A generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
 
 == Which generator signs
 
 The configuration of the client decides:
 
-- With `token.client-assertion` and `remote-signing-enabled: false` (the default), the client signs with `private-key`. An application `ClientAssertionGenerator` named after the client is not used, even if it is `@Primary`, and a warning is logged.
-- With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` named after the client. Without one, the token request fails before it is sent.
-- Without `token.client-assertion`, an OpenID Connect client can use an application `ClientAssertionGenerator` named after the client. An explicitly selected `private_key_jwt` method requires a generator.
+- With `token.client-assertion` and `remote-signing-enabled: false` (the default), the client signs with `private-key`. An application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client is not used, even if it is `@Primary`, and a warning is logged.
+- With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. Without one, or with both, the token request fails before it is sent.
+- Without `token.client-assertion`, an OpenID Connect client can use an application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. An explicitly selected `private_key_jwt` method requires a generator.
 
 If the client explicitly selects `private_key_jwt` or enables remote signing, the token request fails before transmission when the endpoint does not support the method. If only discovery advertises `private_key_jwt` and the client has no signer, it can use another advertised authentication method.
 
