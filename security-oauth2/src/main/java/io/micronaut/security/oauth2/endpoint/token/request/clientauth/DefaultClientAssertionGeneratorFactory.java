@@ -98,16 +98,24 @@ public class DefaultClientAssertionGeneratorFactory {
     }
 
     /**
+     * The generator is created on the first token request of the client, and a missing or invalid private key fails
+     * that request. It is not created at startup, because it would then evaluate every {@link OauthClientConfiguration}
+     * bean, including application implementations that do not use {@code private_key_jwt}.
+     *
      * @param clientConfiguration The OAuth 2.0 client configuration
      * @return A client assertion generator signing with the configured local private key
      */
     @EachBean(OauthClientConfiguration.class)
-    ClientAssertionGenerator clientAssertionGenerator(@Parameter OauthClientConfiguration clientConfiguration) {
+    LocalClientAssertionGenerator clientAssertionGenerator(@Parameter OauthClientConfiguration clientConfiguration) {
         String clientName = clientConfiguration.getName();
         ClientAssertionConfiguration config = localSigningConfiguration(clientConfiguration);
         String privateKey = config.getPrivateKey()
             .filter(StringUtils::hasText)
             .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientName + "' uses private_key_jwt with local signing but no client-assertion.private-key is configured"));
+        Duration lifetime = config.getLifetime();
+        if (lifetime.isZero() || lifetime.isNegative()) {
+            throw new ConfigurationException("OAuth client '" + clientName + "' client-assertion.lifetime must be positive");
+        }
         JWSAlgorithm algorithm;
         JWSSigner signer;
         try {
@@ -122,7 +130,7 @@ public class DefaultClientAssertionGeneratorFactory {
         return new DefaultClientAssertionGenerator(signer,
             algorithm,
             config.getKeyId().orElse(null),
-            config.getLifetime());
+            lifetime);
     }
 
     /**
@@ -219,7 +227,8 @@ public class DefaultClientAssertionGeneratorFactory {
     }
 
     /**
-     * Parses an RFC 5915 {@code ECPrivateKey} structure: version, privateKey. The curve is derived from the algorithm.
+     * Parses an RFC 5915 {@code ECPrivateKey} structure: version, privateKey. The curve is derived from the algorithm,
+     * and a private key whose length or value does not fit that curve is rejected.
      */
     private static ECPrivateKey parseSec1EcPrivateKey(byte[] der, JWSAlgorithm algorithm) throws GeneralSecurityException {
         DerReader reader = new DerReader(der);
@@ -233,8 +242,13 @@ public class DefaultClientAssertionGeneratorFactory {
             throw new IllegalArgumentException("The " + algorithm + " algorithm cannot sign with an EC private key");
         }
         ECParameterSpec curve = curves.iterator().next().toECParameterSpec();
-        return (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(
-            new ECPrivateKeySpec(new BigInteger(1, privateKey), curve));
+        // RFC 5915 encodes the private key with the byte length of the curve order, and it must be within [1, n - 1]
+        BigInteger order = curve.getOrder();
+        BigInteger scalar = new BigInteger(1, privateKey);
+        if (privateKey.length != (order.bitLength() + 7) / 8 || scalar.signum() == 0 || scalar.compareTo(order) >= 0) {
+            throw new IllegalArgumentException("The EC private key does not belong to the curve of the " + algorithm + " algorithm");
+        }
+        return (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(new ECPrivateKeySpec(scalar, curve));
     }
 
     private static byte[] decodePem(String pem) {
@@ -317,7 +331,7 @@ public class DefaultClientAssertionGeneratorFactory {
     private record DefaultClientAssertionGenerator(JWSSigner signer,
                                                    JWSAlgorithm algorithm,
                                                    @Nullable String keyId,
-                                                   Duration lifetime) implements ClientAssertionGenerator {
+                                                   Duration lifetime) implements LocalClientAssertionGenerator {
 
         @Override
         public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {

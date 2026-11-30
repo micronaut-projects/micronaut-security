@@ -28,7 +28,7 @@ micronaut:
               audience: "https://foo.bar"
 ----
 
-- `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported.
+- `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. It is loaded on the first token request of the client, and a missing or invalid key fails that request. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported.
 - `key-id` is sent as the `kid` header of the client assertion.
 - `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`. `ES256K` needs a JCA provider that supports the secp256k1 curve, such as Bouncy Castle; the JDK does not.
 - `lifetime` is the validity of the client assertion. Default `60s`.
@@ -56,11 +56,11 @@ class KmsClientAssertionGenerator implements ClientAssertionGenerator {
 }
 ----
 
-<1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, and sign them with the remote key named by `token.client-assertion.key-name`.
+<1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key.
 
 The returned `Publisher` must be cold and emit the serialized signed JWT.
 
-NOTE: While `remote-signing-enabled` is `false` and a `private-key` is configured, the client signs with the local key and a `ClientAssertionGenerator` bean of the application named after the client is not used.
+NOTE: The configuration decides which generator signs. When `token.client-assertion` is configured and `remote-signing-enabled` is `false`, the client signs with `private-key`, and a `ClientAssertionGenerator` bean of the application named after the client is not used, even if it is `@Primary`. If `token.client-assertion` is configured but no matching generator exists, for example because `remote-signing-enabled` is `true` and no bean is named after the client, the token request fails before it is sent.
 
 == OpenID Connect clients
 

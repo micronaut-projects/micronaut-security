@@ -15,6 +15,8 @@
  */
 package io.micronaut.security.oauth2.grants;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashMap;
 
 /**
@@ -50,12 +52,20 @@ public class SecureGrantMap extends HashMap<String, String> implements SecureGra
     }
 
     @Override
-    public void setClientAssertion(String clientAssertion) {
-        put(KEY_CLIENT_ASSERTION, clientAssertion);
+    public void setClientAssertion(@Nullable String clientAssertion) {
+        putOrRemove(KEY_CLIENT_ASSERTION, clientAssertion);
     }
 
     @Override
-    public void setClientAssertionType(String clientAssertionType) {
-        put(KEY_CLIENT_ASSERTION_TYPE, clientAssertionType);
+    public void setClientAssertionType(@Nullable String clientAssertionType) {
+        putOrRemove(KEY_CLIENT_ASSERTION_TYPE, clientAssertionType);
+    }
+
+    private void putOrRemove(String key, @Nullable String value) {
+        if (value == null) {
+            remove(key);
+        } else {
+            put(key, value);
+        }
     }
 }

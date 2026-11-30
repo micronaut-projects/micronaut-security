@@ -16,7 +16,6 @@
 package io.micronaut.security.oauth2.endpoint.token.request;
 
 import io.micronaut.context.BeanContext;
-import io.micronaut.context.Qualifier;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
 import org.jspecify.annotations.NonNull;
@@ -36,6 +35,7 @@ import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfi
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator;
+import io.micronaut.security.oauth2.endpoint.token.request.clientauth.LocalClientAssertionGenerator;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.oauth2.grants.SecureGrant;
@@ -117,6 +117,9 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     }
 
     /**
+     * Without a bean context, this client cannot find {@link ClientAssertionGenerator} beans, so it does not support
+     * {@code private_key_jwt} authentication.
+     *
      * @param client HttpClient. The caller is responsible for configuring the client so that it does not follow redirects.
      */
     public DefaultTokenEndpointClient(HttpClient client) {
@@ -136,59 +139,79 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
                 .contentType(requestContext.getMediaType())
                 .accept(MediaType.APPLICATION_JSON_TYPE);
 
-        Optional<ClientAssertionGenerator> clientAssertionGenerator = findClientAssertionGenerator(requestContext);
-        if (clientAssertionGenerator.isPresent()) {
-            return Mono.from(secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get()))
-                .flatMapMany(securedRequest -> getClient(requestContext.getClientConfiguration().getName())
-                    .retrieve(securedRequest, requestContext.getResponseType(), requestContext.getErrorResponseType()));
+        // Securing the request on subscription delivers configuration and bean lookup failures as error signals
+        return Mono.defer(() -> secure(request, requestContext))
+            .flatMapMany(securedRequest -> getClient(requestContext.getClientConfiguration().getName())
+                .retrieve(securedRequest, requestContext.getResponseType(), requestContext.getErrorResponseType()));
+    }
+
+    private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secure(MutableHttpRequest<G> request,
+                                                                          TokenRequestContext<G, R> requestContext) {
+        if (supportsPrivateKeyJwt(requestContext)) {
+            OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
+            Optional<ClientAssertionConfiguration> clientAssertion = clientConfiguration.getToken()
+                .flatMap(SecureEndpointConfiguration::getClientAssertion);
+            Optional<ClientAssertionGenerator> clientAssertionGenerator = findClientAssertionGenerator(clientConfiguration, clientAssertion.orElse(null));
+            if (clientAssertionGenerator.isPresent()) {
+                return secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get());
+            }
+            if (clientAssertion.isPresent()) {
+                return Mono.error(new ConfigurationException("OAuth client '" + clientConfiguration.getName()
+                    + "' configures token.client-assertion but no ClientAssertionGenerator named '" + clientConfiguration.getName()
+                    + "' is available. With remote-signing-enabled, provide that bean. Otherwise set token.authentication-method to private_key_jwt and add micronaut-security-jwt"));
+            }
         }
-
         secureRequest(request, requestContext);
+        return Mono.just(request);
+    }
 
-        return getClient(requestContext.getClientConfiguration().getName())
-                .retrieve(request, requestContext.getResponseType(), requestContext.getErrorResponseType());
+    private <G, R extends TokenResponse> boolean supportsPrivateKeyJwt(TokenRequestContext<G, R> requestContext) {
+        Set<String> authMethodsSupported = requestContext.getEndpoint().getAuthenticationMethodsSupported();
+        return authMethodsSupported != null && authMethodsSupported.contains(AuthenticationMethods.PRIVATE_KEY_JWT);
     }
 
     /**
-     * Resolves the {@link ClientAssertionGenerator} named after the client when the token endpoint supports
-     * {@code private_key_jwt}. Without a generator, {@link #secureRequest(MutableHttpRequest, TokenRequestContext)} applies.
+     * Resolves the {@link ClientAssertionGenerator} named after the client. The configuration decides which one applies:
+     * the generator signing with {@code token.client-assertion.private-key} unless {@code remote-signing-enabled} is
+     * {@code true}, and otherwise an application generator. Without a generator,
+     * {@link #secureRequest(MutableHttpRequest, TokenRequestContext)} applies.
      */
-    private <G, R extends TokenResponse> Optional<ClientAssertionGenerator> findClientAssertionGenerator(TokenRequestContext<G, R> requestContext) {
+    private Optional<ClientAssertionGenerator> findClientAssertionGenerator(OauthClientConfiguration clientConfiguration,
+                                                                            @Nullable ClientAssertionConfiguration clientAssertion) {
         if (beanContext == null) {
             return Optional.empty();
         }
-        Set<String> authMethodsSupported = requestContext.getEndpoint().getAuthenticationMethodsSupported();
-        if (authMethodsSupported == null || !authMethodsSupported.contains(AuthenticationMethods.PRIVATE_KEY_JWT)) {
-            return Optional.empty();
-        }
-        Qualifier<ClientAssertionGenerator> qualifier = Qualifiers.byName(requestContext.getClientConfiguration().getName());
+        boolean localSigning = clientAssertion != null && !clientAssertion.isRemoteSigningEnabled();
         // findBean resolves a single candidate and returns empty when that candidate is disabled, for example the
-        // default local signing generator of a client using remote signing, so the enabled candidates are listed instead.
-        Collection<ClientAssertionGenerator> generators = beanContext.getBeansOfType(ClientAssertionGenerator.class, qualifier);
-        if (generators.size() > 1) {
-            return Optional.of(beanContext.getBean(ClientAssertionGenerator.class, qualifier));
-        }
-        return generators.stream().findFirst();
+        // local signing generator of a client using remote signing, so the enabled candidates are listed instead.
+        Collection<ClientAssertionGenerator> generators = beanContext.getBeansOfType(ClientAssertionGenerator.class,
+            Qualifiers.byName(clientConfiguration.getName()));
+        return generators.stream()
+            .filter(generator -> generator instanceof LocalClientAssertionGenerator == localSigning)
+            .findFirst();
     }
 
-    private <G, R extends TokenResponse> Publisher<MutableHttpRequest<G>> secureRequestWithClientAssertion(@NonNull MutableHttpRequest<G> request,
-                                                                                                         TokenRequestContext<G, R> requestContext,
-                                                                                                         ClientAssertionGenerator clientAssertionGenerator) {
+    private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secureRequestWithClientAssertion(MutableHttpRequest<G> request,
+                                                                                                      TokenRequestContext<G, R> requestContext,
+                                                                                                      ClientAssertionGenerator clientAssertionGenerator) {
         OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
+        Optional<SecureGrant> body = request.getBody()
+            .filter(SecureGrant.class::isInstance)
+            .map(SecureGrant.class::cast);
+        if (body.isEmpty()) {
+            return Mono.error(new IllegalStateException("private_key_jwt authentication of OAuth client [" + clientConfiguration.getName()
+                + "] requires a token request body implementing SecureGrant"));
+        }
         if (LOG.isTraceEnabled()) {
             LOG.trace("Using private_key_jwt authentication. The client_id, client_assertion and client_assertion_type will be present in the body");
         }
         return Mono.defer(() -> Mono.from(clientAssertionGenerator.generateAssertion(clientConfiguration.getClientId(), resolveIssuerIdentifier(clientConfiguration))))
             .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client assertion generated for OAuth client [" + clientConfiguration.getName() + "]")))
             .map(assertion -> {
-                request.getBody()
-                    .filter(SecureGrant.class::isInstance)
-                    .map(SecureGrant.class::cast)
-                    .ifPresent(body -> {
-                        body.setClientId(clientConfiguration.getClientId());
-                        body.setClientAssertion(assertion);
-                        body.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
-                    });
+                SecureGrant grant = body.get();
+                grant.setClientId(clientConfiguration.getClientId());
+                grant.setClientAssertion(assertion);
+                grant.setClientAssertionType(ClientAssertionGenerator.JWT_BEARER_ASSERTION_TYPE);
                 return request;
             });
     }
