@@ -24,7 +24,7 @@ import org.reactivestreams.Publisher;
  * (for example {@code @Named("my-client")}) to associate them with an OAuth 2.0 client configuration.</p>
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Profile for OAuth 2.0 Client Authentication</a>
- * @see <a href="https://www.rfc-editor.org/rfc/rfc10070.html#section-4">RFC 10070 - Updated JWT Client Authentication Requirements</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc10070.html#section-4">RFC 10070 - Updates to OAuth 2.0 JWT Client Authentication and Assertion-Based Authorization Grants</a>
  * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication">OpenID Connect Client Authentication</a>
  * @since 5.5.4
  */
