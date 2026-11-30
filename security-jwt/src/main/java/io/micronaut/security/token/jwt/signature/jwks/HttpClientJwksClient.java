@@ -137,12 +137,12 @@ public class HttpClientJwksClient implements JwksClient {
         }
         StringBuilder sb = new StringBuilder("Invalid JWKS URL [").append(EndpointUrlUtils.sanitize(url)).append(']');
         if (providerName != null) {
-            sb.append(" for provider [").append(providerName).append(']');
+            sb.append(" for provider [").append(EndpointUrlUtils.printable(providerName)).append(']');
         }
         sb.append(": it is not an absolute http or https URL. ").append(EndpointUrlUtils.advice(url));
         // a value such as example.com/keys would be resolved to the path /example.com/keys of the service
         if (providerName != null && url.startsWith("/")) {
-            sb.append(", or configure micronaut.http.services.").append(providerName).append(".url if the value is meant as a relative path");
+            sb.append(", or configure micronaut.http.services.").append(EndpointUrlUtils.printable(providerName)).append(".url if the value is meant as a relative path");
         }
         return sb.append('.').toString();
     }

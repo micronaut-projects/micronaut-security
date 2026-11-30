@@ -77,6 +77,13 @@ class EndpointUrlUtilsTest {
         assertEquals(expected, EndpointUrlUtils.advice(value));
     }
 
+    @Test
+    void printableReplacesControlCharactersWithoutRedacting() {
+        assertEquals("user@acme_WARN forged", EndpointUrlUtils.printable("user@acme\nWARN forged"));
+        assertEquals("", EndpointUrlUtils.printable(null));
+        assertEquals("a".repeat(EndpointUrlUtils.MAX_LENGTH) + "... (201 characters)", EndpointUrlUtils.printable("a".repeat(201)));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
         user:secret@idp.example.com/token          | ***@idp.example.com/token

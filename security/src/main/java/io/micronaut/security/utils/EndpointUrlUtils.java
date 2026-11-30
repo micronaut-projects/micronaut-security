@@ -158,15 +158,30 @@ public final class EndpointUrlUtils {
         if (value == null) {
             return "";
         }
-        String redacted = redactUserInfo(value);
-        StringBuilder sb = new StringBuilder(Math.min(redacted.length(), MAX_LENGTH));
-        int length = Math.min(redacted.length(), MAX_LENGTH);
+        return printable(redactUserInfo(value));
+    }
+
+    /**
+     * Renders a name, such as a client or provider name, for a message: control characters such as CR and LF are replaced
+     * with {@code _} and the result is abbreviated to {@value #MAX_LENGTH} characters. Unlike {@link #sanitize(String)},
+     * nothing is redacted.
+     *
+     * @param value A name
+     * @return The value to show in a message
+     */
+    @NonNull
+    public static String printable(@Nullable String value) {
+        if (value == null) {
+            return "";
+        }
+        int length = Math.min(value.length(), MAX_LENGTH);
+        StringBuilder sb = new StringBuilder(length);
         for (int i = 0; i < length; i++) {
-            char c = redacted.charAt(i);
+            char c = value.charAt(i);
             sb.append(Character.isISOControl(c) ? '_' : c);
         }
-        if (redacted.length() > MAX_LENGTH) {
-            sb.append("... (").append(redacted.length()).append(" characters)");
+        if (value.length() > MAX_LENGTH) {
+            sb.append("... (").append(value.length()).append(" characters)");
         }
         return sb.toString();
     }

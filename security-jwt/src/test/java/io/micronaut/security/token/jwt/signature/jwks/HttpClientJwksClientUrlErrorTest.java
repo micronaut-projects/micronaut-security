@@ -4,7 +4,13 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.io.socket.SocketUtils;
@@ -15,9 +21,11 @@ import io.micronaut.http.annotation.Get;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.HttpClientRegistry;
 import io.micronaut.http.client.exceptions.NoHostException;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.rules.SecurityRule;
+import io.micronaut.security.token.jwt.nimbus.ReactiveJwksSignature;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -136,6 +144,38 @@ class HttpClientJwksClientUrlErrorTest {
                 + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
                 single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
         }
+    }
+
+    /**
+     * The provider name in the hint is the name of the JWKS configuration, as ReactiveJwksSignature passes it.
+     */
+    @Test
+    void signatureConfigurationNameIsTheProvider() throws Exception {
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(
+            "micronaut.security.token.jwt.signatures.jwks.myjwks.url", "idp.example.com/keys"))) {
+            ReactiveJwksSignature signature = ctx.getBean(ReactiveJwksSignature.class, Qualifiers.byName("myjwks"));
+            assertEquals(Boolean.FALSE, Mono.from(signature.verify(signedJwt())).block());
+            assertEquals("Invalid JWKS URL [idp.example.com/keys] for provider [myjwks]: it is not an absolute http or https URL. "
+                    + "Set a URL which starts with https:// (or http://), for example [https://idp.example.com/keys].",
+                single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
+        }
+    }
+
+    @Test
+    void controlCharactersInTheProviderNameAreReplaced() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("i\nd", "/keys")).block());
+            assertEquals("Invalid JWKS URL [/keys] for provider [i_d]: it is not an absolute http or https URL. "
+                    + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.i_d.url if the value is meant as a relative path.",
+                single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
+        }
+    }
+
+    static SignedJWT signedJwt() throws JOSEException {
+        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), new JWTClaimsSet.Builder().subject("fixture").build());
+        jwt.sign(new MACSigner("fixture-not-a-secret-fixture-not-a-secret".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return jwt;
     }
 
     @Test

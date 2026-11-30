@@ -15,6 +15,8 @@ import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.http.client.DefaultHttpClientConfiguration;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
@@ -142,7 +144,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
             "authorization.url", "idp.example.com/oauth/authorize",
             "openid.token.url", "localhost:8080/token",
             "openid.authorization.url", "/authorize"));
-        config.put("micronaut.security.oauth2.openid.fetch-configuration", false);
+        config.put("micronaut.security.oauth2.clients.acme.openid.fetch-configuration", false);
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             assertTrue(ctx.isRunning());
             List<String> warnings = warnings();
@@ -240,6 +242,33 @@ class OauthClientEndpointUrlsStartupCheckTest {
         }
     }
 
+    /**
+     * Decision 5: an HttpClient bean named after the client silences the report of a url without a scheme.
+     */
+    @Test
+    void namedHttpClientBeanIsNotReported() {
+        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token", "authorization.url", "/oauth/authorize"));
+        config.put("spec.name", SPEC_NAME + "NamedClient");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.containsBean(HttpClient.class, Qualifiers.byName("acme")));
+            assertTrue(ctx.containsBean(OauthClientEndpointUrlsStartupCheck.class));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    /**
+     * Decision 5: an HttpClientConfiguration bean named after the client, other than micronaut.http.services, silences it too.
+     */
+    @Test
+    void namedHttpClientConfigurationBeanIsNotReported() {
+        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
+        config.put("spec.name", SPEC_NAME + "NamedConfiguration");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertInstanceOf(DefaultHttpClientConfiguration.class, ctx.getBean(HttpClientConfiguration.class, Qualifiers.byName("acme")));
+            assertEquals(List.of(), warnings());
+        }
+    }
+
     @Test
     void underscoreHostIsNotReported() {
         try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "http://keycloak_1:8080/oauth/token")))) {
@@ -320,6 +349,27 @@ class OauthClientEndpointUrlsStartupCheckTest {
         public HttpClient onCreated(BeanCreatedEvent<HttpClient> event) {
             count.incrementAndGet();
             return event.getBean();
+        }
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME + "NamedClient")
+    @Factory
+    static class NamedClientFactory {
+        @Bean(preDestroy = "close")
+        @Singleton
+        @Named("acme")
+        HttpClient acmeClient(BeanContext beanContext) {
+            return beanContext.createBean(HttpClient.class, LoadBalancer.empty(), new DefaultHttpClientConfiguration());
+        }
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME + "NamedConfiguration")
+    @Factory
+    static class NamedConfigurationFactory {
+        @Singleton
+        @Named("acme")
+        DefaultHttpClientConfiguration acmeConfiguration() {
+            return new DefaultHttpClientConfiguration();
         }
     }
 

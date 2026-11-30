@@ -1,6 +1,9 @@
 package io.micronaut.security.oauth2.endpoint.token.request;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanContext;
+import io.micronaut.context.annotation.Bean;
+import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.io.socket.SocketUtils;
 import io.micronaut.discovery.exceptions.NoAvailableServiceException;
@@ -10,8 +13,10 @@ import io.micronaut.http.MediaType;
 import io.micronaut.http.annotation.Consumes;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Post;
+import io.micronaut.http.client.DefaultHttpClientConfiguration;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.exceptions.NoHostException;
@@ -25,6 +30,8 @@ import io.micronaut.security.oauth2.endpoint.SecureEndpoint;
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.rules.SecurityRule;
+import jakarta.inject.Named;
+import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import reactor.core.publisher.Mono;
@@ -47,6 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DefaultTokenEndpointClientUrlErrorTest {
 
     private static final String PROVIDER_SPEC = "DefaultTokenEndpointClientUrlErrorTestProvider";
+    private static final String NAMED_CLIENT_SPEC = "DefaultTokenEndpointClientUrlErrorTestNamedClient";
+    private static final String NAMED_CONFIGURATION_SPEC = "DefaultTokenEndpointClientUrlErrorTestNamedConfiguration";
     private static final String ACCESS_TOKEN = "access-token-fixture-not-a-secret";
 
     @Test
@@ -116,7 +125,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
     @Test
     void openIdTokenUrlIsNamedWhenItIsTheSource() {
         Map<String, Object> config = clientConfig("openid.token.url", "idp.example.com/oauth/token");
-        config.put("micronaut.security.oauth2.openid.fetch-configuration", false);
+        config.put("micronaut.security.oauth2.clients.acme.openid.fetch-configuration", false);
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             ConfigurationException e = assertConfigurationException(ctx, endpoint("idp.example.com/oauth/token"));
             assertTrue(e.getMessage().contains("(micronaut.security.oauth2.clients.acme.openid.token.url)"), e.getMessage());
@@ -231,8 +240,71 @@ class DefaultTokenEndpointClientUrlErrorTest {
              HttpClient httpClient = HttpClient.create(null)) {
             DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(httpClient);
             ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
-            RuntimeException e = assertThrows(RuntimeException.class, () -> Mono.from(client.sendRequest(context)).block());
-            assertFalse(e instanceof ConfigurationException, e.toString());
+            // HttpClient.create(null) has no load balancer to resolve a relative url against
+            assertThrows(NoHostException.class, () -> Mono.from(client.sendRequest(context)).block());
+        }
+    }
+
+    /**
+     * Decision 5: an HttpClient bean named after the client means the relative url is meant for a service, so the failure
+     * is not rewritten.
+     */
+    @Test
+    void namedHttpClientBeanIsNotRewritten() {
+        Map<String, Object> config = clientConfig("token.url", "/oauth/token");
+        config.put("spec.name", NAMED_CLIENT_SPEC);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertTrue(ctx.containsBean(HttpClient.class, Qualifiers.byName("acme")));
+            SecureEndpoint endpoint = tokenEndpoint(ctx);
+            assertThrows(NoAvailableServiceException.class, () -> send(ctx, endpoint));
+        }
+    }
+
+    /**
+     * Decision 5: an HttpClientConfiguration bean named after the client, other than micronaut.http.services, is a named service too.
+     */
+    @Test
+    void namedHttpClientConfigurationBeanIsNotRewritten() {
+        Map<String, Object> config = clientConfig("token.url", "/oauth/token");
+        config.put("spec.name", NAMED_CONFIGURATION_SPEC);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertInstanceOf(DefaultHttpClientConfiguration.class, ctx.getBean(HttpClientConfiguration.class, Qualifiers.byName("acme")));
+            SecureEndpoint endpoint = tokenEndpoint(ctx);
+            assertThrows(NoAvailableServiceException.class, () -> send(ctx, endpoint));
+        }
+    }
+
+    /**
+     * token.url wins when token.url and openid.token.url hold the same value.
+     */
+    @Test
+    void tokenUrlIsNamedBeforeOpenIdTokenUrl() {
+        Map<String, Object> config = clientConfig("token.url", "idp.example.com/oauth/token");
+        config.put("micronaut.security.oauth2.clients.acme.openid.token.url", "idp.example.com/oauth/token");
+        config.put("micronaut.security.oauth2.clients.acme.openid.fetch-configuration", false);
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            ConfigurationException e = assertConfigurationException(ctx, endpoint("idp.example.com/oauth/token"));
+            assertTrue(e.getMessage().contains("(micronaut.security.oauth2.clients.acme.token.url)"), e.getMessage());
+        }
+    }
+
+    /**
+     * Names are rendered without control characters, like urls.
+     */
+    @Test
+    void controlCharactersInTheClientNameAreReplaced() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            OauthClientConfiguration clientConfiguration = OauthClientConfiguration.builder()
+                .name("built\nWARN forged")
+                .clientId("client-id-fixture")
+                .token("idp.example.com/oauth/token")
+                .build();
+            TokenEndpointClient client = ctx.getBean(TokenEndpointClient.class);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", clientConfiguration.getTokenEndpoint(), clientConfiguration);
+            ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(client.sendRequest(context)).block());
+            assertFalse(e.getMessage().contains("\n"), e.getMessage());
+            assertTrue(e.getMessage().contains("OAuth 2.0 client [built_WARN forged]"), e.getMessage());
+            assertTrue(e.getMessage().contains("micronaut.http.services.built_WARN forged.url"), e.getMessage());
         }
     }
 
@@ -307,6 +379,27 @@ class DefaultTokenEndpointClientUrlErrorTest {
 
     private static ConfigurationException assertConfigurationException(ApplicationContext ctx, SecureEndpoint endpoint) {
         return assertThrows(ConfigurationException.class, () -> send(ctx, endpoint));
+    }
+
+    @Requires(property = "spec.name", value = NAMED_CLIENT_SPEC)
+    @Factory
+    static class NamedClientFactory {
+        @Bean(preDestroy = "close")
+        @Singleton
+        @Named("acme")
+        HttpClient acmeClient(BeanContext beanContext) {
+            return beanContext.createBean(HttpClient.class, LoadBalancer.empty(), new DefaultHttpClientConfiguration());
+        }
+    }
+
+    @Requires(property = "spec.name", value = NAMED_CONFIGURATION_SPEC)
+    @Factory
+    static class NamedConfigurationFactory {
+        @Singleton
+        @Named("acme")
+        DefaultHttpClientConfiguration acmeConfiguration() {
+            return new DefaultHttpClientConfiguration();
+        }
     }
 
     @Requires(property = "spec.name", value = PROVIDER_SPEC)
