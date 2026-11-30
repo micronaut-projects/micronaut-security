@@ -64,6 +64,11 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      */
     private static final NoResponseException NO_RESPONSE = new NoResponseException();
 
+    /**
+     * Signals that the retrieval timeout fired, to tell it apart from a timeout of the {@link JwksClient} itself.
+     */
+    private static final RetrievalTimeoutException RETRIEVAL_TIMEOUT = new RetrievalTimeoutException();
+
     private final JwksClient jwksClient;
     private final Duration failureBackoff;
     private final long failureBackoffNanos;
@@ -144,6 +149,9 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         Duration delay = jwksClientConfiguration.getRetryDelay();
         this.retryDelay = delay.isNegative() ? Duration.ZERO : delay;
         if (retryOperationsFactory == null || attempts <= 0) {
+            if (retryOperationsFactory == null && attempts > 0 && LOG.isDebugEnabled()) {
+                LOG.debug("{} does not retry a failed JWK Set retrieval although {} retries are configured: it was created without Micronaut Retry", getClass().getName(), attempts);
+            }
             this.retryAttempts = 0;
             this.retryOperations = null;
         } else {
@@ -225,7 +233,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         }
         if (retrievalTimeout != null) {
             // the retrieval is shared by every caller for this provider and url: a client which never completes must not block them forever
-            content = content.timeout(retrievalTimeout);
+            content = content.timeout(retrievalTimeout, Mono.error(RETRIEVAL_TIMEOUT));
         }
         return content
             .mapNotNull(jwkSetContent -> parse(jwkSetContent, url))
@@ -241,7 +249,12 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             .onErrorResume(e -> {
                 // The fetcher contract is "empty on failure"
                 if (LOG.isWarnEnabled()) {
-                    LOG.warn("Failed to retrieve JWK Set from {}: {}", url, e.toString());
+                    if (e == RETRIEVAL_TIMEOUT) {
+                        LOG.warn("JWK Set retrieval from {} did not complete within {}{} ({}.retrieval-timeout); {}",
+                            source(key), format(retrievalTimeout), retryOperations == null ? "" : ", retries included", JwksClientConfigurationProperties.PREFIX, backoffNotice());
+                    } else {
+                        LOG.warn("Failed to retrieve JWK Set from {}: {}", url, e.toString());
+                    }
                 }
                 return Mono.empty();
             })
@@ -253,36 +266,74 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * Retries a failed request with Micronaut Retry. Only the request is retried: parsing happens afterwards, so an unparseable response is not retried.
      * @param request The request to the {@link JwksClient}
      * @param key The provider name and Jwks uri
-     * @return The response; empty if every attempt completed empty (the client logs why); the error of the last attempt which signalled
-     * one, so that it is logged, if the last attempt completed empty after an earlier one failed with an error
+     * @return The response, or empty once the retries are exhausted, which is logged
      */
     @NonNull
     private Mono<String> retried(@NonNull Mono<String> request, @NonNull FetchKey key) {
         return Mono.defer(() -> {
             AtomicInteger attempts = new AtomicInteger();
-            AtomicReference<Throwable> lastError = new AtomicReference<>();
+            AtomicReference<AttemptError> lastError = new AtomicReference<>();
             return Mono.from(retryOperations.executePublisher(() -> {
                     int attempt = attempts.incrementAndGet();
                     return request
                         .switchIfEmpty(Mono.error(NO_RESPONSE))
                         .doOnError(e -> onAttemptFailed(key, attempt, e, lastError));
                 }))
-                .onErrorResume(NoResponseException.class, e -> {
-                    Throwable error = lastError.get();
-                    return error == null ? Mono.empty() : Mono.error(error);
+                .doOnNext(content -> {
+                    int attempt = attempts.get();
+                    if (attempt > 1 && LOG.isDebugEnabled()) {
+                        LOG.debug("JWK Set retrieved from {} on attempt {} of {}: the earlier failures did not reject any token", source(key), attempt, retryAttempts + 1);
+                    }
+                })
+                .onErrorResume(e -> {
+                    onRetriesExhausted(key, attempts.get(), e, lastError.get());
+                    return Mono.empty();
                 });
         });
     }
 
-    private void onAttemptFailed(@NonNull FetchKey key, int attempt, @NonNull Throwable e, @NonNull AtomicReference<Throwable> lastError) {
+    private void onAttemptFailed(@NonNull FetchKey key, int attempt, @NonNull Throwable e, @NonNull AtomicReference<AttemptError> lastError) {
         if (e != NO_RESPONSE) {
-            lastError.set(e);
+            lastError.set(new AttemptError(attempt, e));
         }
-        // the last attempt is reported by the WARN of retrieve, or by the client which completed empty
+        // the last attempt is reported once the retries are exhausted
         if (attempt <= retryAttempts && e instanceof Exception && LOG.isDebugEnabled()) {
-            LOG.debug("JWK Set request {} of {} to {} for provider {} failed, retrying in {}: {}",
-                attempt, retryAttempts + 1, key.url(), key.providerName(), retryDelay, e == NO_RESPONSE ? "no response" : e.toString());
+            LOG.debug("JWK Set request {} of {} to {} failed, retrying in {}: {}", attempt, retryAttempts + 1, source(key), format(retryDelay), describe(e));
         }
+    }
+
+    private void onRetriesExhausted(@NonNull FetchKey key, int attempts, @NonNull Throwable e, @Nullable AttemptError lastError) {
+        if (!LOG.isWarnEnabled()) {
+            return;
+        }
+        // the error of an earlier attempt, when the last one completed empty: the client logged why it has no response, not this error
+        String earlierError = e == NO_RESPONSE && lastError != null
+            ? ", last error (attempt " + lastError.attempt() + "): " + lastError.error()
+            : "";
+        LOG.warn("JWK Set retrieval from {} failed after {} attempts, last attempt: {}{}; {}", source(key), attempts, describe(e), earlierError, backoffNotice());
+    }
+
+    @NonNull
+    private String backoffNotice() {
+        return failureBackoffNanos > 0
+            ? "tokens which need this JWK Set are rejected for " + format(failureBackoff) + " (" + JwksClientConfigurationProperties.PREFIX + ".failure-backoff)"
+            : "the failure back-off is disabled";
+    }
+
+    @NonNull
+    private static String describe(@NonNull Throwable e) {
+        return e == NO_RESPONSE ? "no response, see the JWKS client log" : e.toString();
+    }
+
+    @NonNull
+    private static String source(@NonNull FetchKey key) {
+        return key.providerName() == null ? key.url() : key.url() + " for provider " + key.providerName();
+    }
+
+    @NonNull
+    private static String format(@NonNull Duration duration) {
+        long millis = duration.toMillis();
+        return millis % 1000 == 0 ? millis / 1000 + "s" : millis + "ms";
     }
 
     @NonNull
@@ -344,6 +395,23 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     private static final class NoResponseException extends RuntimeException {
         private NoResponseException() {
             super("No JWK Set response", null, false, false);
+        }
+    }
+
+    /**
+     * The error signalled by a failed attempt.
+     * @param attempt The attempt, starting at 1
+     * @param error The error
+     */
+    private record AttemptError(int attempt, @NonNull Throwable error) {
+    }
+
+    /**
+     * The retrieval timeout fired. Stackless, since it is a shared constant.
+     */
+    private static final class RetrievalTimeoutException extends RuntimeException {
+        private RetrievalTimeoutException() {
+            super("JWK Set retrieval timed out", null, false, false);
         }
     }
 

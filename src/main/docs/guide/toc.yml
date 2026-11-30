@@ -69,7 +69,7 @@ authenticationStrategies:
       title: JWT Signature Validation
       jwks:
         title: Remote JWKS
-        jwksCache: JWKS Caching
+        jwksCache: JWKS Caching, Retry and Back-off
         staticJwks: Local JWKS
     jsonWebTokenValidator: JWT Validation
     jwtGenerator:

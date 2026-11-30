@@ -50,6 +50,8 @@ class DefaultJwkSetFetcherRetryTest {
     private static final String PROVIDER = "foo";
     private static final Duration SHORT_DELAY = Duration.ofMillis(20);
     private static final Duration WAIT = Duration.ofSeconds(10);
+    private static final String SOURCE = URL + " for provider " + PROVIDER;
+    private static final String REJECTED_FOR_10S = "tokens which need this JWK Set are rejected for 10s (micronaut.security.token.jwt.signatures.jwks-client.failure-backoff)";
 
     private static ScheduledExecutorService scheduler;
     private static RetryOperationsFactory retryOperationsFactory;
@@ -145,72 +147,97 @@ class DefaultJwkSetFetcherRetryTest {
 
     @Test
     void exhaustedRetriesOfAnErrorAreLoggedOnce() {
-        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
-        Level originalLevel = logger.getLevel();
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        logger.setLevel(Level.DEBUG);
-        try {
-            CountingJwksClient client = new CountingJwksClient(n -> Mono.error(new IllegalStateException("boom " + n)));
-            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
-            assertTrue(fetch(fetcher).isEmpty());
-            assertEquals(3, client.invocations.get());
-            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
-            assertEquals(List.of(
-                "JWK Set request 1 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: boom 1",
-                "JWK Set request 2 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: boom 2",
-                "Failed to retrieve JWK Set from " + URL + ": java.lang.IllegalStateException: boom 3"), messages);
-        } finally {
-            logger.detachAppender(appender);
-            logger.setLevel(originalLevel);
-        }
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.error(new IllegalStateException("boom " + n)));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(fetch(fetcher).isEmpty()));
+        assertEquals(3, client.invocations.get());
+        assertEquals(List.of(
+            "JWK Set request 1 of 3 to " + SOURCE + " failed, retrying in 20ms: java.lang.IllegalStateException: boom 1",
+            "JWK Set request 2 of 3 to " + SOURCE + " failed, retrying in 20ms: java.lang.IllegalStateException: boom 2",
+            "JWK Set retrieval from " + SOURCE + " failed after 3 attempts, last attempt: java.lang.IllegalStateException: boom 3; " + REJECTED_FOR_10S),
+            messages(events));
+        assertEquals(List.of(Level.DEBUG, Level.DEBUG, Level.WARN), events.stream().map(ILoggingEvent::getLevel).toList());
     }
 
     @Test
     void errorFollowedByEmptyResultsIsLoggedAsAWarning() {
-        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
-        Level originalLevel = logger.getLevel();
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        logger.setLevel(Level.DEBUG);
-        try {
-            CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.error(new IllegalStateException("bad TLS config")) : Mono.empty());
-            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
-            assertTrue(fetch(fetcher).isEmpty());
-            assertEquals(3, client.invocations.get());
-            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
-            assertEquals(List.of(
-                "JWK Set request 1 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: java.lang.IllegalStateException: bad TLS config",
-                "JWK Set request 2 of 3 to " + URL + " for provider " + PROVIDER + " failed, retrying in PT0.02S: no response",
-                "Failed to retrieve JWK Set from " + URL + ": java.lang.IllegalStateException: bad TLS config"), messages);
-            assertEquals(Level.WARN, appender.list.getLast().getLevel());
-            // the failure is recorded
-            assertTrue(fetch(fetcher).isEmpty());
-            assertEquals(3, client.invocations.get());
-        } finally {
-            logger.detachAppender(appender);
-            logger.setLevel(originalLevel);
-        }
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.error(new IllegalStateException("bad TLS config")) : Mono.empty());
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(fetch(fetcher).isEmpty()));
+        assertEquals(3, client.invocations.get());
+        assertEquals(List.of(
+            "JWK Set request 1 of 3 to " + SOURCE + " failed, retrying in 20ms: java.lang.IllegalStateException: bad TLS config",
+            "JWK Set request 2 of 3 to " + SOURCE + " failed, retrying in 20ms: no response, see the JWKS client log",
+            "JWK Set retrieval from " + SOURCE + " failed after 3 attempts, last attempt: no response, see the JWKS client log, "
+                + "last error (attempt 1): java.lang.IllegalStateException: bad TLS config; " + REJECTED_FOR_10S),
+            messages(events));
+        // the failure is recorded
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(3, client.invocations.get());
     }
 
     @Test
-    void exhaustedRetriesOfAnEmptyResultAreNotLoggedAsAWarning() {
-        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
-            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(1, SHORT_DELAY));
-            assertTrue(fetch(fetcher).isEmpty());
-            assertEquals(2, client.invocations.get());
-            // the stock clients log why they have no response
-            assertTrue(appender.list.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)));
-        } finally {
-            logger.detachAppender(appender);
-        }
+    void exhaustedRetriesOfAnEmptyResultAreLoggedOnceAsAWarning() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        JwksClientConfigurationProperties configuration = configuration(1, Duration.ofMillis(1500));
+        configuration.setFailureBackoff(Duration.ZERO);
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(Mono.from(fetcher.fetch(null, URL)).blockOptional(WAIT).isEmpty()));
+        assertEquals(2, client.invocations.get());
+        // no provider name: none is logged; delays and back-offs read as seconds or milliseconds
+        assertEquals(List.of(
+            "JWK Set request 1 of 2 to " + URL + " failed, retrying in 1500ms: no response, see the JWKS client log",
+            "JWK Set retrieval from " + URL + " failed after 2 attempts, last attempt: no response, see the JWKS client log; the failure back-off is disabled"),
+            messages(events));
+    }
+
+    @Test
+    void successAfterARetryIsLogged() {
+        CountingJwksClient client = new CountingJwksClient(n -> n < 3 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        List<ILoggingEvent> events = captureLogs(() -> assertKeySet(fetch(fetcher)));
+        assertEquals("JWK Set retrieved from " + SOURCE + " on attempt 3 of 3: the earlier failures did not reject any token", messages(events).getLast());
+        assertEquals(Level.DEBUG, events.getLast().getLevel());
+        assertTrue(events.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)));
+    }
+
+    @Test
+    void successOnTheFirstAttemptIsNotLogged() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertEquals(List.of(), captureLogs(() -> assertKeySet(fetch(fetcher))));
+    }
+
+    @Test
+    void retrievalTimeoutIsLoggedWithItsSetting() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.never());
+        JwksClientConfigurationProperties configuration = configuration(2, SHORT_DELAY);
+        configuration.setRetrievalTimeout(Duration.ofMillis(200));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(fetch(fetcher).isEmpty()));
+        assertEquals(List.of("JWK Set retrieval from " + SOURCE + " did not complete within 200ms, retries included "
+            + "(micronaut.security.token.jwt.signatures.jwks-client.retrieval-timeout); " + REJECTED_FOR_10S), messages(events));
+        assertEquals(Level.WARN, events.getFirst().getLevel());
+    }
+
+    @Test
+    void retrievalTimeoutWithoutRetryIsLoggedWithItsSetting() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.never());
+        JwksClientConfigurationProperties configuration = configuration(0, SHORT_DELAY);
+        configuration.setRetrievalTimeout(Duration.ofMillis(200));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(fetch(fetcher).isEmpty()));
+        assertEquals(List.of("JWK Set retrieval from " + SOURCE + " did not complete within 200ms "
+            + "(micronaut.security.token.jwt.signatures.jwks-client.retrieval-timeout); " + REJECTED_FOR_10S), messages(events));
+    }
+
+    @Test
+    void retryConfiguredWithoutMicronautRetryIsLoggedAtConstruction() {
+        List<ILoggingEvent> events = captureLogs(() -> new DefaultJwkSetFetcher(new CountingJwksClient(n -> Mono.empty()), configuration(2, SHORT_DELAY)));
+        assertEquals(List.of(DefaultJwkSetFetcher.class.getName() + " does not retry a failed JWK Set retrieval although 2 retries are configured: "
+            + "it was created without Micronaut Retry"), messages(events));
+        assertEquals(Level.DEBUG, events.getFirst().getLevel());
+        assertEquals(List.of(), captureLogs(() -> new DefaultJwkSetFetcher(new CountingJwksClient(n -> Mono.empty()), configuration(0, SHORT_DELAY))));
     }
 
     @Test
@@ -423,6 +450,29 @@ class DefaultJwkSetFetcherRetryTest {
     private static void assertKeySet(Optional<JWKSet> jwkSet) {
         assertTrue(jwkSet.isPresent());
         assertFalse(jwkSet.get().isEmpty());
+    }
+
+    /**
+     * Captures the events logged by the fetcher, at DEBUG and above, while the action runs.
+     */
+    private static List<ILoggingEvent> captureLogs(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            action.run();
+            return List.copyOf(appender.list);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(originalLevel);
+        }
+    }
+
+    private static List<String> messages(List<ILoggingEvent> events) {
+        return events.stream().map(ILoggingEvent::getFormattedMessage).toList();
     }
 
     private static void awaitTrue(BooleanSupplier condition) {

@@ -115,7 +115,7 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
     }
 
     /**
-     * How long a remote JWK Set is not requested again after a retrieval failed (for example, connection refused, non-2xx response or unparseable body) or returned no keys.
+     * How long a remote JWK Set is not requested again after a retrieval, retries included, failed (for example, connection refused, non-2xx response or unparseable body) or returned no keys.
      * While the back-off lasts, tokens which cannot be verified with another signature configuration are rejected without contacting the JWKS endpoint again.
      * Set it to 0 to disable the back-off. Default value (10 seconds).
      *
@@ -134,6 +134,9 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
     @ConfigurationProperties("retry")
     public static class RetryConfigurationProperties {
 
+        /**
+         * The prefix of the retry properties.
+         */
         public static final String PREFIX = JwksClientConfigurationProperties.PREFIX + ".retry";
 
         private int attempts = DEFAULT_RETRY_ATTEMPTS;
@@ -151,7 +154,7 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
         /**
          * How many times a failed remote JWK Set retrieval (for example, connection refused, read timeout or non-2xx response) is retried after the first request, before the failure is recorded and the failure back-off starts.
          * An unparseable response or a JWK Set without keys is not retried. Concurrent requests share the retries.
-         * Set it to 0 to disable the retry. The retrieval timeout bounds the retries, so a large value without a retrieval timeout retries a failing endpoint without end. Default value (2).
+         * Set it to 0 to disable the retry. Requests waiting on the verification wait for all the attempts, bounded by the retrieval timeout: without a retrieval timeout, a large value can hold them for a long time. Default value (2).
          *
          * @param attempts The number of retries after the first request.
          */
@@ -168,7 +171,7 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
         }
 
         /**
-         * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. Default value (500 milliseconds).
+         * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. Set it to 0 to retry immediately. The delays count towards the retrieval timeout. Default value (500 milliseconds).
          *
          * @param delay The fixed delay between retrieval attempts.
          */
