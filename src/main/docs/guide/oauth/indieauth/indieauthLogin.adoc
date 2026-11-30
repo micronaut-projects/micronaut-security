@@ -24,7 +24,7 @@ The user may enter a host only, such as `example.com`, which becomes `https://ex
 The login route:
 
 . Validates and canonicalizes the profile URL: the scheme and host are lowercased, a missing path becomes `/`, and a URL with a fragment, user information, a port, dot segments or an IP address host is refused.
-. Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element.
+. Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element. A `Link` header value with an `anchor` parameter is not used, because it describes another resource.
 . Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL (or `http` with `allow-http`) without user information, query or fragment, with the same scheme, host and port as the URL the metadata was served from, after redirects, and a path that is a prefix of the metadata path in whole segments: `https://auth.example/as` is a prefix of `https://auth.example/as/metadata`, not of `https://auth.example/as-evil/metadata`.
 . Without metadata, falls back to an `authorization_endpoint` link, unless `legacy-discovery` is `false`.
 . Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.

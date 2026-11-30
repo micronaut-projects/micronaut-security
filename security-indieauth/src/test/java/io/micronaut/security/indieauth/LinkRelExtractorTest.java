@@ -58,6 +58,29 @@ class LinkRelExtractorTest {
     }
 
     @Test
+    void anchoredLinksAreSkipped() {
+        // the context of an anchored link is another resource (RFC 8288 section 3.2)
+        assertNull(find(List.of("<https://a.example/1>; rel=x; anchor=\"https://other.example/\""), null, "x"));
+        assertNull(find(List.of("<https://a.example/1>; anchor=\"#section\"; rel=x"), null, "x"));
+        // a later link without an anchor is still selected, in the same header or in another one
+        assertEquals(URI.create("https://a.example/2"), find(List.of(
+            "<https://a.example/1>; rel=x; anchor=\"https://other.example/\", <https://a.example/2>; rel=x"), null, "x"));
+        assertEquals(URI.create("https://a.example/3"), find(List.of(
+            "<https://a.example/1>; anchor=\"\"; rel=x", "<https://a.example/3>; rel=x"), null, "x"));
+        // and the document is read when every header link is anchored
+        assertEquals(URI.create("https://example.com/html"), find(List.of("<https://a.example/1>; rel=x; anchor=\"#a\""),
+            "<html><head><link rel=\"x\" href=\"/html\"></head></html>", "x"));
+    }
+
+    @Test
+    void horizontalTabsAreOptionalWhitespace() {
+        // RFC 8288 section 3: OWS and BWS are spaces and horizontal tabs
+        assertEquals(URI.create("https://a.example/1"), find(List.of("<https://a.example/1>;rel=\t\"x\""), null, "x"));
+        assertEquals(URI.create("https://a.example/1"), find(List.of("<https://a.example/1>\t;\trel\t=\t \"x y\"\t;\ttitle=t"), null, "y"));
+        assertEquals(URI.create("https://a.example/2"), find(List.of("<https://a.example/1>;\trel=\tz\t,\t<https://a.example/2>;\trel=\tx"), null, "x"));
+    }
+
+    @Test
     void headerBeforeDocument() {
         assertEquals(URI.create("https://a.example/header"), find(List.of("<https://a.example/header>; rel=x"),
             "<html><head><link rel=\"x\" href=\"https://a.example/html\"></head></html>", "x"));

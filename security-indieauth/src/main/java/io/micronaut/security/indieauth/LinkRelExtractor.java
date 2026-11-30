@@ -30,6 +30,10 @@ import java.util.Locale;
  * first {@code <link>} element in document order. Only the elements of the document head are read, so links in user
  * content, comments or scripts are ignored. Relative targets are resolved against the document URL.
  *
+ * <p>A {@code Link} header value with an {@code anchor} parameter is never used: its context is another resource
+ * (RFC 8288 section 3.2), and discovery does not resolve the anchor to compare it with the page. HTML {@code <link>}
+ * elements have no such parameter; their context is always the document.</p>
+ *
  * @author Sergio del Amo
  * @since 5.6.0
  */
@@ -73,7 +77,8 @@ final class LinkRelExtractor {
         for (String header : headers) {
             for (LinkValue link : parse(header)) {
                 String linkRel = link.rel();
-                if (linkRel != null && hasRel(linkRel, rel)) {
+                // a link with an anchor is about another resource (RFC 8288 section 3.2), not about the page
+                if (!link.anchored() && linkRel != null && hasRel(linkRel, rel)) {
                     return link.target();
                 }
             }
@@ -110,8 +115,9 @@ final class LinkRelExtractor {
      *
      * @param target The target, as written
      * @param rel The value of the {@code rel} parameter, or {@code null}
+     * @param anchored Whether the link has an {@code anchor} parameter, which makes another resource its context
      */
-    record LinkValue(String target, @Nullable String rel) {
+    record LinkValue(String target, @Nullable String rel, boolean anchored) {
     }
 
     /**
@@ -129,6 +135,7 @@ final class LinkRelExtractor {
     private static final class LinkParser {
 
         private static final String REL = "rel";
+        private static final String ANCHOR = "anchor";
 
         private final String header;
         private final int length;
@@ -153,8 +160,15 @@ final class LinkRelExtractor {
             }
             String target = header.substring(start + 1, end);
             i = end + 1;
+            return parameters(target);
+        }
+
+        /**
+         * Reads the parameters of a link, until the next comma outside quotes.
+         */
+        private LinkValue parameters(String target) {
             String rel = null;
-            // parameters until the next comma outside quotes
+            boolean anchored = false;
             while (i < length && header.charAt(i) != ',') {
                 char c = header.charAt(i++);
                 if (c == ';') {
@@ -163,10 +177,11 @@ final class LinkRelExtractor {
                     if (rel == null && REL.equals(parameter.name())) {
                         rel = parameter.value();
                     }
+                    anchored |= ANCHOR.equals(parameter.name());
                 }
             }
             i++;
-            return new LinkValue(target, rel);
+            return new LinkValue(target, rel, anchored);
         }
 
         /**
@@ -182,7 +197,8 @@ final class LinkRelExtractor {
                 return new Parameter(name, null);
             }
             i++;
-            while (isAt(' ')) {
+            // optional whitespace, RFC 8288 section 3: spaces and horizontal tabs
+            while (isAt(' ') || isAt('\t')) {
                 i++;
             }
             String value = isAt('"') ? quotedString() : token();
