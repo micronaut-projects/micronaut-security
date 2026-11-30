@@ -1,0 +1,426 @@
+package io.micronaut.security.token.jwt.signature.jwks;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import io.micronaut.retry.RetryOperationsFactory;
+import io.micronaut.retry.RetryPolicy;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
+import reactor.core.Disposable;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * A failed JWK Set request is retried with Micronaut Retry before the failure back-off starts.
+ */
+class DefaultJwkSetFetcherRetryTest {
+
+    private static final String URL = "http://localhost/keys";
+    private static final String PROVIDER = "foo";
+    private static final Duration SHORT_DELAY = Duration.ofMillis(20);
+    private static final Duration WAIT = Duration.ofSeconds(10);
+
+    private static ScheduledExecutorService scheduler;
+    private static RetryOperationsFactory retryOperationsFactory;
+    private static String jwks;
+
+    @BeforeAll
+    static void setUp() throws Exception {
+        scheduler = Executors.newSingleThreadScheduledExecutor();
+        retryOperationsFactory = RetryOperationsFactory.create(scheduler);
+        jwks = new JWKSet(new RSAKeyGenerator(2048).keyID("test-kid").algorithm(JWSAlgorithm.RS256).generate().toPublicJWK()).toString(true);
+    }
+
+    @AfterAll
+    static void tearDown() {
+        scheduler.shutdownNow();
+    }
+
+    @Test
+    void emptyResultIsRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+        // the retrieval succeeded, no back-off was recorded: the next fetch requests the JWK Set again
+        assertKeySet(fetch(fetcher));
+        assertEquals(3, client.invocations.get());
+    }
+
+    @Test
+    void errorSignalIsRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.error(new IllegalStateException("boom")) : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+        assertKeySet(fetch(fetcher));
+        assertEquals(3, client.invocations.get());
+    }
+
+    @Test
+    void clientThrowingSynchronouslyIsRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> {
+            if (n == 1) {
+                throw new IllegalStateException("thrown before returning a publisher");
+            }
+            return Mono.just(jwks);
+        });
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+    }
+
+    @Test
+    void clientTimeoutIsRetried() {
+        // a JwksClient signalling its own timeout as an error
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.<String>never().timeout(Duration.ofMillis(50)) : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+    }
+
+    @Test
+    void delayIsHonouredBetweenAttempts() {
+        Duration delay = Duration.ofMillis(300);
+        List<Long> invokedAt = new CopyOnWriteArrayList<>();
+        CountingJwksClient client = new CountingJwksClient(n -> {
+            invokedAt.add(System.nanoTime());
+            return n == 1 ? Mono.empty() : Mono.just(jwks);
+        });
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, delay));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, invokedAt.size());
+        long elapsed = invokedAt.get(1) - invokedAt.get(0);
+        assertTrue(elapsed >= delay.toNanos(), "the retry must wait for the delay, waited " + Duration.ofNanos(elapsed));
+    }
+
+    @Test
+    void exhaustedRetriesRecordTheFailure() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        FakeClock clock = new FakeClock();
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY), clock);
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(3, client.invocations.get(), "2 retries after the first request");
+        // the back-off starts once the retries are exhausted
+        for (int i = 0; i < 5; i++) {
+            assertTrue(fetch(fetcher).isEmpty());
+        }
+        assertEquals(3, client.invocations.get());
+        clock.advance(Duration.ofSeconds(10));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(6, client.invocations.get());
+    }
+
+    @Test
+    void exhaustedRetriesOfAnErrorAreLoggedOnce() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
+        Level originalLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            CountingJwksClient client = new CountingJwksClient(n -> Mono.error(new IllegalStateException("boom " + n)));
+            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+            assertTrue(fetch(fetcher).isEmpty());
+            assertEquals(3, client.invocations.get());
+            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertEquals(List.of(
+                "Retrying JWK Set retrieval from " + URL + " for provider " + PROVIDER + " (retry 1 of 2)",
+                "Retrying JWK Set retrieval from " + URL + " for provider " + PROVIDER + " (retry 2 of 2)",
+                "Failed to retrieve JWK Set from " + URL + ": java.lang.IllegalStateException: boom 3"), messages);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(originalLevel);
+        }
+    }
+
+    @Test
+    void exhaustedRetriesOfAnEmptyResultAreNotLoggedAsAWarning() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultJwkSetFetcher.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+            DefaultJwkSetFetcher fetcher = fetcher(client, configuration(1, SHORT_DELAY));
+            assertTrue(fetch(fetcher).isEmpty());
+            assertEquals(2, client.invocations.get());
+            // the stock clients log why they have no response
+            assertTrue(appender.list.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void zeroAttemptsDisableTheRetry() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(0, SHORT_DELAY));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void negativeAttemptsDisableTheRetry() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(-1, SHORT_DELAY));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void negativeDelayRetriesWithoutDelay() {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, Duration.ofSeconds(-1)));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+    }
+
+    @Test
+    void zeroDelayRetriesWithoutDelay() {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, Duration.ZERO));
+        assertKeySet(fetch(fetcher));
+        assertEquals(2, client.invocations.get());
+    }
+
+    @Test
+    void retryPolicyIsAFixedDelayWithTheConfiguredRetries() {
+        AtomicReference<RetryPolicy> policy = new AtomicReference<>();
+        RetryOperationsFactory capturing = retryPolicy -> {
+            policy.set(retryPolicy);
+            return retryOperationsFactory.createRetryOperations(retryPolicy);
+        };
+        new DefaultJwkSetFetcher(new CountingJwksClient(n -> Mono.empty()), configuration(4, Duration.ofMillis(750)), capturing);
+        assertNotNull(policy.get());
+        assertEquals(4, policy.get().maxAttempts());
+        assertEquals(Duration.ofMillis(750), policy.get().delay());
+        assertTrue(policy.get().getMaxDelay().isEmpty());
+        assertEquals(1, policy.get().multiplier());
+        assertEquals(0, policy.get().jitter());
+        assertEquals(Exception.class, policy.get().capturedException());
+    }
+
+    @Test
+    void unparseableResponseIsNotRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.just("<html>not a jwks</html>"));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+        // the failure is recorded
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void jwksWithoutKeysIsNotRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.just("{\"keys\":[]}"));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void concurrentFetchesShareTheRetriedRetrieval() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.fromCallable(() -> {
+            if (n == 1) {
+                release.await(10, TimeUnit.SECONDS);
+                throw new IllegalStateException("slow failure");
+            }
+            return jwks;
+        }).subscribeOn(Schedulers.boundedElastic()));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, SHORT_DELAY));
+        int callers = 10;
+        ExecutorService executor = Executors.newFixedThreadPool(callers);
+        try {
+            List<Future<Optional<JWKSet>>> results = new ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                results.add(executor.submit(() -> fetch(fetcher)));
+            }
+            awaitTrue(() -> client.invocations.get() == 1);
+            release.countDown();
+            for (Future<Optional<JWKSet>> result : results) {
+                assertKeySet(result.get(10, TimeUnit.SECONDS));
+            }
+            assertEquals(2, client.invocations.get());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void cancelledCallerDoesNotStopTheRetriesAndTheFailureIsRecorded() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(2, Duration.ofMillis(200)));
+        Disposable caller = Mono.from(fetcher.fetch(PROVIDER, URL)).subscribe();
+        awaitTrue(() -> client.invocations.get() == 1);
+        // cancel during the delay before the first retry
+        caller.dispose();
+        awaitTrue(() -> client.invocations.get() == 3);
+        // this caller joins the in-flight retrieval or is backing off: either way no new request is made
+        assertTrue(fetch(fetcher).isEmpty());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(3, client.invocations.get());
+    }
+
+    @Test
+    void retrievalTimeoutIsNotRetried() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.never());
+        JwksClientConfigurationProperties configuration = configuration(2, SHORT_DELAY);
+        configuration.setRetrievalTimeout(Duration.ofMillis(200));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void retrievalTimeoutBoundsTheRetriesAndTheirDelays() throws InterruptedException {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        JwksClientConfigurationProperties configuration = configuration(2, Duration.ofMillis(400));
+        configuration.setRetrievalTimeout(Duration.ofMillis(200));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        long start = System.nanoTime();
+        assertTrue(fetch(fetcher).isEmpty());
+        assertTrue(System.nanoTime() - start < Duration.ofMillis(400).toNanos(), "the timeout fires during the first delay");
+        assertEquals(1, client.invocations.get());
+        // the pending retry was cancelled with the retrieval
+        Thread.sleep(600);
+        assertEquals(1, client.invocations.get());
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void configurationWrittenBeforeTheRetryDoesNotRetry() {
+        JwksClientConfiguration configuration = new JwksClientConfiguration() {
+            @Override
+            public Duration getFailureBackoff() {
+                return Duration.ofMinutes(5);
+            }
+
+            @Override
+            public Duration getRetrievalTimeout() {
+                return Duration.ofSeconds(30);
+            }
+        };
+        assertEquals(0, configuration.getRetryAttempts());
+        assertEquals(Duration.ZERO, configuration.getRetryDelay());
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    @Test
+    void publicConstructorDoesNotRetry() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        DefaultJwkSetFetcher fetcher = new DefaultJwkSetFetcher(client, configuration(2, SHORT_DELAY));
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(1, client.invocations.get());
+    }
+
+    private static void assertKeySet(Optional<JWKSet> jwkSet) {
+        assertTrue(jwkSet.isPresent());
+        assertFalse(jwkSet.get().isEmpty());
+    }
+
+    private static void awaitTrue(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() - deadline >= 0) {
+                fail("condition not met within " + WAIT);
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    private static Optional<JWKSet> fetch(DefaultJwkSetFetcher fetcher) {
+        return Mono.from(fetcher.fetch(PROVIDER, URL)).blockOptional(WAIT);
+    }
+
+    private static DefaultJwkSetFetcher fetcher(JwksClient client, JwksClientConfiguration configuration) {
+        return new DefaultJwkSetFetcher(client, configuration, retryOperationsFactory);
+    }
+
+    private static DefaultJwkSetFetcher fetcher(JwksClient client, JwksClientConfiguration configuration, FakeClock clock) {
+        return new DefaultJwkSetFetcher(client, configuration, retryOperationsFactory, clock::nanoTime);
+    }
+
+    private static JwksClientConfigurationProperties configuration(int attempts, Duration delay) {
+        JwksClientConfigurationProperties.RetryConfigurationProperties retry = new JwksClientConfigurationProperties.RetryConfigurationProperties();
+        retry.setAttempts(attempts);
+        retry.setDelay(delay);
+        JwksClientConfigurationProperties configuration = new JwksClientConfigurationProperties();
+        configuration.setFailureBackoff(Duration.ofSeconds(10));
+        configuration.setRetry(retry);
+        return configuration;
+    }
+
+    private static final class FakeClock {
+        private final AtomicLong nanos = new AtomicLong();
+
+        long nanoTime() {
+            return nanos.get();
+        }
+
+        void advance(Duration duration) {
+            nanos.addAndGet(duration.toNanos());
+        }
+    }
+
+    /**
+     * Answers the n-th invocation (starting at 1) with the given function.
+     */
+    private static final class CountingJwksClient implements JwksClient {
+        private final AtomicInteger invocations = new AtomicInteger();
+        private final Function<Integer, Publisher<String>> response;
+
+        private CountingJwksClient(Function<Integer, Publisher<String>> response) {
+            this.response = response;
+        }
+
+        @Override
+        public Publisher<String> load(String providerName, String url) {
+            return response.apply(invocations.incrementAndGet());
+        }
+    }
+}

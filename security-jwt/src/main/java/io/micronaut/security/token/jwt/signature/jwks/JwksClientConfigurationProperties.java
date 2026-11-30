@@ -45,11 +45,28 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
     @SuppressWarnings("WeakerAccess")
     public static final Duration DEFAULT_RETRIEVAL_TIMEOUT = Duration.ofSeconds(30);
 
+    /**
+     * The default number of retries after the first request of a failed JWK Set retrieval: 2.
+     * @since 5.6.0
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final int DEFAULT_RETRY_ATTEMPTS = 2;
+
+    /**
+     * The default delay between JWK Set retrieval attempts: 500 milliseconds.
+     * @since 5.6.0
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final Duration DEFAULT_RETRY_DELAY = Duration.ofMillis(500);
+
     @NonNull
     private Duration failureBackoff = DEFAULT_FAILURE_BACKOFF;
 
     @NonNull
     private Duration retrievalTimeout = DEFAULT_RETRIEVAL_TIMEOUT;
+
+    @NonNull
+    private RetryConfigurationProperties retry = new RetryConfigurationProperties();
 
     @Override
     @NonNull
@@ -63,10 +80,32 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
         return retrievalTimeout;
     }
 
+    @Override
+    public int getRetryAttempts() {
+        return retry.getAttempts();
+    }
+
+    @Override
+    @NonNull
+    public Duration getRetryDelay() {
+        return retry.getDelay();
+    }
+
+    /**
+     * The retry of a failed remote JWK Set retrieval.
+     *
+     * @param retry The retry configuration.
+     * @since 5.6.0
+     */
+    public void setRetry(@NonNull RetryConfigurationProperties retry) {
+        ArgumentUtils.requireNonNull("retry", retry);
+        this.retry = retry;
+    }
+
     /**
      * How long a remote JWK Set retrieval may take before it is given up and treated as a failure, which starts the failure back-off.
      * Concurrent callers share one retrieval per signature configuration and url, so without this timeout a retrieval which never completes (for example a JWKS client without timeouts of its own) would block every token for that configuration.
-     * Set it to 0 to disable the timeout. Default value (30 seconds).
+     * It covers the whole retrieval, including its retries and the delays between them. Set it to 0 to disable the timeout. Default value (30 seconds).
      *
      * @param retrievalTimeout The retrieval timeout.
      */
@@ -85,5 +124,55 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
     public void setFailureBackoff(@NonNull Duration failureBackoff) {
         ArgumentUtils.requireNonNull("failureBackoff", failureBackoff);
         this.failureBackoff = failureBackoff;
+    }
+
+    /**
+     * Retry of a failed remote JWK Set retrieval, with Micronaut Retry.
+     *
+     * @since 5.6.0
+     */
+    @ConfigurationProperties("retry")
+    public static class RetryConfigurationProperties {
+
+        private int attempts = DEFAULT_RETRY_ATTEMPTS;
+
+        @NonNull
+        private Duration delay = DEFAULT_RETRY_DELAY;
+
+        /**
+         * @return The number of retries after the first request.
+         */
+        public int getAttempts() {
+            return attempts;
+        }
+
+        /**
+         * How many times a failed remote JWK Set retrieval (for example, connection refused, read timeout or non-2xx response) is retried after the first request, before the failure is recorded and the failure back-off starts.
+         * An unparseable response or a JWK Set without keys is not retried. Concurrent requests share the retries.
+         * Set it to 0 to disable the retry. Default value (2).
+         *
+         * @param attempts The number of retries after the first request.
+         */
+        public void setAttempts(int attempts) {
+            this.attempts = attempts;
+        }
+
+        /**
+         * @return The fixed delay between retrieval attempts.
+         */
+        @NonNull
+        public Duration getDelay() {
+            return delay;
+        }
+
+        /**
+         * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. Default value (500 milliseconds).
+         *
+         * @param delay The fixed delay between retrieval attempts.
+         */
+        public void setDelay(@NonNull Duration delay) {
+            ArgumentUtils.requireNonNull("delay", delay);
+            this.delay = delay;
+        }
     }
 }

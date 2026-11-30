@@ -30,6 +30,8 @@ class JwksSignature500Spec extends Specification implements JwtFixture {
         given:
         ApplicationContext context = ApplicationContext.run([
                 'micronaut.security.token.jwt.signatures.jwks.awscognito.url':  "http://localhost:${embeddedServer.getPort()}/keys",
+                // the subject is the handling of a single failed request, not the retry (see JwksFetchRetryTest)
+                'micronaut.security.token.jwt.signatures.jwks-client.retry.attempts': 0,
         ])
 
         when:

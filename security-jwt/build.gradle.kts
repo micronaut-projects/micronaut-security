@@ -13,6 +13,7 @@ dependencies {
     api(projects.micronautSecurity)
     api(libs.managed.nimbus.jose.jwt)
     implementation(mnReactor.micronaut.reactor)
+    implementation(mn.micronaut.retry)
     compileOnly(mnCache.micronaut.cache.core)
     testImplementation(libs.bcpkix)
     testImplementation(mnCache.micronaut.cache.caffeine)

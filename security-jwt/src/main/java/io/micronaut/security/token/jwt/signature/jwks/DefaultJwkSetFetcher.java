@@ -20,6 +20,9 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.optim.StaticOptimizations;
+import io.micronaut.retry.RetryOperations;
+import io.micronaut.retry.RetryOperationsFactory;
+import io.micronaut.retry.RetryPolicy;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.reactivestreams.Publisher;
@@ -34,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -53,12 +57,21 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      */
     private static final long MAX_BACKOFF_NANOS = Long.MAX_VALUE / 2;
 
+    /**
+     * Signals an empty result of the {@link JwksClient} to Micronaut Retry, which only retries errors. The stock clients log
+     * their failures and complete empty, so an empty result is a failed request.
+     */
+    private static final NoResponseException NO_RESPONSE = new NoResponseException();
+
     private final JwksClient jwksClient;
     private final Duration failureBackoff;
     private final long failureBackoffNanos;
     @Nullable
     private final Duration retrievalTimeout;
     private final LongSupplier nanoTime;
+    @Nullable
+    private final RetryOperations retryOperations;
+    private final int retryAttempts;
     /**
      * Provider name and JWKS url to the monotonic time (see {@link System#nanoTime()}) at which the JWK Set may be requested again.
      * Keyed like {@link #inFlight}, since the provider selects the {@link JwksClient} settings and two providers sharing a url may fail independently.
@@ -76,28 +89,60 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     }
 
     /**
+     * A failed retrieval is not retried, whatever {@link JwksClientConfiguration#getRetryAttempts()} says.
      * @param jwksClient JWKS Client
      * @param jwksClientConfiguration JWKS Client Configuration
      * @since 5.5.2
      */
-    @Inject
     public DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration) {
-        this(jwksClient, jwksClientConfiguration, System::nanoTime);
+        this(jwksClient, jwksClientConfiguration, null, System::nanoTime);
+    }
+
+    /**
+     * @param jwksClient JWKS Client
+     * @param jwksClientConfiguration JWKS Client Configuration
+     * @param retryOperationsFactory Micronaut Retry factory used to retry a failed retrieval as configured by {@link JwksClientConfiguration#getRetryAttempts()} and {@link JwksClientConfiguration#getRetryDelay()}
+     */
+    @Inject
+    DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration, RetryOperationsFactory retryOperationsFactory) {
+        this(jwksClient, jwksClientConfiguration, retryOperationsFactory, System::nanoTime);
+    }
+
+    /**
+     * Constructor with an explicit monotonic clock and no retry, for tests.
+     * @param jwksClient JWKS Client
+     * @param jwksClientConfiguration JWKS Client Configuration
+     * @param nanoTime Monotonic clock in nanoseconds, see {@link System#nanoTime()}
+     */
+    DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration, LongSupplier nanoTime) {
+        this(jwksClient, jwksClientConfiguration, null, nanoTime);
     }
 
     /**
      * Constructor with an explicit monotonic clock, for tests.
      * @param jwksClient JWKS Client
      * @param jwksClientConfiguration JWKS Client Configuration
+     * @param retryOperationsFactory Micronaut Retry factory, or null not to retry a failed retrieval
      * @param nanoTime Monotonic clock in nanoseconds, see {@link System#nanoTime()}
      */
-    DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration, LongSupplier nanoTime) {
+    DefaultJwkSetFetcher(JwksClient jwksClient,
+                         JwksClientConfiguration jwksClientConfiguration,
+                         @Nullable RetryOperationsFactory retryOperationsFactory,
+                         LongSupplier nanoTime) {
         this.jwksClient = jwksClient;
         this.failureBackoff = jwksClientConfiguration.getFailureBackoff();
         this.failureBackoffNanos = toNanosSaturated(failureBackoff);
         Duration timeout = jwksClientConfiguration.getRetrievalTimeout();
         this.retrievalTimeout = timeout.isZero() || timeout.isNegative() ? null : timeout;
         this.nanoTime = nanoTime;
+        int attempts = jwksClientConfiguration.getRetryAttempts();
+        if (retryOperationsFactory == null || attempts <= 0) {
+            this.retryAttempts = 0;
+            this.retryOperations = null;
+        } else {
+            this.retryAttempts = attempts;
+            this.retryOperations = retryOperationsFactory.createRetryOperations(retryPolicy(attempts, jwksClientConfiguration.getRetryDelay()));
+        }
     }
 
     @Override
@@ -127,9 +172,10 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * Loads the JWK Set unless a previous retrieval for the provider and url failed less than the configured back-off ago.
      * <p>
      * Concurrent callers for the same provider and url share one retrieval. The shared retrieval is deliberately not cancelled when
-     * the callers cancel (for example because another signature configuration verified the token first): it runs to completion and a
-     * failure is recorded whether or not a caller is still listening. Otherwise a caller able to cancel the verification could trigger
-     * one outbound request to a failing JWKS endpoint per request, which is what the back-off prevents.
+     * the callers cancel (for example because another signature configuration verified the token first): it runs to completion, retries
+     * included, and a failure is recorded whether or not a caller is still listening. Otherwise a caller able to cancel the
+     * verification could trigger one outbound request to a failing JWKS endpoint per request, which is what the back-off prevents.
+     * Callers arriving during an attempt or a retry delay join the shared retrieval.
      * </p>
      * @param providerName The provider name
      * @param url The Jwks uri
@@ -154,6 +200,11 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
 
     /**
      * Retrieves the JWK Set and records the outcome for the back-off: a success clears it, a failure of any kind starts it.
+     * <p>
+     * A request which fails (an error signal, including a {@link JwksClient} which throws instead of returning a publisher, or an
+     * empty result) is retried with Micronaut Retry as configured, before the failure is recorded. An unparseable response or a JWK
+     * Set without keys is not retried. The retrieval timeout bounds the whole retrieval, retries included, and is not retried.
+     * </p>
      * @param key The provider name and Jwks uri
      * @return The JWK Set, or empty if the retrieval fails (including a {@link JwksClient} which throws instead of returning a publisher or does not complete within the retrieval timeout), the response cannot be parsed or the JWK Set contains no keys.
      */
@@ -162,6 +213,9 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         String url = key.url();
         // defer so that an exception thrown by the client itself is handled, and recorded, like an error signal
         Mono<String> content = Mono.defer(() -> Mono.from(jwksClient.load(key.providerName(), url)));
+        if (retryOperations != null) {
+            content = retried(content, key);
+        }
         if (retrievalTimeout != null) {
             // the retrieval is shared by every caller for this provider and url: a client which never completes must not block them forever
             content = content.timeout(retrievalTimeout);
@@ -186,6 +240,38 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             })
             .doOnNext(jwkSet -> failures.remove(key))
             .switchIfEmpty(Mono.fromRunnable(() -> recordFailure(key)));
+    }
+
+    /**
+     * Retries a failed request with Micronaut Retry. Only the request is retried: parsing happens afterwards, so an unparseable response is not retried.
+     * @param request The request to the {@link JwksClient}
+     * @param key The provider name and Jwks uri
+     * @return The response, or empty if every attempt completed empty
+     */
+    @NonNull
+    private Mono<String> retried(@NonNull Mono<String> request, @NonNull FetchKey key) {
+        Mono<String> attempt = request.switchIfEmpty(Mono.error(NO_RESPONSE));
+        return Mono.defer(() -> {
+            AtomicInteger attempts = new AtomicInteger();
+            return Mono.from(retryOperations.executePublisher(() -> {
+                int retry = attempts.getAndIncrement();
+                if (retry > 0 && LOG.isDebugEnabled()) {
+                    LOG.debug("Retrying JWK Set retrieval from {} for provider {} (retry {} of {})", key.url(), key.providerName(), retry, retryAttempts);
+                }
+                return attempt;
+            }));
+        }).onErrorResume(NoResponseException.class, e -> Mono.empty()); // the client already logged why it has no response
+    }
+
+    @NonNull
+    private static RetryPolicy retryPolicy(int attempts, @NonNull Duration delay) {
+        return RetryPolicy.builder()
+            .maxAttempts(attempts) // Micronaut Retry counts retries after the first invocation
+            .delay(delay.isNegative() ? Duration.ZERO : delay)
+            .multiplier(1) // fixed delay
+            .jitter(0)
+            .capturedException(Exception.class) // any error signal of the client, checked exceptions such as TimeoutException included
+            .build();
     }
 
     @Nullable
@@ -228,6 +314,15 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * @param url The Jwks uri
      */
     private record FetchKey(@Nullable String providerName, @NonNull String url) {
+    }
+
+    /**
+     * An empty result of the {@link JwksClient}, as an error for Micronaut Retry. Stackless, since it is a shared constant.
+     */
+    private static final class NoResponseException extends RuntimeException {
+        private NoResponseException() {
+            super("No JWK Set response", null, false, false);
+        }
     }
 
     /**

@@ -31,7 +31,7 @@ micronaut:
 
 **Failure back-off**
 
-If a remote JWK Set cannot be retrieved (for example, the connection is refused, the endpoint responds with a non-2xx status or the body cannot be parsed) or the retrieved JWK Set contains no keys, the JWK Set is not requested again until a back-off elapses. While the back-off lasts, tokens which cannot be verified by another signature configuration are rejected without contacting the JWKS endpoint. This prevents an unauthenticated client from triggering one outbound JWKS request (and one error log entry) per request while the authorization server is unavailable.
+If a remote JWK Set cannot be retrieved (for example, the connection is refused, the endpoint responds with a non-2xx status or the body cannot be parsed) or the retrieved JWK Set contains no keys, the JWK Set is not requested again until a back-off elapses. A failed request is first retried as described in <<jwksRetry, Retry>>, and the back-off starts only after the last attempt. While the back-off lasts, tokens which cannot be verified by another signature configuration are rejected without contacting the JWKS endpoint. This prevents an unauthenticated client from triggering one outbound JWKS request (and one error log entry) per request while the authorization server is unavailable.
 
 The back-off applies to every api:security.token.jwt.signature.jwks.JwkSetFetcher[] implementation, including the Micronaut Cache based one. It is keyed by signature configuration name and JWKS url, since each configuration may use its own HTTP client settings, so a failure for one configuration does not prevent another configuration sharing the url from retrieving the JWK Set. You can configure its duration with:
 
@@ -45,8 +45,24 @@ micronaut:
           jwks-client:
             failure-backoff: 10s
             retrieval-timeout: 30s
+            retry:
+              attempts: 2
+              delay: 500ms
 ----
 
 `failure-backoff` defaults to 10 seconds. Set it to `0s` to disable the back-off and retry the retrieval for every token.
 
-Concurrent requests share one retrieval per signature configuration and url. `retrieval-timeout` (default 30 seconds) bounds that shared retrieval even when the api:security.token.jwt.signature.jwks.JwksClient[] has no timeout of its own, so a retrieval which never completes does not block every token for that configuration. A retrieval which times out counts as a failure and starts the back-off. Set it to `0s` to disable the timeout.
+Concurrent requests share one retrieval per signature configuration and url. `retrieval-timeout` (default 30 seconds) bounds that shared retrieval even when the api:security.token.jwt.signature.jwks.JwksClient[] has no timeout of its own, so a retrieval which never completes does not block every token for that configuration. It covers the whole retrieval, retries and the delays between them included. A retrieval which times out counts as a failure, is not retried and starts the back-off. Set it to `0s` to disable the timeout.
+
+[[jwksRetry]]
+**Retry**
+
+A transient failure of the JWKS endpoint, for example while the cached JWK Set expires, would otherwise reject every request waiting on the verification and start the back-off. To smooth it, a failed request for a remote JWK Set is retried with https://docs.micronaut.io/latest/guide/#retry[Micronaut Retry] before the failure is recorded.
+
+A request is retried when the api:security.token.jwt.signature.jwks.JwksClient[] signals an error (including throwing instead of returning a publisher), times out on its own, or completes empty. The stock clients complete empty on every transport or HTTP failure, including a read timeout and a non-2xx response, so each of these failures is retried. A response which cannot be parsed, a JWK Set without keys and the `retrieval-timeout` firing are not retried.
+
+`retry.attempts` is the number of retries after the first request (default `2`) and `retry.delay` the fixed delay between attempts (default `500ms`). Set `retry.attempts` to `0` to disable the retry.
+
+Concurrent requests share the retries: one retry sequence runs per signature configuration and url, requests arriving during an attempt or a delay join it, and a request which is cancelled does not stop it. A success on any attempt clears the back-off; the back-off starts only after the last attempt fails. `retrieval-timeout` covers the whole retried retrieval, while each attempt is bounded by the timeouts of the HTTP client.
+
+In the worst case, a failing JWKS endpoint receives `1 + retry.attempts` requests per back-off window per signature configuration, and the requests waiting on the verification wait for every attempt and delay (up to `retrieval-timeout`) before they are rejected.

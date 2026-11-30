@@ -22,6 +22,7 @@ import io.micronaut.cache.annotation.Cacheable;
 import io.micronaut.context.annotation.Primary;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.retry.RetryOperationsFactory;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
@@ -41,8 +42,10 @@ import org.reactivestreams.Publisher;
 class CacheableJwkSetFetcher extends DefaultJwkSetFetcher {
     public static final String CACHE_JWKS = "jwks";
 
-    CacheableJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration) {
-        super(jwksClient, jwksClientConfiguration);
+    CacheableJwkSetFetcher(JwksClient jwksClient,
+                           JwksClientConfiguration jwksClientConfiguration,
+                           RetryOperationsFactory retryOperationsFactory) {
+        super(jwksClient, jwksClientConfiguration, retryOperationsFactory);
     }
 
     @Override
