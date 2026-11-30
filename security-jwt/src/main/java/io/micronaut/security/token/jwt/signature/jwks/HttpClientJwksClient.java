@@ -92,30 +92,54 @@ public class HttpClientJwksClient implements JwksClient {
     public Publisher<String> load(@Nullable String providerName, @NonNull String url) throws HttpClientException {
         return Mono.deferContextual(ctx -> Mono.from(getClient(providerName).retrieve(url))
             // a failure which is not an HttpClientException is signalled to the caller unchanged: log what to fix when the url causes it
-            .doOnError(throwable -> !(throwable instanceof HttpClientException), throwable -> {
-                String message = invalidUrlMessage(throwable, providerName, url);
-                if (message != null && LOG.isWarnEnabled()) {
-                    LOG.warn(message);
-                }
-            })
+            .doOnError(throwable -> !(throwable instanceof HttpClientException), throwable -> logInvalidUrlHint(throwable, providerName, url))
             .onErrorResume(HttpClientException.class, throwable -> {
-                if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
-                    if (LOG.isDebugEnabled()) {
-                        LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", EndpointUrlUtils.sanitize(url), throwable);
-                    }
-                } else if (LOG.isErrorEnabled()) {
-                    String message = invalidUrlMessage(throwable, providerName, url);
-                    if (message == null) {
-                        LOG.error("Exception loading JWK from " + EndpointUrlUtils.sanitize(url), throwable);
-                    } else if (EndpointUrlFailures.isSafeToShow(throwable, url)) {
-                        LOG.error(message, throwable);
-                    } else {
-                        // the message of the failure could echo a part of the url which the hint hides
-                        LOG.error(message);
-                    }
-                }
+                logClientFailure(throwable, ctx, providerName, url);
                 return Mono.empty();
             }));
+    }
+
+    /**
+     * Logs what to fix when the url causes a failure which is signalled to the caller.
+     *
+     * @param throwable The failure, which is not an {@link HttpClientException}
+     * @param providerName The provider name
+     * @param url The JWKS url
+     */
+    private void logInvalidUrlHint(Throwable throwable, @Nullable String providerName, String url) {
+        String message = invalidUrlMessage(throwable, providerName, url);
+        if (message != null && LOG.isWarnEnabled()) {
+            LOG.warn(message);
+        }
+    }
+
+    /**
+     * Logs a failure of the HTTP client, which results in an empty JWK Set.
+     *
+     * @param throwable The failure of the HTTP client
+     * @param ctx The Reactor context, which tells whether the token was already verified
+     * @param providerName The provider name
+     * @param url The JWKS url
+     */
+    private void logClientFailure(HttpClientException throwable, ContextView ctx, @Nullable String providerName, String url) {
+        if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", EndpointUrlUtils.sanitize(url), throwable);
+            }
+            return;
+        }
+        if (!LOG.isErrorEnabled()) {
+            return;
+        }
+        String message = invalidUrlMessage(throwable, providerName, url);
+        if (message == null) {
+            LOG.error("Exception loading JWK from " + EndpointUrlUtils.sanitize(url), throwable);
+        } else if (EndpointUrlFailures.isSafeToShow(throwable, url)) {
+            LOG.error(message, throwable);
+        } else {
+            // the message of the failure could echo a part of the url which the hint hides
+            LOG.error(message);
+        }
     }
 
     /**

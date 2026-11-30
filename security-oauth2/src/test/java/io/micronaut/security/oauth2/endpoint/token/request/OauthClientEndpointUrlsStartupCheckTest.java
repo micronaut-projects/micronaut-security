@@ -184,7 +184,12 @@ class OauthClientEndpointUrlsStartupCheckTest {
      */
     @Test
     void loggerLevelFromConfigurationApplies() {
-        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
+        Map<String, Object> config = config(Map.of(
+            "token.url", "idp.example.com/oauth/token",
+            "authorization.url", "idp.example.com/oauth/authorize",
+            "openid.token.url", "localhost:8080/token",
+            "openid.authorization.url", "/authorize"));
+        config.put("micronaut.security.oauth2.clients.acme.openid.fetch-configuration", false);
         config.put("logger.levels." + OauthClientEndpointUrlsStartupCheck.class.getName(), "ERROR");
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             assertEquals(Level.ERROR, logger.getLevel());

@@ -86,7 +86,7 @@ final class OauthClientEndpointUrlsStartupCheck implements ApplicationEventListe
     private static boolean isEnabled(@NonNull OauthClientConfiguration clientConfiguration) {
         try {
             return clientConfiguration.isEnabled();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             // let the per-client check decide, it never fails the startup
             return true;
         }
@@ -119,10 +119,10 @@ final class OauthClientEndpointUrlsStartupCheck implements ApplicationEventListe
             .orElse(null);
         // a relative token url is resolved against the service named after the client, if the token client does so
         boolean relativeTokenUrlResolvable = !tokenEndpointClient.resolvesRelativeUrlsAgainstNamedServices() || hasNamedService(name);
-        if (isInvalidUrl(tokenUrl, relativeTokenUrlResolvable)) {
+        if (isInvalidUrl(tokenUrl, relativeTokenUrlResolvable) && LOG.isWarnEnabled()) {
             LOG.warn(EndpointUrlMessages.tokenUrlWarning(tokenUrl, name, EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.TOKEN_URL)));
         }
-        if (isInvalidUrl(openIdTokenUrl, relativeTokenUrlResolvable)) {
+        if (isInvalidUrl(openIdTokenUrl, relativeTokenUrlResolvable) && LOG.isWarnEnabled()) {
             LOG.warn(EndpointUrlMessages.tokenUrlWarning(openIdTokenUrl, name, EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.OPENID_TOKEN_URL)));
         }
         String authorizationUrl = clientConfiguration.getAuthorization().flatMap(EndpointConfiguration::getUrl).orElse(null);
@@ -132,10 +132,10 @@ final class OauthClientEndpointUrlsStartupCheck implements ApplicationEventListe
             .orElse(null);
         // relative urls are not reported when a service is named after the client
         boolean relativeAuthorizationUrlAccepted = hasNamedService(name);
-        if (isInvalidUrl(authorizationUrl, relativeAuthorizationUrlAccepted)) {
+        if (isInvalidUrl(authorizationUrl, relativeAuthorizationUrlAccepted) && LOG.isWarnEnabled()) {
             LOG.warn(EndpointUrlMessages.authorizationUrlWarning(authorizationUrl, name, EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.AUTHORIZATION_URL)));
         }
-        if (isInvalidUrl(openIdAuthorizationUrl, relativeAuthorizationUrlAccepted)) {
+        if (isInvalidUrl(openIdAuthorizationUrl, relativeAuthorizationUrlAccepted) && LOG.isWarnEnabled()) {
             LOG.warn(EndpointUrlMessages.authorizationUrlWarning(openIdAuthorizationUrl, name, EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.OPENID_AUTHORIZATION_URL)));
         }
     }

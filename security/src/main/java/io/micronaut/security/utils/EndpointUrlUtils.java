@@ -140,8 +140,10 @@ public final class EndpointUrlUtils {
      * fragment, which are not shown.
      */
     public static boolean canPrefixWithHttps(@Nullable String value) {
-        return StringUtils.hasText(value)
-            && looksLikeUrl(value)
+        if (value == null || !StringUtils.hasText(value)) {
+            return false;
+        }
+        return looksLikeUrl(value)
             && !value.startsWith("/")
             && !value.contains(SCHEME_SEPARATOR)
             && value.indexOf('@') < 0
@@ -161,7 +163,7 @@ public final class EndpointUrlUtils {
      */
     @NonNull
     public static String sanitize(@Nullable String value) {
-        if (StringUtils.isEmpty(value)) {
+        if (value == null || value.isEmpty()) {
             return "";
         }
         if (!looksLikeUrl(value)) {
@@ -251,7 +253,7 @@ public final class EndpointUrlUtils {
         }
         try {
             return new URI(value);
-        } catch (URISyntaxException e) {
+        } catch (URISyntaxException _) {
             return null;
         }
     }

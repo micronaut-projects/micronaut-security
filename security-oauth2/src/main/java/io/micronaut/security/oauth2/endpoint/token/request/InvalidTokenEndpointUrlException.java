@@ -36,6 +36,9 @@ public final class InvalidTokenEndpointUrlException extends ConfigurationExcepti
      * @param cause The failure of the HTTP client, or {@code null} if its message could echo a part of the url which is hidden
      */
     InvalidTokenEndpointUrlException(@NonNull String message, @Nullable Throwable cause) {
-        super(message, cause);
+        super(message);
+        if (cause != null) {
+            initCause(cause);
+        }
     }
 }
