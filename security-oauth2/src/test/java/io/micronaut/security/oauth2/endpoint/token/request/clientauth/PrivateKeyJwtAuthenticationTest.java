@@ -416,7 +416,9 @@ class PrivateKeyJwtAuthenticationTest {
         "3080, Unsupported DER length encoding",
         "30850101010101, Unsupported DER length encoding",
         "3003020501, Invalid DER length",
-        "30060284ffffffff, Invalid DER length"
+        "30060284ffffffff, Invalid DER length",
+        "3003020102, Unsupported SEC1 EC private key version 2",
+        "300302010100, Unexpected data after the DER private key"
     })
     void malformedSec1KeyFails(String derHex, String expectedMessage) {
         ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256", pem("EC PRIVATE KEY", HexFormat.of().parseHex(derHex))));
@@ -677,11 +679,11 @@ class PrivateKeyJwtAuthenticationTest {
     @Test
     void lifetimeMustBePositive() throws Exception {
         KeyPair keyPair = ecKeyPair("secp256r1");
-        for (String lifetime : List.of("0s", "-1s")) {
+        for (String lifetime : List.of("0s", "-1s", "301s", "1h")) {
             Map<String, Object> config = localSigningConfig("ES256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
             config.put(PREFIX + "token.client-assertion.lifetime", lifetime);
             ConfigurationException e = assertLocalSigningFails(config);
-            assertTrue(e.getMessage().contains("client-assertion.lifetime must be positive"), lifetime);
+            assertTrue(e.getMessage().contains("client-assertion.lifetime must be positive and at most 5 minutes"), lifetime);
         }
     }
 
@@ -691,6 +693,130 @@ class PrivateKeyJwtAuthenticationTest {
         KeyPair keyPair = ecKeyPair(curve);
         ConfigurationException e = assertLocalSigningFails(localSigningConfig(algorithm, pem("EC PRIVATE KEY", innerPrivateKey(keyPair.getPrivate().getEncoded()))));
         assertTrue(e.getMessage().contains("The EC private key does not belong to the curve of the " + algorithm + " algorithm"), e.getMessage());
+    }
+
+    @Test
+    void sec1KeyWhoseCurveParametersNameAnotherCurveFailsOnFirstUse() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256K", pem("EC PRIVATE KEY", sec1WithCurve(keyPair, P256_OID))));
+        assertTrue(e.getMessage().contains("The EC private key is on the curve 1.2.840.10045.3.1.7, but the ES256K algorithm signs on secp256k1"), e.getMessage());
+    }
+
+    @Test
+    void sec1KeyWithMatchingCurveParametersSigns() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("EC PRIVATE KEY", sec1WithCurve(keyPair, P256_OID)));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+                SignedJWT jwt = SignedJWT.parse(captured(authServer).form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    @Test
+    void multiPrimePkcs1KeyVersionFailsOnFirstUse() throws Exception {
+        byte[] der = innerPrivateKey(rsaKeyPair().getPrivate().getEncoded());
+        // SEQUENCE header with a two-byte length, then INTEGER 0: the version byte is at index 6
+        assertEquals(0, der[6]);
+        der[6] = 1;
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", pem("RSA PRIVATE KEY", der)));
+        assertTrue(e.getMessage().contains("Unsupported PKCS#1 RSA private key version 1: only two-prime keys are supported"), e.getMessage());
+    }
+
+    @Test
+    void pkcs1KeyWithTrailingDataFailsOnFirstUse() throws Exception {
+        byte[] der = innerPrivateKey(rsaKeyPair().getPrivate().getEncoded());
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", pem("RSA PRIVATE KEY", Arrays.copyOf(der, der.length + 1))));
+        assertTrue(e.getMessage().contains("Unexpected data after the DER private key"), e.getMessage());
+    }
+
+    @Test
+    void pkcs1KeyWithExtraFieldsInsideTheSequenceFailsOnFirstUse() throws Exception {
+        byte[] der = innerPrivateKey(rsaKeyPair().getPrivate().getEncoded());
+        // grow the two-byte SEQUENCE length by the three bytes of an extra INTEGER 0
+        int length = ((der[2] & 0xFF) << 8 | (der[3] & 0xFF)) + 3;
+        byte[] extended = Arrays.copyOf(der, der.length + 3);
+        extended[2] = (byte) (length >> 8);
+        extended[3] = (byte) length;
+        extended[der.length] = 0x02;
+        extended[der.length + 1] = 0x01;
+        extended[der.length + 2] = 0x00;
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("RS256", pem("RSA PRIVATE KEY", extended)));
+        assertTrue(e.getMessage().contains("Unexpected data in the PKCS#1 RSA private key"), e.getMessage());
+    }
+
+    @Test
+    void pemWithTwoKeysFailsOnFirstUse() throws Exception {
+        String key = pem("PRIVATE KEY", ecKeyPair("secp256r1").getPrivate().getEncoded());
+        ConfigurationException e = assertLocalSigningFails(localSigningConfig("ES256", key + key));
+        assertTrue(e.getMessage().contains("The private key must contain a single PEM-encoded key"), e.getMessage());
+    }
+
+    @Test
+    void explicitPrivateKeyJwtDoesNotFallBackToTheClientSecret() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = openIdConfig(authServer);
+            // as if the discovery document did not list private_key_jwt
+            config.put(PREFIX + "openid.token.authentication-method", AuthenticationMethods.CLIENT_SECRET_BASIC);
+            config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+            config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("is configured for private_key_jwt, but its token endpoint supports only [client_secret_basic]"), e.getMessage());
+                assertTrue(e.getMessage().contains("refusing to fall back to another client authentication method"), e.getMessage());
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+            }
+        }
+    }
+
+    @Test
+    void remoteSigningDoesNotFallBackToTheClientSecret() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.remove(PREFIX + "token.authentication-method");
+            config.put("spec.name", "PrivateKeyJwtRemoteSigning");
+            config.put(PREFIX + "client-secret", "client-secret-fixture-not-a-secret");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("is configured for private_key_jwt, but its token endpoint supports only [client_secret_basic]"), e.getMessage());
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+            }
+        }
+    }
+
+    @Test
+    void localSignerIsNotCreatedOnTheSubscribingThread() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            Logger logger = (Logger) LoggerFactory.getLogger(DefaultClientAssertionGeneratorFactory.class);
+            Level level = logger.getLevel();
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.setLevel(Level.DEBUG);
+            logger.addAppender(appender);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+            } finally {
+                logger.detachAppender(appender);
+                logger.setLevel(level);
+            }
+            List<ILoggingEvent> created = appender.list.stream()
+                .filter(event -> event.getFormattedMessage().startsWith("Created a ClientAssertionGenerator"))
+                .toList();
+            assertEquals(1, created.size());
+            assertNotEquals(Thread.currentThread().getName(), created.getFirst().getThreadName());
+        }
     }
 
     @Test
@@ -1042,6 +1168,35 @@ class PrivateKeyJwtAuthenticationTest {
         byte[] length = Arrays.copyOfRange(der, position[0], position[0] + count);
         position[0] += count;
         return new BigInteger(1, length).intValueExact();
+    }
+
+    private static final byte[] P256_OID = HexFormat.of().parseHex("06082a8648ce3d030107");
+
+    /**
+     * Encodes SEQUENCE { INTEGER 1, OCTET STRING privateKey, [0] curve }, the SEC1 form with curve parameters.
+     */
+    private static byte[] sec1WithCurve(KeyPair keyPair, byte[] curveOid) {
+        byte[] scalar = ((java.security.interfaces.ECPrivateKey) keyPair.getPrivate()).getS().toByteArray();
+        byte[] privateKey = new byte[32];
+        int copied = Math.min(scalar.length, 32);
+        System.arraycopy(scalar, scalar.length - copied, privateKey, 32 - copied, copied);
+        byte[] inner = new byte[3 + 2 + 32 + 2 + curveOid.length];
+        int i = 0;
+        inner[i++] = 0x02;
+        inner[i++] = 0x01;
+        inner[i++] = 0x01;
+        inner[i++] = 0x04;
+        inner[i++] = 32;
+        System.arraycopy(privateKey, 0, inner, i, 32);
+        i += 32;
+        inner[i++] = (byte) 0xA0;
+        inner[i++] = (byte) curveOid.length;
+        System.arraycopy(curveOid, 0, inner, i, curveOid.length);
+        byte[] der = new byte[2 + inner.length];
+        der[0] = 0x30;
+        der[1] = (byte) inner.length;
+        System.arraycopy(inner, 0, der, 2, inner.length);
+        return der;
     }
 
     private static Map<String, Object> localSigningConfig(String algorithm, String privateKey) {

@@ -28,10 +28,10 @@ micronaut:
               audience: "https://foo.bar"
 ----
 
-- `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. It is loaded on the first token request of the client, and a missing or invalid key fails that request. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported.
+- `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. It is loaded on the first token request of the client, and a missing or invalid key fails that request. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported; prefer PKCS#8, which names the key's algorithm and curve. The PEM content must hold a single key.
 - `key-id` is sent as the `kid` header of the client assertion.
 - `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`. `ES256K` needs a JCA provider that supports the secp256k1 curve, such as Bouncy Castle; the JDK does not.
-- `lifetime` is the validity of the client assertion. Default `60s`.
+- `lifetime` is the validity of the client assertion, at most 5 minutes. Default `60s`.
 - `audience` specifies the authorization server's issuer identifier for non-OpenID clients. For OpenID Connect clients, it defaults to `openid.issuer-identifier` (or `openid.issuer` when no separate identifier is configured). When both are configured, they must match exactly.
 
 Each token request uses a new client assertion with the client id as `iss` and `sub` claims and a unique `jti` claim.
@@ -94,7 +94,7 @@ The configuration of the client decides:
 - With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` named after the client. Without one, the token request fails before it is sent.
 - Without `token.client-assertion`, an OpenID Connect client whose token endpoint supports `private_key_jwt` uses an application `ClientAssertionGenerator` named after the client if there is one. Otherwise, it sends only the client id and logs a warning.
 
-If `token.client-assertion` is configured but the token endpoint does not support `private_key_jwt`, no client assertion is sent, and a warning names the property to set.
+If `token.client-assertion` is configured but the token endpoint does not support `private_key_jwt`, for example because the discovery document does not list it, the client does not fall back to its client secret when `token.authentication-method` is `private_key_jwt` or `remote-signing-enabled` is `true`: the token request fails before it is sent, and the error names the property to set. Otherwise, no client assertion is sent, and a warning names the property to set.
 
 == OpenID Connect clients
 

@@ -43,13 +43,16 @@ import io.micronaut.security.oauth2.endpoint.token.request.clientauth.LocalClien
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.oauth2.grants.SecureGrant;
+import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
@@ -57,6 +60,8 @@ import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 /**
  * The default implementation of {@link TokenEndpointClient}.
@@ -89,6 +94,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     private final Set<String> clientsWarnedOfMissingClientAssertion = ConcurrentHashMap.newKeySet();
     private final Set<String> clientsWarnedOfIgnoredGenerator = ConcurrentHashMap.newKeySet();
     private final Set<String> clientsWarnedOfUnusedClientAssertion = ConcurrentHashMap.newKeySet();
+    private final Supplier<Scheduler> blockingScheduler;
 
     /**
      * @param beanContext The bean context
@@ -120,6 +126,8 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         this.defaultTokenClient = SupplierUtil.memoized(defaultTokenClientSupplier);
         this.defaultClientConfiguration = defaultClientConfiguration;
         this.ownsDefaultClient = ownsDefaultClient;
+        this.blockingScheduler = SupplierUtil.memoized(() -> Schedulers.fromExecutorService(
+            Objects.requireNonNull(beanContext).getBean(ExecutorService.class, Qualifiers.byName(TaskExecutors.BLOCKING))));
     }
 
     /**
@@ -157,15 +165,34 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         Optional<ClientAssertionConfiguration> clientAssertion = clientConfiguration.getToken()
             .flatMap(SecureEndpointConfiguration::getClientAssertion);
         if (supportsPrivateKeyJwt(requestContext)) {
-            Optional<ClientAssertionGenerator> clientAssertionGenerator = findClientAssertionGenerator(clientConfiguration, clientAssertion.orElse(null));
-            if (clientAssertionGenerator.isPresent()) {
-                return secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get());
+            ClientAssertionConfiguration configuration = clientAssertion.orElse(null);
+            Mono<Optional<ClientAssertionGenerator>> generator = Mono.fromCallable(() -> findClientAssertionGenerator(clientConfiguration, configuration));
+            if (beanContext != null && isLocalSigning(configuration)) {
+                // Creating the local signer reads and parses the private key, which must not happen on an event loop thread
+                generator = generator.subscribeOn(blockingScheduler.get());
             }
-            if (clientAssertion.isPresent()) {
-                return Mono.error(missingGeneratorException(clientConfiguration.getName(), clientAssertion.get()));
-            }
+            return generator.flatMap(clientAssertionGenerator -> {
+                if (clientAssertionGenerator.isPresent()) {
+                    return secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get());
+                }
+                if (clientAssertion.isPresent()) {
+                    return Mono.error(missingGeneratorException(clientConfiguration.getName(), clientAssertion.get()));
+                }
+                secureRequest(request, requestContext);
+                return Mono.just(request);
+            });
         } else if (clientAssertion.isPresent()) {
             String name = clientConfiguration.getName();
+            boolean explicit = clientConfiguration.getToken()
+                .flatMap(SecureEndpointConfiguration::getAuthenticationMethod)
+                .filter(AuthenticationMethods.PRIVATE_KEY_JWT::equals)
+                .isPresent();
+            if (explicit || clientAssertion.get().isRemoteSigningEnabled()) {
+                return Mono.error(new ConfigurationException("OAuth client '" + name + "' is configured for private_key_jwt, but its token endpoint supports only "
+                    + requestContext.getEndpoint().getAuthenticationMethodsSupported() + ". Set " + propertyPrefix(name)
+                    + "token.authentication-method (OAuth 2.0) or " + propertyPrefix(name)
+                    + "openid.token.authentication-method (OpenID Connect) to private_key_jwt; refusing to fall back to another client authentication method"));
+            }
             if (clientsWarnedOfUnusedClientAssertion.add(name) && LOG.isWarnEnabled()) {
                 LOG.warn("OAuth client '{}' configures {}token.client-assertion, but its token endpoint supports only {}, so no client assertion is sent. Set {}token.authentication-method (OAuth 2.0) or {}openid.token.authentication-method (OpenID Connect) to private_key_jwt",
                     name, propertyPrefix(name), requestContext.getEndpoint().getAuthenticationMethodsSupported(), propertyPrefix(name), propertyPrefix(name));
@@ -189,6 +216,10 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         return OauthConfigurationProperties.PREFIX + ".clients." + clientName + ".";
     }
 
+    private static boolean isLocalSigning(@Nullable ClientAssertionConfiguration clientAssertion) {
+        return clientAssertion != null && !clientAssertion.isRemoteSigningEnabled();
+    }
+
     private <G, R extends TokenResponse> boolean supportsPrivateKeyJwt(TokenRequestContext<G, R> requestContext) {
         Set<String> authMethodsSupported = requestContext.getEndpoint().getAuthenticationMethodsSupported();
         return authMethodsSupported != null && authMethodsSupported.contains(AuthenticationMethods.PRIVATE_KEY_JWT);
@@ -205,7 +236,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         if (beanContext == null) {
             return Optional.empty();
         }
-        boolean localSigning = clientAssertion != null && !clientAssertion.isRemoteSigningEnabled();
+        boolean localSigning = isLocalSigning(clientAssertion);
         String name = clientConfiguration.getName();
         // The definitions are selected by type before any bean is created, so that the local signer is only created
         // for a client signing locally, and an application generator only for a client which uses it.

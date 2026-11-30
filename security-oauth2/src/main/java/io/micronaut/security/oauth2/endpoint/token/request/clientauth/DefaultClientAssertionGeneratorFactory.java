@@ -92,6 +92,13 @@ public class DefaultClientAssertionGeneratorFactory {
     private static final int DER_SEQUENCE = 0x30;
     private static final int DER_INTEGER = 0x02;
     private static final int DER_OCTET_STRING = 0x04;
+    private static final int DER_OBJECT_IDENTIFIER = 0x06;
+    private static final int DER_CONTEXT_0 = 0xA0;
+    private static final String PEM_BEGIN = "-----BEGIN ";
+    /**
+     * A client assertion is sent once, right after it is signed, so a captured one must not stay usable for long.
+     */
+    private static final Duration MAX_LIFETIME = Duration.ofMinutes(5);
 
     private final ResourceResolver resourceResolver;
     private final Scheduler signingScheduler;
@@ -122,8 +129,8 @@ public class DefaultClientAssertionGeneratorFactory {
             .filter(StringUtils::hasText)
             .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientName + "' uses private_key_jwt with local signing but no client-assertion.private-key is configured"));
         Duration lifetime = config.getLifetime();
-        if (lifetime.isZero() || lifetime.isNegative()) {
-            throw new ConfigurationException("OAuth client '" + clientName + "' client-assertion.lifetime must be positive");
+        if (lifetime.isZero() || lifetime.isNegative() || lifetime.compareTo(MAX_LIFETIME) > 0) {
+            throw new ConfigurationException("OAuth client '" + clientName + "' client-assertion.lifetime must be positive and at most 5 minutes");
         }
         JWSAlgorithm algorithm;
         JWSSigner signer;
@@ -203,6 +210,9 @@ public class DefaultClientAssertionGeneratorFactory {
 
     private static PrivateKey parsePrivateKey(String pemContent, JWSAlgorithm algorithm) throws GeneralSecurityException {
         String pem = pemContent.trim();
+        if (pem.indexOf(PEM_BEGIN) != pem.lastIndexOf(PEM_BEGIN)) {
+            throw new IllegalArgumentException("The private key must contain a single PEM-encoded key");
+        }
         if (pem.contains(PKCS8_HEADER)) {
             KeyFactory keyFactory = KeyFactory.getInstance(isRsa(algorithm) ? "RSA" : "EC");
             return keyFactory.generatePrivate(new PKCS8EncodedKeySpec(decodePem(pem)));
@@ -217,13 +227,15 @@ public class DefaultClientAssertionGeneratorFactory {
     }
 
     /**
-     * Parses an RFC 8017 {@code RSAPrivateKey} structure: version, n, e, d, p, q, dP, dQ, qInv.
+     * Parses an RFC 8017 two-prime {@code RSAPrivateKey} structure: version 0, n, e, d, p, q, dP, dQ, qInv.
      */
     private static RSAPrivateKey parsePkcs1RsaPrivateKey(byte[] der) throws GeneralSecurityException {
         DerReader reader = new DerReader(der);
-        reader.expectTag(DER_SEQUENCE);
-        reader.readLength();
-        reader.readPositiveInteger();
+        reader.readOuterSequence();
+        BigInteger version = reader.readPositiveInteger();
+        if (version.signum() != 0) {
+            throw new IllegalArgumentException("Unsupported PKCS#1 RSA private key version " + version + ": only two-prime keys are supported");
+        }
         BigInteger modulus = reader.readPositiveInteger();
         BigInteger publicExponent = reader.readPositiveInteger();
         BigInteger privateExponent = reader.readPositiveInteger();
@@ -232,26 +244,42 @@ public class DefaultClientAssertionGeneratorFactory {
         BigInteger primeExponentP = reader.readPositiveInteger();
         BigInteger primeExponentQ = reader.readPositiveInteger();
         BigInteger crtCoefficient = reader.readPositiveInteger();
+        if (reader.hasMore()) {
+            throw new IllegalArgumentException("Unexpected data in the PKCS#1 RSA private key");
+        }
         return (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(new RSAPrivateCrtKeySpec(
             modulus, publicExponent, privateExponent, primeP, primeQ, primeExponentP, primeExponentQ, crtCoefficient));
     }
 
     /**
-     * Parses an RFC 5915 {@code ECPrivateKey} structure: version, privateKey. The curve is derived from the algorithm,
-     * and a private key whose length or value does not fit that curve is rejected.
+     * Parses an RFC 5915 {@code ECPrivateKey} structure: version 1, privateKey, and the optional curve parameters. The
+     * curve is derived from the algorithm. A key whose curve parameters name another curve, or whose length or value does
+     * not fit the curve, is rejected.
      */
     private static ECPrivateKey parseSec1EcPrivateKey(byte[] der, JWSAlgorithm algorithm) throws GeneralSecurityException {
         DerReader reader = new DerReader(der);
-        reader.expectTag(DER_SEQUENCE);
-        reader.readLength();
-        reader.readPositiveInteger();
+        reader.readOuterSequence();
+        BigInteger version = reader.readPositiveInteger();
+        if (!BigInteger.ONE.equals(version)) {
+            throw new IllegalArgumentException("Unsupported SEC1 EC private key version " + version);
+        }
         byte[] privateKey = reader.readOctetString();
         // Nimbus returns null for algorithms other than ES*
         Set<Curve> curves = Curve.forJWSAlgorithm(algorithm);
         if (curves == null) {
             throw new IllegalArgumentException("The " + algorithm + " algorithm cannot sign with an EC private key");
         }
-        ECParameterSpec curve = curves.iterator().next().toECParameterSpec();
+        Curve algorithmCurve = curves.iterator().next();
+        if (reader.hasMore() && reader.peek() == DER_CONTEXT_0) {
+            reader.expectTag(DER_CONTEXT_0);
+            reader.readLength();
+            String keyCurve = decodeObjectIdentifier(reader.readValue(DER_OBJECT_IDENTIFIER));
+            if (!keyCurve.equals(algorithmCurve.getOID())) {
+                throw new IllegalArgumentException("The EC private key is on the curve " + keyCurve + ", but the " + algorithm
+                    + " algorithm signs on " + algorithmCurve.getName() + " (" + algorithmCurve.getOID() + ")");
+            }
+        }
+        ECParameterSpec curve = algorithmCurve.toECParameterSpec();
         // RFC 5915 encodes the private key with the byte length of the curve order, and it must be within [1, n - 1]
         BigInteger order = curve.getOrder();
         BigInteger scalar = new BigInteger(1, privateKey);
@@ -259,6 +287,27 @@ public class DefaultClientAssertionGeneratorFactory {
             throw new IllegalArgumentException("The EC private key does not belong to the curve of the " + algorithm + " algorithm");
         }
         return (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(new ECPrivateKeySpec(scalar, curve));
+    }
+
+    /**
+     * @return The dotted form of a DER-encoded object identifier
+     */
+    private static String decodeObjectIdentifier(byte[] encoded) {
+        StringBuilder oid = new StringBuilder();
+        long arc = 0;
+        for (byte b : encoded) {
+            arc = (arc << 7) | (b & 0x7F);
+            if ((b & 0x80) == 0) {
+                if (oid.isEmpty()) {
+                    long first = Math.min(arc / 40, 2);
+                    oid.append(first).append('.').append(arc - 40 * first);
+                } else {
+                    oid.append('.').append(arc);
+                }
+                arc = 0;
+            }
+        }
+        return oid.toString();
     }
 
     private static byte[] decodePem(String pem) {
@@ -276,6 +325,24 @@ public class DefaultClientAssertionGeneratorFactory {
 
         private DerReader(byte[] data) {
             this.data = data;
+        }
+
+        /**
+         * Reads the header of the outer SEQUENCE, which must span the rest of the data.
+         */
+        private void readOuterSequence() {
+            expectTag(DER_SEQUENCE);
+            if (readLength() != data.length - position) {
+                throw new IllegalArgumentException("Unexpected data after the DER private key");
+            }
+        }
+
+        private boolean hasMore() {
+            return position < data.length;
+        }
+
+        private int peek() {
+            return data[position] & 0xFF;
         }
 
         private void expectTag(int expectedTag) {
