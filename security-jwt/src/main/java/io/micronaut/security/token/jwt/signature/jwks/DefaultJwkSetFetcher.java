@@ -310,7 +310,8 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         String earlierError = e == NO_RESPONSE && lastError != null
             ? ", last error (attempt " + lastError.attempt() + "): " + lastError.error()
             : "";
-        LOG.warn("JWK Set retrieval from {} failed after {} attempts, last attempt: {}{}; {}", source(key), attempts, describe(e), earlierError, backoffNotice());
+        LOG.warn("JWK Set retrieval from {} failed after {} {}, last attempt: {}{}; {}",
+            source(key), attempts, attempts == 1 ? "attempt" : "attempts", describe(e), earlierError, backoffNotice());
     }
 
     @NonNull
