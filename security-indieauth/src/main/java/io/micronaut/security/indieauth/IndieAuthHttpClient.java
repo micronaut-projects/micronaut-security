@@ -134,6 +134,7 @@ final class IndieAuthHttpClient implements AutoCloseable {
 
     private <T> Mono<HttpResponse<T>> exchange(MutableHttpRequest<?> request, Class<T> bodyType) {
         return Mono.defer(() -> {
+            request.setAttribute(IndieAuthCredentialsFilter.ATTRIBUTE, Boolean.TRUE);
             if (!requestPermits.tryAcquire()) {
                 return Mono.error(new IndieAuthException("Too many IndieAuth requests are in flight"));
             }

@@ -155,7 +155,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The maximum number of redirects followed for one request. Default value 5.
+     * The maximum number of redirects followed for one request. Must not be negative. Default value 5.
      *
      * @param maxRedirects The maximum number of redirects
      */
@@ -169,7 +169,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The maximum size, in bytes, of a response body read from a profile page, a metadata document or an authorization endpoint. Default value 1048576.
+     * The maximum size, in bytes, of a response body read from a profile page, a metadata document or an authorization endpoint. Must be positive. Up to 64 responses are held in memory at once. Default value 1048576.
      *
      * @param maxResponseSize The maximum size in bytes
      */
@@ -183,7 +183,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The connect timeout of the requests to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Default value 5s.
+     * The connect timeout of the requests to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Must be positive. Default value 5s.
      *
      * @param connectTimeout The connect timeout
      */
@@ -197,7 +197,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The read timeout of each request to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Default value 5s.
+     * The read timeout of each request to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Must be positive. Default value 5s.
      *
      * @param readTimeout The read timeout
      */

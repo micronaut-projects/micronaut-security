@@ -7,15 +7,16 @@ IndieAuth makes the application send requests to URLs that anonymous users choos
 * Host names are looked up on 16 platform threads of the module, never on the event loop that serves requests nor on the application's blocking executor. A name server that never answers holds a lookup thread until the operating system gives up, typically tens of seconds. A lookup that waited in the queue longer than the `connect-timeout` is dropped without being run. Even so, an attacker who sends about 16 such host names per resolver timeout keeps every IndieAuth sign-in failing at once, while the rest of the application keeps working; a per-address rate limit does not prevent it.
 * A profile page is parsed only when its `Link` headers do not declare the metadata, and at most twice the number of processors pages are parsed at the same time; a sign-in that would exceed that fails.
 * Connections are closed after each request, so no idle connection stays open to a host a user chose, and the HTTP client is replaced after 256 distinct hosts, so that the state the client keeps per host does not grow without bounds. The authorization endpoint and the issuer may not be longer than 2048 characters.
-* At most 64 IndieAuth requests are in flight at the same time; more fail at once, so the response bodies held in memory stay bounded.
-* The requests send no cookies or credentials, and use no proxy.
+* At most 64 IndieAuth requests are in flight at the same time; more fail at once, so the response bodies held in memory stay below 64 times `max-response-size`. The timeouts, `max-response-size` and `max-redirects` must be positive (`max-redirects` may be zero), or the application fails to start.
+* The application logs a warning at startup for each of `allow-http`, `allow-private-addresses` and `allow-port` that is set.
+* The requests send no cookies or credentials, and use no proxy: the module needs direct outbound HTTPS access, and an egress proxy, or the JVM proxy properties, are not used, because a proxy would resolve the host names and bypass the address checks.
 * The login fails with the same response, whatever the reason, so the application does not reveal what it can reach. A rejected callback names its reason in the `LoginFailedEvent` (for example "State validation failed"), for the application's own logs; the user is redirected to the same failure URL.
 
 The `allow-http`, `allow-private-addresses` and `allow-port` options switch these checks off for development, for example to test with a local authorization server. Do not set them in production.
 
 To restrict the hosts the module may contact further, replace the api:security.indieauth.IndieAuthUrlValidator[] bean. It checks every URL before the module requests it.
 
-The protection relies on the Netty HTTP client, which the module creates with its own configuration. Client filters that match every outgoing request, for example a filter annotated `@ClientFilter("/**")`, can apply to the IndieAuth requests too: make sure such filters do not add credentials. In particular, keep the <<tokenPropagation,token propagation>> patterns limited to your own services.
+The protection relies on the Netty HTTP client, which the module creates with its own configuration. Client filters that match every outgoing request, for example a filter annotated `@ClientFilter("/**")`, apply to the IndieAuth requests too. The module removes the `Authorization`, `Proxy-Authorization` and `Cookie` headers from its requests after the other filters have run, but other headers they add, for example tracing or baggage headers, reach the hosts users chose. Keep credential-propagating filters limited to your own services anyway: the <<tokenPropagation,token propagation>> patterns, and the `uri-regex` and `service-id-regex` of OAuth 2.0 client credentials clients.
 
 Other considerations:
 

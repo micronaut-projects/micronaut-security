@@ -103,6 +103,19 @@ class IndieAuthStartupCheckTest {
     }
 
     @Test
+    void developmentOptionsAreReported() {
+        List<String> messages = run(Map.of("micronaut.security.authentication", "cookie",
+            "micronaut.security.indieauth.allow-http", true,
+            "micronaut.security.indieauth.allow-private-addresses", true,
+            "micronaut.security.indieauth.allow-port", true));
+        assertEquals(3, messages.size(), messages.toString());
+        assertTrue(messages.get(0).contains("allow-http is set"), messages.get(0));
+        assertTrue(messages.get(1).contains("allow-private-addresses is set") && messages.get(1).contains("cloud metadata"), messages.get(1));
+        assertTrue(messages.get(2).contains("allow-port is set"), messages.get(2));
+        assertTrue(messages.stream().allMatch(message -> message.contains("development only")));
+    }
+
+    @Test
     void workingConfigurationIsSilent() {
         assertEquals(List.of(), run(Map.of("micronaut.security.authentication", "cookie")));
     }

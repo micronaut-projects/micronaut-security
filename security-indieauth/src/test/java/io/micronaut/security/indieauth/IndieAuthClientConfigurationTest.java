@@ -62,6 +62,27 @@ class IndieAuthClientConfigurationTest {
         assertConfigurationException(properties("https://app.example/", scopes), "scopes");
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "connect-timeout, 0s", "connect-timeout, -1s", "read-timeout, 0s", "read-timeout, -5s",
+        "max-response-size, 0", "max-response-size, -1", "max-redirects, -1"})
+    void invalidLimits(String property, String value) {
+        Map<String, Object> properties = new java.util.HashMap<>(properties("https://app.example/", "profile"));
+        properties.put("micronaut.security.indieauth." + property, value);
+        assertConfigurationException(properties, property);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "connect-timeout, 1ms", "read-timeout, 30s", "max-response-size, 1", "max-redirects, 0"})
+    void validLimits(String property, String value) {
+        Map<String, Object> properties = new java.util.HashMap<>(properties("https://app.example/", "profile"));
+        properties.put("micronaut.security.indieauth." + property, value);
+        try (ApplicationContext context = ApplicationContext.run(properties)) {
+            assertEquals("indieauth", context.getBean(IndieAuthClient.class).getName());
+        }
+    }
+
     private static void assertConfigurationException(Map<String, Object> properties, String property) {
         // the startup check creates the client, so the startup fails
         Throwable cause = assertThrows(BeanInstantiationException.class, () -> ApplicationContext.run(properties).close());

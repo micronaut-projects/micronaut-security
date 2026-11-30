@@ -153,6 +153,14 @@ public class IndieAuthClient implements OauthClient {
         if (!SUPPORTED_SCOPES.containsAll(scopes) || scopes.contains(SCOPE_EMAIL) && !scopes.contains(SCOPE_PROFILE)) {
             throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".scopes accepts profile, or profile and email");
         }
+        requirePositive(configuration.getConnectTimeout(), "connect-timeout");
+        requirePositive(configuration.getReadTimeout(), "read-timeout");
+        if (configuration.getMaxResponseSize() <= 0) {
+            throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".max-response-size must be positive");
+        }
+        if (configuration.getMaxRedirects() < 0) {
+            throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".max-redirects must not be negative");
+        }
         this.configuration = configuration;
         this.clientId = configuredClientId;
         // bounds a whole login or callback, which may chain several requests and redirects
@@ -168,6 +176,12 @@ public class IndieAuthClient implements OauthClient {
         this.pkceFactory = pkceFactory;
         this.pkcePersistence = pkcePersistence;
         this.requestPersistence = requestPersistence;
+    }
+
+    private static void requirePositive(Duration duration, String property) {
+        if (duration.isNegative() || duration.isZero()) {
+            throw new ConfigurationException(IndieAuthConfiguration.PREFIX + "." + property + " must be positive");
+        }
     }
 
     @Override

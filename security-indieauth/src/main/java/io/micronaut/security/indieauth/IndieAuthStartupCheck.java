@@ -25,7 +25,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Reports at startup the configurations in which IndieAuth sign-in cannot work, so that missing routes or failing
  * sign-ins are not mistaken for authentication failures: no client identifier, an authentication mode without a
- * redirecting login handler, or missing state, PKCE or request persistence. It logs and never fails the startup.
+ * redirecting login handler, or missing state, PKCE or request persistence. It also warns about each development
+ * option that switches a protection off. It logs and never fails the startup.
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -45,6 +46,10 @@ final class IndieAuthStartupCheck implements ApplicationEventListener<StartupEve
 
     @Override
     public void onApplicationEvent(StartupEvent event) {
+        warnIfSet(configuration.isAllowHttp(), "allow-http", "profile URLs, metadata and endpoints may use http");
+        warnIfSet(configuration.isAllowPrivateAddresses(), "allow-private-addresses",
+            "anonymous users can make the application send requests to loopback, private and cloud metadata addresses");
+        warnIfSet(configuration.isAllowPort(), "allow-port", "profile URLs may contain a port");
         if (configuration.getClientId() == null) {
             LOG.warn("IndieAuth is enabled but {}.client-id is not set: the IndieAuth login and callback routes are not registered", IndieAuthConfiguration.PREFIX);
             return;
@@ -57,5 +62,11 @@ final class IndieAuthStartupCheck implements ApplicationEventListener<StartupEve
                 }
             },
             () -> LOG.warn("The IndieAuth login and callback routes are not registered: IndieAuth needs micronaut.security.authentication set to cookie or session"));
+    }
+
+    private static void warnIfSet(boolean set, String property, String consequence) {
+        if (set) {
+            LOG.warn("{}.{} is set: {}. Set it for development only", IndieAuthConfiguration.PREFIX, property, consequence);
+        }
     }
 }
