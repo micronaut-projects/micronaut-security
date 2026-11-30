@@ -50,7 +50,12 @@ final class IndieAuthStartupCheck implements ApplicationEventListener<StartupEve
             return;
         }
         beanContext.findBean(IndieAuthClient.class).ifPresentOrElse(
-            IndieAuthClient::isFlowAvailable,
+            client -> {
+                String missing = client.missingPrerequisite();
+                if (missing != null) {
+                    LOG.error("Every IndieAuth sign-in fails: {}", missing);
+                }
+            },
             () -> LOG.warn("The IndieAuth login and callback routes are not registered: IndieAuth needs micronaut.security.authentication set to cookie or session"));
     }
 }

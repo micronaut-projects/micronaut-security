@@ -52,9 +52,9 @@ public interface IndieAuthConfiguration extends Toggleable {
     String PERSISTENCE_SESSION = "session";
 
     /**
-     * Returns the client identifier, the URL of the application, or {@code null} if it is not set.
+     * Returns the client identifier, the URL of the client metadata document of the application, or {@code null} if it is not set.
      *
-     * @return The client identifier, the URL of the application, or {@code null} if it is not set.
+     * @return The client identifier, the URL of the client metadata document of the application, or {@code null} if it is not set.
      */
     @Nullable
     String getClientId();

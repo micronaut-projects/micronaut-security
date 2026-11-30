@@ -9,12 +9,15 @@ Add a form that asks for the profile URL:
 ----
 <form action="/oauth/login/indieauth" method="get">
     <label for="me">Your website</label>
-    <input id="me" name="me" type="text" inputmode="url" autocomplete="url" placeholder="example.com" required>
+    <input id="me" name="me" type="text" inputmode="url" autocomplete="url"
+           autocapitalize="none" autocorrect="off" spellcheck="false"
+           placeholder="example.com" required aria-describedby="me-help">
+    <p id="me-help">Enter your domain, for example example.com.</p>
     <button type="submit">Sign in</button>
 </form>
 ----
 
-The user may enter a host only, such as `example.com`, which becomes `https://example.com/`, so the field is a text field rather than a `url` one, which browsers would refuse to submit without a scheme. Profile URLs longer than 2048 characters are refused.
+The user may enter a host only, such as `example.com`, which becomes `https://example.com/`, so the field is a text field rather than a `url` one, which browsers would refuse to submit without a scheme. Profile URLs longer than 2048 characters are refused, and so are `http` URLs unless `allow-http` is set, which is why the help text asks for the domain only. The login fetches the user's website before it redirects, which can take several seconds, so consider disabling the button and showing a message such as "Contacting your website…" when the form is submitted. If the application has a context path, prefix the form action with it.
 
 == Login
 
@@ -27,6 +30,8 @@ The login route:
 . Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.
 
 If the profile URL is not valid, or discovery fails, the user is redirected to `micronaut.security.redirect.login-failure`. No `LoginFailedEvent` is published, because no authentication was attempted. Enable `DEBUG` logging for `io.micronaut.security.indieauth` to see the reason.
+
+The redirect carries no reason, so that the application does not reveal what it can reach, and the default failure URL is `/`. Set `login-failure` to a page that says that sign-in failed and shows the form again, for example with "We couldn't sign you in with that website. Check the address, and that your site supports IndieAuth." The `login-failure` URL is shared by every login method of the application, so word the page for all of them.
 
 == Callback
 
@@ -51,5 +56,7 @@ include::{testssecurityindieauth}/ClientMetadataController.java[tag=clazz]
 ----
 
 <1> The path of the client identifier, `https://app.example/indieauth/client`.
-<2> The same URL as `micronaut.security.indieauth.client-id`.
+<2> The configured client identifier, `micronaut.security.indieauth.client-id`.
 <3> The callback URL of the IndieAuth client.
+
+The `redirect_uri` of the authorization request and of this document is built from the host of the request. Authorization servers refuse a `redirect_uri` whose host differs from the host of the client identifier and that the document does not list. Behind a reverse proxy, configure `micronaut.server.host-resolution` so that the application resolves the public host, the one of `client-id`.

@@ -78,9 +78,12 @@ class IndieAuthUrlsTest {
     @Test
     void clientId() {
         // section 3.3: unlike a profile URL, a client identifier may have a port and a loopback address
-        assertEquals(true, IndieAuthUrls.isValidClientId("https://app.example:8443/"));
-        assertEquals(true, IndieAuthUrls.isValidClientId("http://127.0.0.1/"));
-        assertEquals(false, IndieAuthUrls.isValidClientId(null));
-        assertEquals(false, IndieAuthUrls.isValidClientId("https://192.168.1.1/"));
+        assertEquals("https://app.example:8443/", IndieAuthUrls.canonicalClientId("https://app.example:8443/"));
+        assertEquals("http://127.0.0.1/", IndieAuthUrls.canonicalClientId("http://127.0.0.1/"));
+        assertNull(IndieAuthUrls.canonicalClientId(null));
+        assertNull(IndieAuthUrls.canonicalClientId("https://192.168.1.1/"));
+        // section 3.4: a missing path is the path /
+        assertEquals("https://app.example/", IndieAuthUrls.canonicalClientId("https://app.example"));
+        assertEquals("https://app.example/?x=1", IndieAuthUrls.canonicalClientId("https://app.example?x=1"));
     }
 }

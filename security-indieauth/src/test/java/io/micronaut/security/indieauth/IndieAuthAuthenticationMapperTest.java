@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.indieauth;
 
+import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpRequest;
@@ -34,6 +35,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,7 +58,7 @@ class IndieAuthAuthenticationMapperTest {
     @BeforeAll
     void start() {
         web = new IndieWeb();
-        app = new IndieAuthApp(Map.of(MAPPER, "allow-list"));
+        app = new IndieAuthApp(Map.of(MAPPER, "allow-list", "app.admins", web.url("/alice/")));
     }
 
     @AfterAll
@@ -84,6 +86,13 @@ class IndieAuthAuthenticationMapperTest {
     void customMapperGrantsRoles() {
         assertTrue(IndieAuthApp.isLoggedIn(signIn("/alice/")));
         assertEquals(List.of("ADMIN"), List.copyOf(app.events.successes.getFirst().getRoles()));
+        assertEquals(web.url("/alice/"), app.events.successes.getFirst().getAttributes().get("me"));
+    }
+
+    @Test
+    void lookalikeProfileUrlIsRefused() {
+        web.profileWithMetadata("/evil/alice/", authServer);
+        assertFalse(IndieAuthApp.isLoggedIn(signIn("/evil/alice/")));
     }
 
     @Test
@@ -112,12 +121,20 @@ class IndieAuthAuthenticationMapperTest {
     @Replaces(IndieAuthAuthenticationMapper.class) // <1>
     @Singleton
     static class AllowListMapper implements IndieAuthAuthenticationMapper {
+
+        private final Set<String> admins;
+
+        AllowListMapper(@Property(name = "app.admins") Set<String> admins) { // <2>
+            this.admins = admins;
+        }
+
         @Override
         public Publisher<AuthenticationResponse> createAuthenticationResponse(IndieAuthProfile profile, @Nullable State state) {
-            if (profile.me().endsWith("/alice/")) { // <2>
-                return Mono.just(AuthenticationResponse.success(profile.me(), List.of("ADMIN")));
+            if (admins.contains(profile.me())) { // <3>
+                return Mono.just(AuthenticationResponse.success(profile.me(), List.of("ADMIN"),
+                    Map.of("oauth2Provider", "indieauth", "me", profile.me()))); // <4>
             }
-            return Mono.just(AuthenticationResponse.failure("unknown user")); // <3>
+            return Mono.just(AuthenticationResponse.failure("unknown user")); // <5>
         }
     }
     //end::clazz[]

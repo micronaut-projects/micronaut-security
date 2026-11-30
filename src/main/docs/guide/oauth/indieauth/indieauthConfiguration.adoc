@@ -1,4 +1,4 @@
-Set the client identifier, the URL of your application, which the user's authorization server may show when it asks the user to sign in:
+Set the client identifier: the URL of your client metadata document, which the application must serve (see <<indieauthLogin,Client Metadata>>), for example `https://app.example/indieauth/client`. The user's authorization server fetches it to show the name of your application and to check the redirect URI:
 
 [configuration]
 ----
@@ -11,7 +11,7 @@ micronaut:
         - profile
 ----
 
-The client identifier is required, and must be an `http` or `https` URL with a domain name host, or the loopback address `127.0.0.1` or `[::1]`, and without fragment, user information or dot segments. Without it the IndieAuth routes are not registered, and the application logs a warning at startup. An invalid client identifier, or a scope other than `profile` and `email`, fails the startup.
+The client identifier is required, and must be an `http` or `https` URL whose host is a domain name or the loopback address `127.0.0.1` or `[::1]`, without fragment, user information or dot segments. A URL without a path, such as `https://app.example`, gets the path `/`. Without it the IndieAuth routes are not registered, and the application logs a warning at startup. An invalid client identifier, or a scope other than `profile` and `email`, fails the startup.
 
 Request the `profile` scope to receive the user's name, URL, photo and, with the `email` scope as well, email address. Without scopes, the authorization server only confirms the profile URL.
 
@@ -19,8 +19,24 @@ The following configuration options are available:
 
 include::{includedir}configurationProperties/io.micronaut.security.indieauth.IndieAuthConfigurationProperties.adoc[]
 
-Between the login and the callback, the module keeps the profile URL the user entered and the authorization server it discovered in a short-lived cookie, or in the HTTP session with `persistence: session`, which requires Micronaut Session. The cookie options are:
+Between the login and the callback, the module keeps the profile URL the user entered and the authorization server it discovered in a cookie that expires after 5 minutes (`cookie.cookie-max-age`), like the state and PKCE cookies, or in the HTTP session with `persistence: session`, which requires Micronaut Session. The cookie options are:
 
 include::{includedir}configurationProperties/io.micronaut.security.indieauth.CookieIndieAuthRequestPersistenceConfiguration.adoc[]
 
-IndieAuth requires the `state` parameter and PKCE, which keep their own settings (see <<state,State Parameter>> and <<pkce,PKCE>>). If `micronaut.security.oauth2.state.enabled` or `micronaut.security.oauth2.pkce.enabled` is `false`, or if `persistence` names an unknown value or `session` without Micronaut Session, the application logs an error at startup and every IndieAuth sign-in fails.
+IndieAuth requires the `state` parameter and PKCE, which keep their own settings (see <<state,State Parameter>> and <<pkce,PKCE>>). If `micronaut.security.oauth2.state.enabled` or `micronaut.security.oauth2.pkce.enabled` is `false`, or if `persistence` names an unknown value or `session` without Micronaut Session, the application logs an error at startup, and every IndieAuth sign-in fails (logged at `DEBUG` level).
+
+== Development
+
+The defaults refuse the URLs of a local test server. To sign in with an authorization server running on your machine, for example at `http://localhost:8081/`, enable the three development options in a development environment only:
+
+[configuration]
+----
+micronaut:
+  security:
+    indieauth:
+      allow-http: true
+      allow-private-addresses: true
+      allow-port: true
+----
+
+Use `localhost`, not `127.0.0.1`: a profile URL whose host is an IP address is refused even with these options, as the IndieAuth specification requires.

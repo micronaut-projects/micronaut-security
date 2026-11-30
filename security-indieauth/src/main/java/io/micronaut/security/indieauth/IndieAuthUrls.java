@@ -87,16 +87,27 @@ final class IndieAuthUrls {
     }
 
     /**
+     * Validates a client identifier according to section 3.3 of IndieAuth. A missing path becomes {@code /}, as
+     * section 3.4 says.
+     *
      * @param clientId The client identifier
-     * @return Whether the client identifier is valid according to section 3.3 of IndieAuth
+     * @return The client identifier, with the path {@code /} if it had none, or {@code null} if it is not valid
      */
-    static boolean isValidClientId(@Nullable String clientId) {
+    static @Nullable String canonicalClientId(@Nullable String clientId) {
         URI uri = StringUtils.isEmpty(clientId) ? null : parse(clientId);
-        if (uri == null || !hasValidStructure(uri, true) || StringUtils.isEmpty(uri.getRawPath())) {
-            return false;
+        if (uri == null || !hasValidStructure(uri, true)) {
+            return null;
         }
         String host = uri.getHost();
-        return BlockedAddresses.literal(host) == null || LOOPBACK_LITERALS.contains(host);
+        if (BlockedAddresses.literal(host) != null && !LOOPBACK_LITERALS.contains(host)) {
+            return null;
+        }
+        if (StringUtils.isEmpty(uri.getRawPath())) {
+            // a query without a path: https://app.example?x becomes https://app.example/?x
+            int query = clientId.indexOf('?');
+            return query < 0 ? clientId + "/" : clientId.substring(0, query) + "/" + clientId.substring(query);
+        }
+        return clientId;
     }
 
     private static boolean hasValidStructure(URI uri, boolean allowHttp) {

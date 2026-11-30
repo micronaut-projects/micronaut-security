@@ -23,6 +23,7 @@ import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Produces;
 import io.micronaut.http.MediaType;
 import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.indieauth.IndieAuthConfiguration;
 import io.micronaut.security.oauth2.url.OauthRouteUrlBuilder;
 import io.micronaut.security.rules.SecurityRule;
 
@@ -36,9 +37,12 @@ import java.util.Map;
 @Secured(SecurityRule.IS_ANONYMOUS)
 class ClientMetadataController {
 
+    private final IndieAuthConfiguration configuration;
     private final OauthRouteUrlBuilder<HttpRequest<?>> oauthRouteUrlBuilder;
 
-    ClientMetadataController(OauthRouteUrlBuilder<HttpRequest<?>> oauthRouteUrlBuilder) {
+    ClientMetadataController(IndieAuthConfiguration configuration,
+                             OauthRouteUrlBuilder<HttpRequest<?>> oauthRouteUrlBuilder) {
+        this.configuration = configuration;
         this.oauthRouteUrlBuilder = oauthRouteUrlBuilder;
     }
 
@@ -46,7 +50,7 @@ class ClientMetadataController {
     @Produces(MediaType.APPLICATION_JSON)
     Map<String, Object> metadata(HttpRequest<?> request) {
         return Map.of(
-            "client_id", "https://app.example/indieauth/client", // <2>
+            "client_id", configuration.getClientId(), // <2>
             "client_name", "Example App",
             "client_uri", "https://app.example/",
             "redirect_uris", List.of(oauthRouteUrlBuilder.buildCallbackUrl(request, "indieauth").toString())); // <3>

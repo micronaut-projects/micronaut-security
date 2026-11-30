@@ -86,6 +86,15 @@ class IndieAuthPrerequisitesTest {
     }
 
     @Test
+    void clientIdWithoutPathGetsTheRootPath() {
+        try (IndieAuthApp app = new IndieAuthApp(Map.of("micronaut.security.indieauth.client-id", "https://app.example"))) {
+            HttpResponse<?> login = app.login(web.url("/alice/"));
+            assertEquals(HttpStatus.FOUND, login.status());
+            assertEquals("https://app.example/", IndieAuthApp.query(IndieAuthApp.location(login)).get("client_id"));
+        }
+    }
+
+    @Test
     void loginFailsWithoutAnS256Challenge() {
         try (IndieAuthApp app = new IndieAuthApp(Map.of(PKCE_FACTORY, "none"))) {
             HttpResponse<?> login = app.login(web.url("/alice/"));

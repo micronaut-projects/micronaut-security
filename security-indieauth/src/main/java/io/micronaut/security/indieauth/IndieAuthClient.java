@@ -140,9 +140,11 @@ public class IndieAuthClient implements OauthClient {
                     @Nullable PkceFactory pkceFactory,
                     @Nullable PkcePersistence pkcePersistence,
                     @Nullable IndieAuthRequestPersistence requestPersistence) {
-        String configuredClientId = configuration.getClientId();
-        if (configuredClientId == null || !IndieAuthUrls.isValidClientId(configuredClientId)) {
-            throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".client-id must be an http or https URL with a domain name host, without fragment, user information or dot segments");
+        String configuredClientId = IndieAuthUrls.canonicalClientId(configuration.getClientId());
+        if (configuredClientId == null) {
+            throw new ConfigurationException(IndieAuthConfiguration.PREFIX + ".client-id must be an http or https URL "
+                + "(for example https://app.example/indieauth/client) whose host is a domain name, 127.0.0.1 or [::1], "
+                + "without fragment, user information or dot segments");
         }
         List<String> scopes = configuration.getScopes();
         if (!SUPPORTED_SCOPES.containsAll(scopes) || scopes.contains(SCOPE_EMAIL) && !scopes.contains(SCOPE_PROFILE)) {
@@ -294,22 +296,29 @@ public class IndieAuthClient implements OauthClient {
     }
 
     /**
-     * Checks that state, PKCE and the request persistence are available, and logs an error naming the property
-     * otherwise.
-     *
-     * @return Whether IndieAuth sign-in can work
+     * @return Why IndieAuth sign-in cannot work, naming the property to change, or {@code null} if state, PKCE and the
+     * request persistence are available
      */
-    boolean isFlowAvailable() {
+    @Nullable String missingPrerequisite() {
         if (stateFactory == null || stateSerDes == null || stateValidator == null) {
-            LOG.error("IndieAuth requires the state parameter. Do not set {}.enabled to false", DefaultStateConfiguration.PREFIX);
-            return false;
+            return "IndieAuth requires the state parameter. Do not set " + DefaultStateConfiguration.PREFIX + ".enabled to false";
         }
         if (pkceFactory == null || pkcePersistence == null) {
-            LOG.error("IndieAuth requires PKCE. Do not set {}.enabled to false", PkceConfigurationProperties.PREFIX);
-            return false;
+            return "IndieAuth requires PKCE. Do not set " + PkceConfigurationProperties.PREFIX + ".enabled to false";
         }
         if (requestPersistence == null) {
-            LOG.error("IndieAuth has no request persistence. {}.persistence must be cookie, or session with Micronaut Session", IndieAuthConfiguration.PREFIX);
+            return "IndieAuth has no request persistence. " + IndieAuthConfiguration.PREFIX + ".persistence must be cookie, or session with Micronaut Session";
+        }
+        return null;
+    }
+
+    /**
+     * The startup check logs the missing prerequisite as an error once; each request logs it at debug level only.
+     */
+    private boolean isFlowAvailable() {
+        String missing = missingPrerequisite();
+        if (missing != null) {
+            LOG.debug("IndieAuth sign-in refused: {}", missing);
             return false;
         }
         return true;

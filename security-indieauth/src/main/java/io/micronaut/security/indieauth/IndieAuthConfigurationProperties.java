@@ -71,7 +71,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The client identifier: the URL of the application, for example https://app.example.com/. Required: without it the IndieAuth login and callback routes are not registered.
+     * The client identifier: the URL of your client metadata document, which the application must serve, for example https://app.example/indieauth/client. A URL without a path gets the path /. Required: without it the IndieAuth login and callback routes are not registered.
      *
      * @param clientId The client identifier
      */

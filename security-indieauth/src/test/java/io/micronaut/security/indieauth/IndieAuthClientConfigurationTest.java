@@ -42,7 +42,7 @@ class IndieAuthClientConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"https://app.example/", "http://app.example/", "https://app.example:8443/login", "http://127.0.0.1:8080/", "http://[::1]/"})
+    @ValueSource(strings = {"https://app.example/", "https://app.example", "http://app.example/", "https://app.example:8443/login", "http://127.0.0.1:8080/", "http://[::1]/"})
     void validClientId(String clientId) {
         try (ApplicationContext context = ApplicationContext.run(properties(clientId, "profile"))) {
             assertEquals("indieauth", context.getBean(IndieAuthClient.class).getName());
@@ -50,7 +50,7 @@ class IndieAuthClientConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "app.example", "ftp://app.example/", "https://app.example", "https://user@app.example/",
+    @ValueSource(strings = {"", "app.example", "ftp://app.example/", "https://user@app.example/",
         "https://app.example/#x", "https://app.example/a/../", "https://10.0.0.1/", "https://[fd00::1]/", "https://app example/"})
     void invalidClientId(String clientId) {
         assertConfigurationException(properties(clientId, "profile"), "client-id");

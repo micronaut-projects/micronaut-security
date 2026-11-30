@@ -6,7 +6,7 @@ IndieAuth makes the application send requests to URLs that anonymous users choos
 * Responses are limited to `max-response-size` bytes, and requests to the `connect-timeout` and `read-timeout`. A whole login, or a whole callback, must also complete within twice the sum of the `connect-timeout` and the `read-timeout` (20 seconds by default), however many redirects it follows. Failed requests are not retried.
 * Host names are looked up on the blocking executor, never on the event loop that serves requests, so a slow name server delays only the sign-in that needs it.
 * The requests send no cookies or credentials, and use no proxy.
-* The login fails with the same response, whatever the reason, so the application does not reveal what it can reach.
+* The login fails with the same response, whatever the reason, so the application does not reveal what it can reach. A rejected callback names its reason in the `LoginFailedEvent` (for example "State validation failed"), for the application's own logs; the user is redirected to the same failure URL.
 
 The `allow-http`, `allow-private-addresses` and `allow-port` options switch these checks off for development, for example to test with a local authorization server. Do not set them in production.
 
@@ -16,6 +16,6 @@ The protection relies on the Netty HTTP client, which the module creates with it
 
 Other considerations:
 
-* The login route is anonymous, and every login fetches at least two URLs. Rate-limit it, for example at a reverse proxy.
+* The login route is anonymous, and every login fetches one to three URLs, plus redirects. Rate-limit it, for example at a reverse proxy.
 * The login keeps the discovered authorization server in a cookie, which the browser can change. The callback therefore always discovers the authorization server of the returned profile URL again and requires the same one, even when the profile URL did not change. This costs one more profile fetch for every sign-in.
 * Authorization servers discovered without metadata, through `legacy-discovery`, have no issuer, so the callback cannot check the `iss` parameter. Set `legacy-discovery` to `false` to accept only servers with metadata.

@@ -14,7 +14,9 @@ include::{testssecurityindieauth}/IndieAuthAuthenticationMapperTest.java[tag=cla
 ----
 
 <1> Replace the default mapper.
-<2> Decide with the profile URL, which the authorization server confirmed.
-<3> A failure refuses the user: the callback publishes a `LoginFailedEvent` and redirects to the login failure URL.
+<2> The canonical profile URLs of the administrators, from the configuration, for example `app.admins: https://alice.example/`.
+<3> Decide with the whole profile URL, which the authorization server confirmed. Compare it exactly, never by prefix or suffix: anyone can own `https://attacker.example/alice/`.
+<4> Keep the attributes of the default mapper that the application uses.
+<5> A failure refuses the user: the callback publishes a `LoginFailedEvent` and redirects to the login failure URL.
 
 WARNING: Do not identify users or decide what they may do with the `profile` information. The authorization server returns what the user entered there, and nothing confirms it.
