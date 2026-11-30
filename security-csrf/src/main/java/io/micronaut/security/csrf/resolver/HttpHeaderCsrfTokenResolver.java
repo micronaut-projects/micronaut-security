@@ -24,6 +24,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.security.csrf.CsrfConfiguration;
 import jakarta.inject.Singleton;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -42,7 +43,7 @@ final class HttpHeaderCsrfTokenResolver implements CsrfTokenResolver<HttpRequest
 
     HttpHeaderCsrfTokenResolver(CsrfConfiguration csrfConfiguration) {
         headerName = csrfConfiguration.getHeaderName();
-        lowerHeaderName = headerName.toLowerCase();
+        lowerHeaderName = headerName.toLowerCase(Locale.ROOT);
     }
 
     @Override
