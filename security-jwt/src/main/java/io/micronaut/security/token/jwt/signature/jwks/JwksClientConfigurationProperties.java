@@ -171,7 +171,7 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
         }
 
         /**
-         * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. Set it to 0 to retry immediately. The delays count towards the retrieval timeout. Default value (500 milliseconds).
+         * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. Set it to 0 to retry immediately. The delays count towards the retrieval timeout: keep attempts times delay well below it. Default value (500 milliseconds).
          *
          * @param delay The fixed delay between retrieval attempts.
          */

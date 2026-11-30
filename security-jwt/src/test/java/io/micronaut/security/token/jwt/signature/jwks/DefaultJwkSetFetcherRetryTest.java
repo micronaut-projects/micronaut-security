@@ -296,6 +296,52 @@ class DefaultJwkSetFetcherRetryTest {
     }
 
     @Test
+    void retriesWithoutRetrievalTimeoutAreWarnedAtConstruction() {
+        JwksClientConfigurationProperties configuration = configuration(2, Duration.ofMillis(500));
+        configuration.setRetrievalTimeout(Duration.ZERO);
+        List<ILoggingEvent> events = captureLogs(() -> fetcher(new CountingJwksClient(n -> Mono.empty()), configuration));
+        assertEquals(List.of(Level.WARN), levels(events));
+        String warn = messages(events).getFirst();
+        assertTrue(warn.contains("without a retrieval timeout (micronaut.security.token.jwt.signatures.jwks-client.retrieval-timeout)"), warn);
+        assertTrue(warn.contains("all 3 attempts and their delays of 500ms each"), warn);
+    }
+
+    @Test
+    void delaysReachingTheRetrievalTimeoutAreWarnedAtConstruction() {
+        JwksClientConfigurationProperties reaching = configuration(2, Duration.ofSeconds(15));
+        List<ILoggingEvent> events = captureLogs(() -> fetcher(new CountingJwksClient(n -> Mono.empty()), reaching));
+        assertEquals(List.of(Level.WARN), levels(events));
+        String warn = messages(events).getFirst();
+        assertTrue(warn.contains("(2 x 15s) reach the retrieval timeout (30s)"), warn);
+        // just below the retrieval timeout: no warning, and none with the defaults
+        assertEquals(List.of(), captureLogs(() -> fetcher(new CountingJwksClient(n -> Mono.empty()), configuration(2, Duration.ofSeconds(14)))));
+        assertEquals(List.of(), captureLogs(() -> fetcher(new CountingJwksClient(n -> Mono.empty()), new JwksClientConfigurationProperties())));
+    }
+
+    @Test
+    void hugeDelayIsWarnedWithoutOverflowing() {
+        JwksClientConfigurationProperties configuration = configuration(10, Duration.ofSeconds(Long.MAX_VALUE));
+        List<ILoggingEvent> events = captureLogs(() -> fetcher(new CountingJwksClient(n -> Mono.empty()), configuration));
+        assertEquals(List.of(Level.WARN), levels(events));
+        assertTrue(messages(events).getFirst().contains("(10 x " + Long.MAX_VALUE + "s)"), messages(events).getFirst());
+    }
+
+    @Test
+    void lineBreaksInFailuresAreNotLogged() {
+        CountingJwksClient client = new CountingJwksClient(n -> n == 1
+            ? Mono.error(new IllegalStateException("first\nWARN forged line"))
+            : Mono.error(new IllegalStateException("second\r\nWARN forged line")));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration(1, SHORT_DELAY));
+        List<ILoggingEvent> events = captureLogs(() -> assertTrue(fetch(fetcher).isEmpty()));
+        assertEquals(2, events.size());
+        for (String message : messages(events)) {
+            assertFalse(message.contains("\n") || message.contains("\r"), message);
+        }
+        assertTrue(messages(events).getFirst().endsWith("first_WARN forged line"), messages(events).getFirst());
+        assertTrue(messages(events).get(1).contains("second__WARN forged line"), messages(events).get(1));
+    }
+
+    @Test
     void negativeDelayRetriesWithoutDelay() {
         AtomicReference<RetryPolicy> policy = new AtomicReference<>();
         RetryOperationsFactory capturing = retryPolicy -> {

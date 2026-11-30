@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Default implementation of {@link JwkSetFetcher} for {@link JWKSet}.
@@ -64,6 +65,13 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * never terminates. Ten retries stay far below that, even on small thread stacks.
      */
     private static final int MAX_RETRY_ATTEMPTS = 10;
+
+    /**
+     * Durations from this many seconds on are logged in whole seconds, since their milliseconds may not fit in a long.
+     */
+    private static final long MAX_FORMATTED_SECONDS = Long.MAX_VALUE / 1000;
+
+    private static final Pattern CONTROL_CHARACTERS = Pattern.compile("\\p{Cntrl}");
 
     /**
      * Signals an empty result of the {@link JwksClient} to Micronaut Retry, which only retries errors. The stock clients log
@@ -170,6 +178,25 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         } else {
             this.retryAttempts = attempts;
             this.retryOperations = retryOperationsFactory.createRetryOperations(retryPolicy(attempts, retryDelay));
+            warnIfRetriesAreNotBounded();
+        }
+    }
+
+    /**
+     * Requests waiting on the verification wait for the whole retried retrieval: warn when its configuration lets them wait longer
+     * than intended.
+     */
+    private void warnIfRetriesAreNotBounded() {
+        if (!LOG.isWarnEnabled()) {
+            return;
+        }
+        if (retrievalTimeout == null) {
+            LOG.warn("JWK Set retrieval retries are enabled without a retrieval timeout ({}.retrieval-timeout): requests waiting on the verification are held for all {} attempts and their delays of {} each",
+                JwksClientConfigurationProperties.PREFIX, retryAttempts + 1, format(retryDelay));
+        } else if (retryDelay.compareTo(retrievalTimeout.dividedBy(retryAttempts)) >= 0) {
+            // compared by division: the delay may be too large to multiply
+            LOG.warn("The delays of the JWK Set retrieval retries ({} x {}) reach the retrieval timeout ({}): the last retries never run and a failing endpoint holds requests for the whole timeout",
+                retryAttempts, format(retryDelay), format(retrievalTimeout));
         }
     }
 
@@ -266,7 +293,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
                         LOG.warn("JWK Set retrieval from {} did not complete within {}{} ({}.retrieval-timeout); {}",
                             source(key), format(retrievalTimeout), retryOperations == null ? "" : ", retries included", JwksClientConfigurationProperties.PREFIX, backoffNotice());
                     } else {
-                        LOG.warn("Failed to retrieve JWK Set from {}: {}", url, e.toString());
+                        LOG.warn("Failed to retrieve JWK Set from {}: {}", url, describe(e));
                     }
                 }
                 return Mono.empty();
@@ -321,7 +348,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         }
         // the error of an earlier attempt, when the last one completed empty: the client logged why it has no response, not this error
         String earlierError = e == NO_RESPONSE && lastError != null
-            ? ", last error (attempt " + lastError.attempt() + "): " + lastError.error()
+            ? ", last error (attempt " + lastError.attempt() + "): " + describe(lastError.error())
             : "";
         LOG.warn("JWK Set retrieval from {} failed after {} {}, last attempt: {}{}; {}",
             source(key), attempts, attempts == 1 ? "attempt" : "attempts", describe(e), earlierError, backoffNotice());
@@ -334,9 +361,14 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             : "the failure back-off is disabled";
     }
 
+    /**
+     * @param e The failure
+     * @return The failure for a log line, with control characters (line breaks included) replaced, since a custom
+     * {@link JwksClient} may put response content into its exception messages (CWE-117)
+     */
     @NonNull
     private static String describe(@NonNull Throwable e) {
-        return e == NO_RESPONSE ? "no response, see the JWKS client log" : e.toString();
+        return e == NO_RESPONSE ? "no response, see the JWKS client log" : CONTROL_CHARACTERS.matcher(e.toString()).replaceAll("_");
     }
 
     @NonNull
@@ -346,6 +378,9 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
 
     @NonNull
     private static String format(@NonNull Duration duration) {
+        if (duration.getSeconds() >= MAX_FORMATTED_SECONDS) {
+            return duration.getSeconds() + "s";
+        }
         long millis = duration.toMillis();
         return millis % 1000 == 0 ? millis / 1000 + "s" : millis + "ms";
     }
