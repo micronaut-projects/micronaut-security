@@ -34,11 +34,13 @@ micronaut:
 - `lifetime` is the validity of the client assertion, at most 5 minutes. Default `60s`.
 - `audience` specifies the authorization server's issuer identifier for non-OpenID clients. For OpenID Connect clients, it defaults to `openid.issuer-identifier` (or `openid.issuer` when no separate identifier is configured). When both are configured, they must match exactly.
 
-Each token request uses a new client assertion with the client id as `iss` and `sub` claims and a unique `jti` claim.
+Each token request uses a new client assertion with the client id as `iss` and `sub` claims, a unique `jti` claim and the `typ` header `client-authentication+jwt`.
 
 IMPORTANT: https://www.rfc-editor.org/rfc/rfc10070.html#section-4[RFC 10070] requires the authorization server's issuer identifier as the sole `aud` claim value. The token request fails before it is sent if no issuer identifier is configured or if `audience` conflicts with it.
 
-WARNING: Keep the private key out of source control. Load it from a secret store or a file instead of inlining it in configuration files.
+WARNING: Keep the private key out of source control. Load it from a secret store or a file instead of inlining it in configuration files, and make the file readable only by the user running the application (for example mode `0400`).
+
+The private key is loaded once per client. To rotate it, replace the key, change `key-id` if the authorization server selects keys by `kid`, and restart the application: until then, it keeps signing with the old key.
 
 == Remote signing
 
@@ -81,7 +83,7 @@ class KmsClientAssertionGenerator implements ClientAssertionGenerator {
 }
 ----
 
-<1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
+<1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, set the `typ` header to `client-authentication+jwt`, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
 <2> The token request may be subscribed on a Netty event loop thread. Run a blocking KMS client on the blocking executor, so that it does not hold the event loop. A non-blocking signer does not need it.
 
 The returned `Publisher` must be cold and emit the serialized signed JWT. The generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
@@ -94,7 +96,7 @@ The configuration of the client decides:
 - With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` named after the client. Without one, the token request fails before it is sent.
 - Without `token.client-assertion`, an OpenID Connect client whose token endpoint supports `private_key_jwt` uses an application `ClientAssertionGenerator` named after the client if there is one. Otherwise, it sends only the client id and logs a warning.
 
-If `token.client-assertion` is configured but the token endpoint does not support `private_key_jwt`, for example because the discovery document does not list it, the client does not fall back to its client secret when `token.authentication-method` is `private_key_jwt` or `remote-signing-enabled` is `true`: the token request fails before it is sent, and the error names the property to set. Otherwise, no client assertion is sent, and a warning names the property to set.
+If `token.client-assertion` is configured but the token endpoint does not support `private_key_jwt`, for example because the discovery document does not list it, the client does not fall back to its client secret when `token.authentication-method` is `private_key_jwt` or `remote-signing-enabled` is `true`: the token request fails before it is sent, and the error names the property to set. Otherwise, no client assertion is sent, and a warning names the property to set: the client authenticates with the method the token endpoint lists, for example with its client secret. To make sure a client never falls back to its client secret, set `token.authentication-method` to `private_key_jwt`, or `remote-signing-enabled` to `true`, or remove the client secret from its configuration.
 
 == OpenID Connect clients
 

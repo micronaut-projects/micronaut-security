@@ -109,6 +109,7 @@ class PrivateKeyJwtAuthenticationTest {
                 SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
                 assertEquals("ES256", jwt.getHeader().getAlgorithm().getName());
                 assertEquals("kid-fixture", jwt.getHeader().getKeyID());
+                assertEquals("client-authentication+jwt", jwt.getHeader().getType().getType());
                 assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
                 JWTClaimsSet claims = jwt.getJWTClaimsSet();
                 assertEquals(CLIENT_ID, claims.getIssuer());
@@ -418,6 +419,7 @@ class PrivateKeyJwtAuthenticationTest {
         "3003020501, Invalid DER length",
         "30060284ffffffff, Invalid DER length",
         "3003020102, Unsupported SEC1 EC private key version 2",
+        "300402020100, Unsupported SEC1 EC private key version (invalid)",
         "300302010100, Unexpected data after the DER private key"
     })
     void malformedSec1KeyFails(String derHex, String expectedMessage) {

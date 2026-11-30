@@ -16,6 +16,7 @@
 package io.micronaut.security.oauth2.endpoint.token.request.clientauth;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.JWSSigner;
@@ -99,6 +100,10 @@ public class DefaultClientAssertionGeneratorFactory {
      * A client assertion is sent once, right after it is signed, so a captured one must not stay usable for long.
      */
     private static final Duration MAX_LIFETIME = Duration.ofMinutes(5);
+    /**
+     * The {@code typ} header RFC 10070 recommends for client authentication JWTs.
+     */
+    private static final JOSEObjectType CLIENT_AUTHENTICATION_JWT = new JOSEObjectType("client-authentication+jwt");
 
     private final ResourceResolver resourceResolver;
     private final Scheduler signingScheduler;
@@ -234,7 +239,7 @@ public class DefaultClientAssertionGeneratorFactory {
         reader.readOuterSequence();
         BigInteger version = reader.readPositiveInteger();
         if (version.signum() != 0) {
-            throw new IllegalArgumentException("Unsupported PKCS#1 RSA private key version " + version + ": only two-prime keys are supported");
+            throw new IllegalArgumentException("Unsupported PKCS#1 RSA private key version " + describeVersion(version) + ": only two-prime keys are supported");
         }
         BigInteger modulus = reader.readPositiveInteger();
         BigInteger publicExponent = reader.readPositiveInteger();
@@ -261,7 +266,7 @@ public class DefaultClientAssertionGeneratorFactory {
         reader.readOuterSequence();
         BigInteger version = reader.readPositiveInteger();
         if (!BigInteger.ONE.equals(version)) {
-            throw new IllegalArgumentException("Unsupported SEC1 EC private key version " + version);
+            throw new IllegalArgumentException("Unsupported SEC1 EC private key version " + describeVersion(version));
         }
         byte[] privateKey = reader.readOctetString();
         // Nimbus returns null for algorithms other than ES*
@@ -287,6 +292,14 @@ public class DefaultClientAssertionGeneratorFactory {
             throw new IllegalArgumentException("The EC private key does not belong to the curve of the " + algorithm + " algorithm");
         }
         return (ECPrivateKey) KeyFactory.getInstance("EC").generatePrivate(new ECPrivateKeySpec(scalar, curve));
+    }
+
+    /**
+     * @return The version, unless it is too large to be one, in which case it is content of the key file which must not
+     * reach an error message
+     */
+    private static String describeVersion(BigInteger version) {
+        return version.bitLength() <= 8 ? version.toString() : "(invalid)";
     }
 
     /**
@@ -416,7 +429,7 @@ public class DefaultClientAssertionGeneratorFactory {
         public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
             return Mono.fromCallable(() -> {
                 Instant now = Instant.now();
-                JWSHeader.Builder header = new JWSHeader.Builder(algorithm);
+                JWSHeader.Builder header = new JWSHeader.Builder(algorithm).type(CLIENT_AUTHENTICATION_JWT);
                 if (keyId != null) {
                     header.keyID(keyId);
                 }
