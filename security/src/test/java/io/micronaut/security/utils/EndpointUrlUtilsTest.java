@@ -24,6 +24,8 @@ class EndpointUrlUtilsTest {
         https:///x                   | false | true  | false
         user:secret@host/token       | false | true  | false
         'a b'                        | false | false | true
+        http://keycloak_1:8080/token | true  | true  | false
+        http://u@keycloak_1/token    | false | true  | false
         """)
     void classifiesUrls(String value, boolean absoluteHttpUrl, boolean hasScheme, boolean canPrefixWithHttps) {
         assertEquals(absoluteHttpUrl, EndpointUrlUtils.isAbsoluteHttpUrl(value), "isAbsoluteHttpUrl");

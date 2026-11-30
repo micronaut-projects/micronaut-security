@@ -18,7 +18,6 @@ package io.micronaut.security.oauth2.endpoint.token.request;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
-import io.micronaut.discovery.exceptions.NoAvailableServiceException;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.http.HttpRequest;
@@ -28,7 +27,6 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.LoadBalancerResolver;
-import io.micronaut.http.client.exceptions.NoHostException;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.configuration.OpenIdClientConfiguration;
@@ -37,6 +35,7 @@ import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.oauth2.grants.SecureGrant;
+import io.micronaut.security.utils.EndpointUrlFailures;
 import io.micronaut.security.utils.EndpointUrlUtils;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
@@ -136,7 +135,14 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         Publisher<R> response = getClient(requestContext.getClientConfiguration().getName())
                 .retrieve(request, requestContext.getResponseType(), requestContext.getErrorResponseType());
         return Flux.from(response).onErrorResume(e -> {
-            String message = invalidEndpointUrl(e, requestContext);
+            String message;
+            try {
+                message = invalidEndpointUrl(e, requestContext);
+            } catch (RuntimeException classificationFailure) {
+                // never hide the failure of the token request
+                LOG.debug("Could not tell whether the token request failed because of the token endpoint url", classificationFailure);
+                message = null;
+            }
             return Flux.error(message == null ? e : new ConfigurationException(message, e));
         });
     }
@@ -156,18 +162,13 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         String url = requestContext.getEndpoint().getUrl();
         OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
         String clientName = clientConfiguration.getName();
-        if (!EndpointUrlUtils.hasScheme(url)) {
-            if ((error instanceof NoAvailableServiceException || error instanceof NoHostException) && !hasNamedService(clientName)) {
-                return EndpointUrlMessages.relativeTokenUrl(url, clientName, tokenUrlSource(url, clientConfiguration));
-            }
+        if (!EndpointUrlFailures.isCausedByUrl(error, url, () -> beanContext == null || !resolvesRelativeUrlsAgainstNamedServices() || hasNamedService(beanContext, clientName))) {
             return null;
         }
-        // A url with a scheme, such as localhost:8080/token, is sent as is. Micronaut HTTP Client fails with a NoHostException,
-        // or with a NullPointerException when the url is opaque, because it has no path.
-        if (!EndpointUrlUtils.isAbsoluteHttpUrl(url) && (error instanceof NoHostException || error instanceof NullPointerException)) {
-            return EndpointUrlMessages.invalidTokenUrl(url, clientName, tokenUrlSource(url, clientConfiguration));
-        }
-        return null;
+        String source = tokenUrlSource(url, clientConfiguration);
+        return EndpointUrlUtils.hasScheme(url)
+            ? EndpointUrlMessages.invalidTokenUrl(url, clientName, source)
+            : EndpointUrlMessages.relativeTokenUrl(url, clientName, source);
     }
 
     @NonNull
@@ -186,14 +187,25 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     }
 
     /**
+     * @param beanContext The bean context
      * @param providerName The provider name
      * @return Whether an {@link HttpClientConfiguration} bean or an {@link HttpClient} bean named after the provider exists, in
-     * which case a relative token endpoint url is resolved against the service of the provider
+     * which case {@link #getClient(String)} resolves a relative token endpoint url against the service of the provider
      */
-    boolean hasNamedService(String providerName) {
-        return beanContext != null
-            && (beanContext.findBean(HttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent()
-                || beanContext.containsBean(HttpClient.class, Qualifiers.byName(providerName)));
+    static boolean hasNamedService(BeanContext beanContext, String providerName) {
+        return beanContext.findBean(HttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent()
+            || beanContext.containsBean(HttpClient.class, Qualifiers.byName(providerName));
+    }
+
+    /**
+     * A client created with a caller-supplied {@link HttpClient}, or a subclass which may override {@link #getClient(String)},
+     * may resolve a relative token endpoint url in another way, for example against the base url of the supplied client.
+     *
+     * @return Whether this client resolves a relative token endpoint url only against a service named after the provider
+     */
+    boolean resolvesRelativeUrlsAgainstNamedServices() {
+        // only the constructor which creates the default client owns it, and that constructor requires a bean context
+        return ownsDefaultClient && getClass() == DefaultTokenEndpointClient.class;
     }
 
     /**
@@ -256,11 +268,14 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
      */
     protected HttpClient getClient(String providerName) {
         return tokenClients.computeIfAbsent(providerName, provider -> {
-            if (beanContext == null || !hasNamedService(provider)) {
+            if (beanContext == null) {
                 return defaultClient();
             }
             Optional<HttpClientConfiguration> namedConfiguration = beanContext.findBean(HttpClientConfiguration.class, Qualifiers.byName(provider));
             boolean namedClient = beanContext.containsBean(HttpClient.class, Qualifiers.byName(provider));
+            if (namedConfiguration.isEmpty() && !namedClient) {
+                return defaultClient();
+            }
             if (namedClient && LOG.isWarnEnabled()) {
                 LOG.warn("The HttpClient bean named [{}] is not used to call the token endpoint of provider [{}]. A client which never follows redirects is created from the {} configuration instead",
                     provider, provider, namedConfiguration.isPresent() ? "named service" : "default client");

@@ -45,16 +45,28 @@ public final class EndpointUrlUtils {
     }
 
     /**
+     * Whether the value is an absolute {@code http} or {@code https} url (scheme compared case-insensitively) with a host.
+     * A host which {@link URI#getHost()} does not accept, such as {@code keycloak_1}, counts as a host when the authority
+     * has no user information, because the Micronaut HTTP client connects to it.
+     *
      * @param value A configured url
-     * @return Whether the value is an absolute {@code http} or {@code https} url (scheme compared case-insensitively) with a host
+     * @return Whether the value is an absolute {@code http} or {@code https} url with a host
      */
     public static boolean isAbsoluteHttpUrl(@Nullable String value) {
         URI uri = parse(value);
-        if (uri == null || uri.getScheme() == null || uri.getHost() == null) {
+        if (uri == null || uri.getScheme() == null || !hasHost(uri)) {
             return false;
         }
         String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
         return scheme.equals("http") || scheme.equals("https");
+    }
+
+    private static boolean hasHost(@NonNull URI uri) {
+        if (uri.getHost() != null) {
+            return true;
+        }
+        String authority = uri.getRawAuthority();
+        return StringUtils.hasText(authority) && authority.indexOf('@') < 0;
     }
 
     /**

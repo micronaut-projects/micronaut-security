@@ -11,6 +11,7 @@ import io.micronaut.http.annotation.Consumes;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Post;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.exceptions.NoHostException;
@@ -25,6 +26,7 @@ import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredent
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.rules.SecurityRule;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import reactor.core.publisher.Mono;
 
 import java.util.HashMap;
@@ -216,14 +218,60 @@ class DefaultTokenEndpointClientUrlErrorTest {
         }
     }
 
+    /**
+     * A caller-supplied client may resolve a relative url in its own way, so the failure is not described as a missing service.
+     */
     @Test
-    void callerSuppliedClientWithoutBaseUrl() {
+    void callerSuppliedClientWithoutBaseUrlIsNotRewrittenForARelativeUrl() {
         try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "idp.example.com/oauth/token"));
              HttpClient httpClient = HttpClient.create(null)) {
             DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(httpClient);
             ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
+            RuntimeException e = assertThrows(RuntimeException.class, () -> Mono.from(client.sendRequest(context)).block());
+            assertFalse(e instanceof ConfigurationException, e.toString());
+        }
+    }
+
+    @Test
+    void callerSuppliedClientStillNamesAUrlWithoutHost() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "localhost:8080/token"));
+             HttpClient httpClient = HttpClient.create(null)) {
+            DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(httpClient);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
             ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(client.sendRequest(context)).block());
-            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [acme] "), e.getMessage());
+            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [localhost:8080/token] for OAuth 2.0 client [acme] "), e.getMessage());
+        }
+    }
+
+    /**
+     * A subclass may override getClient and resolve a relative url in its own way.
+     */
+    @Test
+    void subclassIsNotRewrittenForARelativeUrl() {
+        try (ApplicationContext ctx = ApplicationContext.run(clientConfig("token.url", "idp.example.com/oauth/token"))) {
+            DefaultTokenEndpointClient client = new DefaultTokenEndpointClient(ctx, ctx.getBean(HttpClientConfiguration.class)) { };
+            try {
+                ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", tokenEndpoint(ctx), clientConfiguration(ctx));
+                assertThrows(NoAvailableServiceException.class, () -> Mono.from(client.sendRequest(context)).block());
+            } finally {
+                client.close();
+            }
+        }
+    }
+
+    /**
+     * A client configuration which fails while the failure is described must not hide the failure of the token request.
+     */
+    @Test
+    void failureWhileDescribingKeepsTheOriginalFailure() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            OauthClientConfiguration clientConfiguration = Mockito.mock(OauthClientConfiguration.class);
+            Mockito.when(clientConfiguration.getName()).thenReturn("acme");
+            Mockito.when(clientConfiguration.getToken()).thenThrow(new IllegalStateException("broken configuration"));
+            TokenEndpointClient client = ctx.getBean(TokenEndpointClient.class);
+            ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read",
+                new DefaultSecureEndpoint("idp.example.com/oauth/token", Set.of(AuthenticationMethods.NONE)), clientConfiguration);
+            assertThrows(NoAvailableServiceException.class, () -> Mono.from(client.sendRequest(context)).block());
         }
     }
 

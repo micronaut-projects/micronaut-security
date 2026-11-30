@@ -6,17 +6,21 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.BeanContext;
+import io.micronaut.context.annotation.Bean;
+import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.http.client.DefaultHttpClientConfiguration;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
+import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,12 +30,15 @@ import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,6 +61,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
     void detachAppender() {
         logger.detachAppender(appender);
         appender.stop();
+        logger.setLevel(null);
     }
 
     @Test
@@ -164,6 +172,54 @@ class OauthClientEndpointUrlsStartupCheckTest {
         }
     }
 
+    /**
+     * The check runs once the context has started, so the logger level set in configuration applies to it.
+     */
+    @Test
+    void loggerLevelFromConfigurationApplies() {
+        Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
+        config.put("logger.levels." + OauthClientEndpointUrlsStartupCheck.class.getName(), "ERROR");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertEquals(Level.ERROR, logger.getLevel());
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    /**
+     * A token endpoint client built with a caller-supplied HTTP client resolves a relative url against that client's base url.
+     */
+    @Test
+    void relativeTokenUrlWithCallerSuppliedClientIsNotReported() {
+        Map<String, Object> config = config(Map.of("token.url", "/oauth/token"));
+        config.put("spec.name", SPEC_NAME + "CallerSupplied");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertInstanceOf(DefaultTokenEndpointClient.class, ctx.getBean(TokenEndpointClient.class));
+            assertFalse(ctx.getBean(DefaultTokenEndpointClient.class).resolvesRelativeUrlsAgainstNamedServices());
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    /**
+     * Relative urls of a client are not reported when a service is named after the client, authorization urls included.
+     */
+    @Test
+    void relativeAuthorizationUrlWithNamedServiceIsNotReported() {
+        Map<String, Object> config = config(Map.of(
+            "token.url", "https://idp.example.com/oauth/token",
+            "authorization.url", "idp.example.com/oauth/authorize"));
+        config.put("micronaut.http.services.acme.read-timeout", "5s");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            assertEquals(List.of(), warnings());
+        }
+    }
+
+    @Test
+    void underscoreHostIsNotReported() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "http://keycloak_1:8080/oauth/token")))) {
+            assertEquals(List.of(), warnings());
+        }
+    }
+
     @Test
     void checkIsAbsentWhenTheTokenEndpointClientIsReplaced() {
         Map<String, Object> config = config(Map.of("token.url", "idp.example.com/oauth/token"));
@@ -186,8 +242,9 @@ class OauthClientEndpointUrlsStartupCheckTest {
             .token("idp.example.com/oauth/token")
             .authorization("/oauth/authorize")
             .build();
-        DefaultTokenEndpointClient tokenEndpointClient = new DefaultTokenEndpointClient((BeanContext) null, () -> null);
-        new OauthClientEndpointUrlsStartupCheck(List.of(failing, built), () -> tokenEndpointClient);
+        BeanContext beanContext = Mockito.mock(BeanContext.class);
+        DefaultTokenEndpointClient tokenEndpointClient = new DefaultTokenEndpointClient(beanContext, new DefaultHttpClientConfiguration());
+        new OauthClientEndpointUrlsStartupCheck(List.of(failing, built), () -> tokenEndpointClient, beanContext).onApplicationEvent(null);
         assertEquals(List.of(
             "OAuth 2.0 client [built]: the token.url setting of the client configuration is set to [idp.example.com/oauth/token], "
                 + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
@@ -206,7 +263,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
             .build();
         new OauthClientEndpointUrlsStartupCheck(List.of(built), () -> {
             throw new IllegalStateException("several token endpoint clients");
-        });
+        }, Mockito.mock(BeanContext.class)).onApplicationEvent(null);
         assertEquals(List.of(), warnings());
     }
 
@@ -235,6 +292,23 @@ class OauthClientEndpointUrlsStartupCheckTest {
         public HttpClient onCreated(BeanCreatedEvent<HttpClient> event) {
             count.incrementAndGet();
             return event.getBean();
+        }
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME + "CallerSupplied")
+    @Factory
+    static class CallerSuppliedClientFactory {
+        @Bean(preDestroy = "close")
+        @Singleton
+        @Named("caller-supplied")
+        HttpClient callerSuppliedClient() throws MalformedURLException {
+            return HttpClient.create(new URL("https://idp.example.com"));
+        }
+
+        @Singleton
+        @Replaces(DefaultTokenEndpointClient.class)
+        DefaultTokenEndpointClient tokenEndpointClient(@Named("caller-supplied") HttpClient httpClient) {
+            return new DefaultTokenEndpointClient(httpClient);
         }
     }
 
