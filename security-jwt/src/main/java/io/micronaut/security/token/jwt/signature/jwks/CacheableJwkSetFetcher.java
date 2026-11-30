@@ -22,6 +22,7 @@ import io.micronaut.cache.annotation.Cacheable;
 import io.micronaut.context.annotation.Primary;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.retry.RetryOperationsFactory;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
@@ -44,7 +45,7 @@ class CacheableJwkSetFetcher extends DefaultJwkSetFetcher {
 
     CacheableJwkSetFetcher(JwksClient jwksClient,
                            JwksClientConfiguration jwksClientConfiguration,
-                           RetryOperationsFactory retryOperationsFactory) {
+                           BeanProvider<RetryOperationsFactory> retryOperationsFactory) {
         super(jwksClient, jwksClientConfiguration, retryOperationsFactory);
     }
 

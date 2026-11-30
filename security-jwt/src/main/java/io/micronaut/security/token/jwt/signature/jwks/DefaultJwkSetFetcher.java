@@ -19,6 +19,7 @@ import com.nimbusds.jose.jwk.JWKSet;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.core.optim.StaticOptimizations;
 import io.micronaut.retry.RetryOperations;
 import io.micronaut.retry.RetryOperationsFactory;
@@ -125,11 +126,22 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     /**
      * @param jwksClient JWKS Client
      * @param jwksClientConfiguration JWKS Client Configuration
-     * @param retryOperationsFactory Micronaut Retry factory used to retry a failed retrieval as configured by {@link JwksClientConfiguration#getRetryAttempts()} and {@link JwksClientConfiguration#getRetryDelay()}
+     * @param retryOperationsFactory Micronaut Retry factory used to retry a failed retrieval as configured by {@link JwksClientConfiguration#getRetryAttempts()} and {@link JwksClientConfiguration#getRetryDelay()}.
+     * It is resolved only when retries are enabled, so that {@code retry.attempts: 0} does not need a working Micronaut Retry.
      */
     @Inject
+    DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration, BeanProvider<RetryOperationsFactory> retryOperationsFactory) {
+        this(jwksClient, jwksClientConfiguration, retryOperationsFactory::get, System::nanoTime);
+    }
+
+    /**
+     * Constructor with an explicit Micronaut Retry factory, for tests.
+     * @param jwksClient JWKS Client
+     * @param jwksClientConfiguration JWKS Client Configuration
+     * @param retryOperationsFactory Micronaut Retry factory
+     */
     DefaultJwkSetFetcher(JwksClient jwksClient, JwksClientConfiguration jwksClientConfiguration, RetryOperationsFactory retryOperationsFactory) {
-        this(jwksClient, jwksClientConfiguration, retryOperationsFactory, System::nanoTime);
+        this(jwksClient, jwksClientConfiguration, () -> retryOperationsFactory, System::nanoTime);
     }
 
     /**
@@ -146,12 +158,12 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
      * Constructor with an explicit monotonic clock, for tests.
      * @param jwksClient JWKS Client
      * @param jwksClientConfiguration JWKS Client Configuration
-     * @param retryOperationsFactory Micronaut Retry factory, or null not to retry a failed retrieval
+     * @param retryOperationsFactory Supplies the Micronaut Retry factory, called only when retries are enabled, or null not to retry a failed retrieval
      * @param nanoTime Monotonic clock in nanoseconds, see {@link System#nanoTime()}
      */
     DefaultJwkSetFetcher(JwksClient jwksClient,
                          JwksClientConfiguration jwksClientConfiguration,
-                         @Nullable RetryOperationsFactory retryOperationsFactory,
+                         @Nullable Supplier<RetryOperationsFactory> retryOperationsFactory,
                          LongSupplier nanoTime) {
         this.jwksClient = jwksClient;
         this.failureBackoff = jwksClientConfiguration.getFailureBackoff();
@@ -177,7 +189,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             this.retryOperations = null;
         } else {
             this.retryAttempts = attempts;
-            this.retryOperations = retryOperationsFactory.createRetryOperations(retryPolicy(attempts, retryDelay));
+            this.retryOperations = retryOperationsFactory.get().createRetryOperations(retryPolicy(attempts, retryDelay));
             warnIfRetriesAreNotBounded();
         }
     }

@@ -19,6 +19,7 @@ import com.nimbusds.jose.jwk.JWKSet;
 import io.micronaut.context.annotation.Primary;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.retry.RetryOperationsFactory;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -50,7 +51,7 @@ final class ReactorCacheJwkSetFetcher extends DefaultJwkSetFetcher {
 
     ReactorCacheJwkSetFetcher(JwksClient jwksClient,
                               JwksClientConfiguration jwksClientConfiguration,
-                              RetryOperationsFactory retryOperationsFactory,
+                              BeanProvider<RetryOperationsFactory> retryOperationsFactory,
                               Map<String, JwksSignatureConfiguration> jwksSignatureConfigurations) {
         super(jwksClient, jwksClientConfiguration, retryOperationsFactory);
         this.jwksSignatureConfigurations = jwksSignatureConfigurations;

@@ -618,7 +618,7 @@ class DefaultJwkSetFetcherRetryTest {
     }
 
     private static DefaultJwkSetFetcher fetcher(JwksClient client, JwksClientConfiguration configuration, FakeClock clock) {
-        return new DefaultJwkSetFetcher(client, configuration, retryOperationsFactory, clock::nanoTime);
+        return new DefaultJwkSetFetcher(client, configuration, () -> retryOperationsFactory, clock::nanoTime);
     }
 
     private static JwksClientConfigurationProperties configuration(int attempts, Duration delay) {

@@ -56,6 +56,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /**
@@ -227,6 +228,29 @@ class JwksFetchRetryTest {
         assertRetriedThreeTimes(Map.of("jwks.stall", true));
     }
 
+    /**
+     * The guide recommends a service-specific read timeout to keep the retried retrieval below the timeouts of front proxies.
+     */
+    @Test
+    void serviceSpecificReadTimeoutBoundsEachAttempt() {
+        try (EmbeddedServer authServer = ApplicationContext.run(EmbeddedServer.class, authServerConfig(ALWAYS_FAILING, Map.of("jwks.stall", true)))) {
+            KeysController keysController = authServer.getApplicationContext().getBean(KeysController.class);
+            Map<String, Object> config = resourceServerConfig(authServer, Map.of());
+            config.put("micronaut.http.client.read-timeout", "30s");
+            config.put("micronaut.http.services.foo.read-timeout", "200ms");
+            config.put(RETRY_DELAY_PROPERTY, "20ms");
+            try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, config);
+                 HttpClient httpClient = HttpClient.create(server.getURL(), testClientConfiguration())) {
+                long start = System.nanoTime();
+                assertUnauthorized(httpClient.toBlocking());
+                long elapsed = System.nanoTime() - start;
+                assertEquals(3, keysController.invocations.get());
+                // three attempts cut at 200ms each, far below the 30 second global read timeout and retrieval timeout
+                assertTrue(elapsed < Duration.ofSeconds(10).toNanos(), "took " + Duration.ofNanos(elapsed));
+            }
+        }
+    }
+
     @Test
     void connectionRefusedIsRetried() {
         Logger logger = (Logger) LoggerFactory.getLogger(HttpClientJwksClient.class);
@@ -265,6 +289,22 @@ class JwksFetchRetryTest {
                 assertUnauthorized(client);
                 assertEquals(3, keysController.invocations.get(), "the first request and the 2 default retries");
             }
+        }
+    }
+
+    /**
+     * Disabling the retry must not need a working Micronaut Retry: its factory casts the scheduled executor, which an application may
+     * have configured as another type.
+     */
+    @ParameterizedTest
+    @MethodSource("fetchers")
+    void disabledRetryDoesNotNeedMicronautRetry(Class<?> fetcherClass, Map<String, Object> fetcherConfig) {
+        Map<String, Object> config = new HashMap<>(fetcherConfig);
+        config.put("micronaut.executors.scheduled.type", "fixed");
+        config.put(RETRY_ATTEMPTS_PROPERTY, 0);
+        config.put("micronaut.security.token.jwt.signatures.jwks.foo.url", "http://localhost:1/keys");
+        try (ApplicationContext context = ApplicationContext.run(config)) {
+            assertInstanceOf(fetcherClass, context.getBean(JwkSetFetcher.class));
         }
     }
 
