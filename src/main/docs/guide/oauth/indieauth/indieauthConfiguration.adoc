@@ -1,0 +1,26 @@
+Set the client identifier, the URL of your application, which the user's authorization server may show when it asks the user to sign in:
+
+[configuration]
+----
+micronaut:
+  security:
+    authentication: cookie
+    indieauth:
+      client-id: https://app.example/indieauth/client
+      scopes:
+        - profile
+----
+
+The client identifier is required, and must be an `http` or `https` URL with a domain name host, or the loopback address `127.0.0.1` or `[::1]`, and without fragment, user information or dot segments. Without it the IndieAuth routes are not registered, and the application logs a warning at startup. An invalid client identifier, or a scope other than `profile` and `email`, fails the startup.
+
+Request the `profile` scope to receive the user's name, URL, photo and, with the `email` scope as well, email address. Without scopes, the authorization server only confirms the profile URL.
+
+The following configuration options are available:
+
+include::{includedir}configurationProperties/io.micronaut.security.indieauth.IndieAuthConfigurationProperties.adoc[]
+
+Between the login and the callback, the module keeps the profile URL the user entered and the authorization server it discovered in a short-lived cookie, or in the HTTP session with `persistence: session`, which requires Micronaut Session. The cookie options are:
+
+include::{includedir}configurationProperties/io.micronaut.security.indieauth.CookieIndieAuthRequestPersistenceConfiguration.adoc[]
+
+IndieAuth requires the `state` parameter and PKCE, which keep their own settings (see <<state,State Parameter>> and <<pkce,PKCE>>). If `micronaut.security.oauth2.state.enabled` or `micronaut.security.oauth2.pkce.enabled` is `false`, every IndieAuth sign-in fails and the application logs an error.

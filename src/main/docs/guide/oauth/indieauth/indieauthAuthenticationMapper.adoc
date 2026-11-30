@@ -1,0 +1,20 @@
+Once the authorization server is confirmed, an api:security.indieauth.IndieAuthAuthenticationMapper[] creates the authentication from an api:security.indieauth.IndieAuthProfile[].
+
+The default mapper accepts every user. The authentication:
+
+* is named after the canonical profile URL;
+* has no roles;
+* has the attributes `oauth2Provider` (`indieauth`), `me` (the profile URL), `iss` (the issuer of the authorization server, unless it was discovered without metadata) and `profile` (the `name`, `url`, `photo` and `email` the server returned, if any).
+
+Replace the mapper to grant roles, or to refuse users:
+
+[source,java]
+----
+include::{testssecurityindieauth}/IndieAuthAuthenticationMapperTest.java[tag=clazz,indent=0]
+----
+
+<1> Replace the default mapper.
+<2> Decide with the profile URL, which the authorization server confirmed.
+<3> A failure refuses the user: the callback publishes a `LoginFailedEvent` and redirects to the login failure URL.
+
+WARNING: Do not identify users or decide what they may do with the `profile` information. The authorization server returns what the user entered there, and nothing confirms it.

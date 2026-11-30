@@ -1,0 +1,9 @@
+Add the Micronaut Security IndieAuth dependency:
+
+dependency:micronaut-security-indieauth[groupId=io.micronaut.security]
+
+The module depends on Micronaut Security OAuth 2.0, on the Netty HTTP client (`micronaut-http-client`), which it uses to fetch profile pages, metadata documents and authorization endpoints, and on https://jsoup.org[jsoup], which it uses to read the `<link>` elements of profile pages.
+
+Signing in ends with a redirect, so use an authentication mode with a redirecting login handler: `cookie`, `session` or `idtoken` (see <<builtInHandlers,Built-in Login and Logout Handlers>>).
+
+The module registers its routes only when the client identifier is set (see <<indieauthConfiguration,Configuration>>). Setting `micronaut.security.indieauth.enabled`, `micronaut.security.oauth2.enabled` or `micronaut.security.enabled` to `false` disables it.

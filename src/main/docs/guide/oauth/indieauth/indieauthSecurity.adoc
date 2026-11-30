@@ -1,0 +1,20 @@
+IndieAuth makes the application send requests to URLs that anonymous users choose: their profile URL, and the metadata documents and authorization endpoints it declares. The module limits what those requests can reach:
+
+* Only `https` URLs are accepted, because a page fetched over `http` can be rewritten in transit to declare another authorization server.
+* Requests never reach loopback, private, link-local, unique-local, shared (CGNAT), multicast or reserved addresses, including IPv6 addresses that embed such an IPv4 address. The module refuses `localhost` and IP literals in those ranges before a request, and checks the addresses a host name resolves to before it connects, so a name that resolves to an internal address, for example by DNS rebinding, is refused too.
+* Redirects are followed by the module, up to `max-redirects`, and every URL of the chain is checked. The redemption request does not follow redirects.
+* Responses are limited to `max-response-size` bytes, and requests to the `connect-timeout` and `read-timeout`. Failed requests are not retried.
+* The requests send no cookies or credentials, and use no proxy.
+* The login fails with the same response, whatever the reason, so the application does not reveal what it can reach.
+
+The `allow-http`, `allow-private-addresses` and `allow-port` options switch these checks off for development, for example to test with a local authorization server. Do not set them in production.
+
+To restrict the hosts the module may contact further, replace the api:security.indieauth.IndieAuthUrlValidator[] bean. It checks every URL before the module requests it.
+
+The protection relies on the Netty HTTP client, which the module creates with its own configuration. Client filters that match every outgoing request, for example a filter annotated `@ClientFilter("/**")`, can apply to the IndieAuth requests too: make sure such filters do not add credentials. In particular, keep the <<tokenPropagation,token propagation>> patterns limited to your own services.
+
+Other considerations:
+
+* The login route is anonymous, and every login fetches at least two URLs. Rate-limit it, for example at a reverse proxy.
+* The login keeps the discovered authorization server in a cookie, which the browser can change. The callback therefore always discovers the authorization server of the returned profile URL again and requires the same one, even when the profile URL did not change. This costs one more profile fetch for every sign-in.
+* Authorization servers discovered without metadata, through `legacy-discovery`, have no issuer, so the callback cannot check the `iss` parameter. Set `legacy-discovery` to `false` to accept only servers with metadata.

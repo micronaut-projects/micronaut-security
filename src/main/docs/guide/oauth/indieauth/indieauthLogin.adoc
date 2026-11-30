@@ -1,0 +1,55 @@
+The module registers two routes:
+
+* `GET /oauth/login/indieauth?me=<profile URL>` starts the sign-in.
+* `GET` and `POST /oauth/callback/indieauth` receive the response of the authorization server. This URL is the `redirect_uri` of the authorization request.
+
+Add a form that asks for the profile URL:
+
+[source,html]
+----
+<form action="/oauth/login/indieauth" method="get">
+    <label for="me">Your website</label>
+    <input id="me" name="me" type="url" placeholder="https://example.com/" required>
+    <button type="submit">Sign in</button>
+</form>
+----
+
+The user may enter a host only, such as `example.com`, which becomes `https://example.com/`.
+
+== Login
+
+The login route:
+
+. Validates and canonicalizes the profile URL: the scheme and host are lowercased, a missing path becomes `/`, and a URL with a fragment, user information, a port, dot segments or an IP address host is refused.
+. Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element.
+. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL without query or fragment, and a prefix of the metadata URL.
+. Without metadata, falls back to an `authorization_endpoint` link, unless `legacy-discovery` is `false`.
+. Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.
+
+If the profile URL is not valid, or discovery fails, the user is redirected to `micronaut.security.redirect.login-failure`. No `LoginFailedEvent` is published, because no authentication was attempted. Enable `DEBUG` logging for `io.micronaut.security.indieauth` to see the reason.
+
+== Callback
+
+The callback route:
+
+. Redirects an `error` response to the login failure URL.
+. Validates `state`.
+. Requires the `iss` parameter to be the issuer of the authorization server, when it has metadata.
+. Redeems the code at the authorization endpoint with the PKCE `code_verifier`, and reads the profile URL (`me`) and the optional `profile` from the JSON response.
+. Confirms the authorization server: the profile URL returned by the authorization server may differ from the one the user entered, so the module discovers the authorization server of the returned profile URL and requires the same authorization endpoint, and the same issuer.
+. Calls the <<indieauthAuthenticationMapper,authentication mapper>>.
+
+A rejected callback publishes a `LoginFailedEvent` and redirects to the login failure URL. A successful one publishes a `LoginSuccessfulEvent` and logs the user in with the configured authentication mode.
+
+== Client Metadata
+
+Authorization servers fetch the client identifier URL to show the name of your application and to check the `redirect_uri`. The module does not serve this document. Serve it with a controller at the path of your client identifier:
+
+[source,java]
+----
+include::{testssecurityindieauth}/ClientMetadataController.java[tag=clazz]
+----
+
+<1> The path of the client identifier, `https://app.example/indieauth/client`.
+<2> The same URL as `micronaut.security.indieauth.client-id`.
+<3> The callback URL of the IndieAuth client.

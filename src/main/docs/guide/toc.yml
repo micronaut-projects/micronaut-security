@@ -184,6 +184,13 @@ oauth:
     user-info: UserInfo Endpoint
     protectedResourceMetadata: Protected Resource Metadata
   custom-client: Custom Clients
+  indieauth:
+    title: IndieAuth
+    indieauthInstallation: Installation
+    indieauthConfiguration: Configuration
+    indieauthLogin: Login Form and Flow
+    indieauthAuthenticationMapper: Authentication Mapper
+    indieauthSecurity: Security Considerations
   providerHttpClient: HTTP Clients for the Provider
   proxyToAuthServer: Proxy .well-known requests to Auth Server
   oauthGuides: Guides
