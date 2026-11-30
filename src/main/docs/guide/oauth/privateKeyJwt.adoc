@@ -30,13 +30,13 @@ micronaut:
 
 - `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported.
 - `key-id` is sent as the `kid` header of the client assertion.
-- `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`.
+- `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`. `ES256K` needs a JCA provider that supports the secp256k1 curve, such as Bouncy Castle; the JDK does not.
 - `lifetime` is the validity of the client assertion. Default `60s`.
 - `audience` specifies the authorization server's issuer identifier for non-OpenID clients. For OpenID Connect clients, it defaults to `openid.issuer-identifier` (or `openid.issuer` when no separate identifier is configured). When both are configured, they must match exactly.
 
 Each token request uses a new client assertion with the client id as `iss` and `sub` claims and a unique `jti` claim.
 
-IMPORTANT: https://www.rfc-editor.org/rfc/rfc10070.html#section-4[RFC 10070] requires the authorization server's issuer identifier as the sole `aud` claim value. The token endpoint URL is no longer used as a fallback. Configure an issuer identifier before migrating existing `private_key_jwt` clients; requests fail if it is missing or conflicts with `audience`.
+IMPORTANT: https://www.rfc-editor.org/rfc/rfc10070.html#section-4[RFC 10070] requires the authorization server's issuer identifier as the sole `aud` claim value. The token request fails before it is sent if no issuer identifier is configured or if `audience` conflicts with it.
 
 WARNING: Keep the private key out of source control. Load it from a secret store or a file instead of inlining it in configuration files.
 
@@ -58,12 +58,12 @@ class KmsClientAssertionGenerator implements ClientAssertionGenerator {
 
 <1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, and sign them with the remote key named by `token.client-assertion.key-name`.
 
-Existing implementations of `ClientAssertionGenerator` must treat the second argument as the issuer identifier, not the token endpoint URL. The Java method descriptor is unchanged.
-
 The returned `Publisher` must be cold and emit the serialized signed JWT.
+
+NOTE: While `remote-signing-enabled` is `false` and a `private-key` is configured, the client signs with the local key and a `ClientAssertionGenerator` bean of the application named after the client is not used.
 
 == OpenID Connect clients
 
-api:security.oauth2.endpoint.token.request.DefaultTokenEndpointClient[] authenticates with a client assertion when the token endpoint supports `private_key_jwt` and a api:security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator[] bean named after the client exists. For OpenID Connect clients, the supported authentication methods come from the discovery document (`token_endpoint_auth_methods_supported`) unless `openid.token.authentication-method` is configured. Configure the client assertion under `token.client-assertion` as shown above.
+api:security.oauth2.endpoint.token.request.DefaultTokenEndpointClient[] authenticates with a client assertion when the token endpoint supports `private_key_jwt` and a api:security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator[] bean named after the client exists. For OpenID Connect clients, the supported authentication methods come from the discovery document (`token_endpoint_auth_methods_supported`) unless `openid.token.authentication-method` is configured. To sign with a local key, also set `token.authentication-method` to `private_key_jwt` and configure `token.client-assertion` as shown above, even when the token endpoint comes from the discovery document.
 
 include::{includedir}configurationProperties/io.micronaut.security.oauth2.configuration.OauthClientConfigurationProperties$TokenEndpointConfigurationProperties$ClientAssertionConfigurationProperties.adoc[]
