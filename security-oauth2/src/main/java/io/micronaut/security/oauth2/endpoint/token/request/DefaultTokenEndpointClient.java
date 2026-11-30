@@ -30,6 +30,7 @@ import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.LoadBalancerResolver;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.configuration.OauthConfigurationProperties;
 import io.micronaut.security.oauth2.configuration.OpenIdClientConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
@@ -83,6 +84,9 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     private final ConcurrentHashMap<String, HttpClient> tokenClients = new ConcurrentHashMap<>();
     private final Set<HttpClient> createdClients = ConcurrentHashMap.newKeySet();
     private final boolean ownsDefaultClient;
+    private final Set<String> clientsWarnedOfMissingClientAssertion = ConcurrentHashMap.newKeySet();
+    private final Set<String> clientsWarnedOfIgnoredGenerator = ConcurrentHashMap.newKeySet();
+    private final Set<String> clientsWarnedOfUnusedClientAssertion = ConcurrentHashMap.newKeySet();
 
     /**
      * @param beanContext The bean context
@@ -147,22 +151,40 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
 
     private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secure(MutableHttpRequest<G> request,
                                                                           TokenRequestContext<G, R> requestContext) {
+        OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
+        Optional<ClientAssertionConfiguration> clientAssertion = clientConfiguration.getToken()
+            .flatMap(SecureEndpointConfiguration::getClientAssertion);
         if (supportsPrivateKeyJwt(requestContext)) {
-            OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
-            Optional<ClientAssertionConfiguration> clientAssertion = clientConfiguration.getToken()
-                .flatMap(SecureEndpointConfiguration::getClientAssertion);
             Optional<ClientAssertionGenerator> clientAssertionGenerator = findClientAssertionGenerator(clientConfiguration, clientAssertion.orElse(null));
             if (clientAssertionGenerator.isPresent()) {
                 return secureRequestWithClientAssertion(request, requestContext, clientAssertionGenerator.get());
             }
             if (clientAssertion.isPresent()) {
-                return Mono.error(new ConfigurationException("OAuth client '" + clientConfiguration.getName()
-                    + "' configures token.client-assertion but no ClientAssertionGenerator named '" + clientConfiguration.getName()
-                    + "' is available. With remote-signing-enabled, provide that bean. Otherwise set token.authentication-method to private_key_jwt and add micronaut-security-jwt"));
+                return Mono.error(missingGeneratorException(clientConfiguration.getName(), clientAssertion.get()));
+            }
+        } else if (clientAssertion.isPresent()) {
+            String name = clientConfiguration.getName();
+            if (clientsWarnedOfUnusedClientAssertion.add(name) && LOG.isWarnEnabled()) {
+                LOG.warn("OAuth client '{}' configures {}token.client-assertion, but its token endpoint supports only {}, so no client assertion is sent. Set {}token.authentication-method (OAuth 2.0) or {}openid.token.authentication-method (OpenID Connect) to private_key_jwt",
+                    name, propertyPrefix(name), requestContext.getEndpoint().getAuthenticationMethodsSupported(), propertyPrefix(name), propertyPrefix(name));
             }
         }
         secureRequest(request, requestContext);
         return Mono.just(request);
+    }
+
+    private static ConfigurationException missingGeneratorException(String name, ClientAssertionConfiguration clientAssertion) {
+        if (clientAssertion.isRemoteSigningEnabled()) {
+            return new ConfigurationException("OAuth client '" + name + "' sets " + propertyPrefix(name)
+                + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator bean annotated @Named(\"" + name + "\") exists");
+        }
+        return new ConfigurationException("OAuth client '" + name + "' configures " + propertyPrefix(name)
+            + "token.client-assertion for local signing, but the local signer is not available: set " + propertyPrefix(name)
+            + "token.authentication-method to private_key_jwt and add the micronaut-security-jwt dependency");
+    }
+
+    private static String propertyPrefix(String clientName) {
+        return OauthConfigurationProperties.PREFIX + ".clients." + clientName + ".";
     }
 
     private <G, R extends TokenResponse> boolean supportsPrivateKeyJwt(TokenRequestContext<G, R> requestContext) {
@@ -184,11 +206,23 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         boolean localSigning = clientAssertion != null && !clientAssertion.isRemoteSigningEnabled();
         // findBean resolves a single candidate and returns empty when that candidate is disabled, for example the
         // local signing generator of a client using remote signing, so the enabled candidates are listed instead.
-        Collection<ClientAssertionGenerator> generators = beanContext.getBeansOfType(ClientAssertionGenerator.class,
-            Qualifiers.byName(clientConfiguration.getName()));
+        String name = clientConfiguration.getName();
+        Collection<ClientAssertionGenerator> generators = beanContext.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(name));
+        if (localSigning) {
+            warnOfIgnoredApplicationGenerators(name, generators);
+        }
         return generators.stream()
             .filter(generator -> generator instanceof LocalClientAssertionGenerator == localSigning)
             .findFirst();
+    }
+
+    private void warnOfIgnoredApplicationGenerators(String name, Collection<ClientAssertionGenerator> generators) {
+        for (ClientAssertionGenerator generator : generators) {
+            if (!(generator instanceof LocalClientAssertionGenerator) && clientsWarnedOfIgnoredGenerator.add(name) && LOG.isWarnEnabled()) {
+                LOG.warn("Ignoring ClientAssertionGenerator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
+                    generator.getClass().getName(), name, propertyPrefix(name));
+            }
+        }
     }
 
     private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secureRequestWithClientAssertion(MutableHttpRequest<G> request,
@@ -199,14 +233,14 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             .filter(SecureGrant.class::isInstance)
             .map(SecureGrant.class::cast);
         if (body.isEmpty()) {
-            return Mono.error(new IllegalStateException("private_key_jwt authentication of OAuth client [" + clientConfiguration.getName()
-                + "] requires a token request body implementing SecureGrant"));
+            return Mono.error(new IllegalStateException("private_key_jwt authentication of OAuth client '" + clientConfiguration.getName()
+                + "' requires a token request body implementing SecureGrant"));
         }
         if (LOG.isTraceEnabled()) {
             LOG.trace("Using private_key_jwt authentication. The client_id, client_assertion and client_assertion_type will be present in the body");
         }
         return Mono.defer(() -> Mono.from(clientAssertionGenerator.generateAssertion(clientConfiguration.getClientId(), resolveIssuerIdentifier(clientConfiguration))))
-            .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client assertion generated for OAuth client [" + clientConfiguration.getName() + "]")))
+            .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client assertion generated for OAuth client '" + clientConfiguration.getName() + "'")))
             .map(assertion -> {
                 SecureGrant grant = body.get();
                 grant.setClientId(clientConfiguration.getClientId());
@@ -222,14 +256,16 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         Optional<String> audience = clientConfiguration.getToken()
             .flatMap(SecureEndpointConfiguration::getClientAssertion)
             .flatMap(ClientAssertionConfiguration::getAudience);
+        String name = clientConfiguration.getName();
         if (issuerIdentifier.isPresent() && audience.isPresent() && !issuerIdentifier.get().equals(audience.get())) {
-            throw new ConfigurationException("OAuth client '" + clientConfiguration.getName()
-                + "' client-assertion.audience must match the OpenID issuer identifier");
+            throw new ConfigurationException("OAuth client '" + name + "': " + propertyPrefix(name) + "token.client-assertion.audience ["
+                + audience.get() + "] differs from the OpenID issuer identifier [" + issuerIdentifier.get() + "] (" + propertyPrefix(name)
+                + "openid.issuer-identifier, or openid.issuer). The values are compared exactly: remove audience or make them identical");
         }
         return issuerIdentifier.or(() -> audience)
             .filter(StringUtils::hasText)
-            .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientConfiguration.getName()
-                + "' uses private_key_jwt but no issuer identifier is configured; configure openid.issuer-identifier or token.client-assertion.audience"));
+            .orElseThrow(() -> new ConfigurationException("OAuth client '" + name + "' uses private_key_jwt but no issuer identifier is configured: configure "
+                + propertyPrefix(name) + "openid.issuer-identifier (OpenID Connect) or " + propertyPrefix(name) + "token.client-assertion.audience (OAuth 2.0)"));
     }
 
     /**
@@ -270,8 +306,12 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
                         body.setClientSecret(clientConfiguration.getClientSecret());
                     });
         } else {
-            if (authMethodsSupported.contains(AuthenticationMethods.PRIVATE_KEY_JWT) && LOG.isWarnEnabled()) {
-                LOG.warn("The token endpoint requires private_key_jwt authentication but no ClientAssertionGenerator bean is named [{}]. Only the client_id will be present in the body", clientConfiguration.getName());
+            String name = clientConfiguration.getName();
+            if (authMethodsSupported.contains(AuthenticationMethods.PRIVATE_KEY_JWT)) {
+                if (clientsWarnedOfMissingClientAssertion.add(name) && LOG.isWarnEnabled()) {
+                    LOG.warn("OAuth client '{}': the token endpoint requires private_key_jwt, but no client assertion is configured. Configure {}token.client-assertion.private-key, or set {}token.client-assertion.remote-signing-enabled and provide a ClientAssertionGenerator bean annotated @Named(\"{}\"). Sending only the client_id",
+                        name, propertyPrefix(name), propertyPrefix(name), name);
+                }
             } else if (LOG.isTraceEnabled()) {
                 LOG.trace("Unsupported or no authentication method. The client_id will be present in the body");
             }

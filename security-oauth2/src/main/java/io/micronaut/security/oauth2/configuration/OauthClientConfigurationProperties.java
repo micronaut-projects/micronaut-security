@@ -507,7 +507,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
         }
 
         /**
-         * Sets the client assertion configuration used for {@code private_key_jwt} client authentication.
+         * Sets the client assertion configuration used for private_key_jwt client authentication.
          *
          * @param clientAssertion The client assertion configuration
          * @since 5.5.4
@@ -538,7 +538,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The PEM-encoded private key (PKCS#8, PKCS#1 or SEC1), or a {@code classpath:} or {@code file:} resource containing it, used to sign the client assertion. Only used when {@code remote-signing-enabled} is false.
+             * The PEM-encoded private key (PKCS#8, PKCS#1 or SEC1), or a classpath: or file: resource containing it, used to sign the client assertion. Local signing only: not used when remote-signing-enabled is true.
              *
              * @param privateKey The PEM-encoded private key or resource path
              */
@@ -552,7 +552,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The JWT {@code kid} header value used when signing with a local private key.
+             * The JWT kid header value of the client assertion. Local signing only: an application ClientAssertionGenerator sets its own headers.
              *
              * @param keyId The key identifier
              */
@@ -566,7 +566,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The name of the key held by the remote signer. Only used when {@code remote-signing-enabled} is true.
+             * The name of the key held by the remote signer, for the application ClientAssertionGenerator to read. Micronaut Security does not read it. Only meaningful when remote-signing-enabled is true.
              *
              * @param keyName The remote key name
              */
@@ -581,7 +581,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The JWS algorithm used to sign the client assertion. RSA (RS*, PS*) and EC (ES*) algorithms are supported. Default value (RS256).
+             * The JWS algorithm used to sign the client assertion. RSA (RS*, PS*) and EC (ES*) algorithms are supported. Local signing only. Default value (RS256).
              *
              * @param algorithm The algorithm
              */
@@ -596,7 +596,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The lifetime of the client assertion. Default value (60s).
+             * The lifetime of the client assertion. It must be positive. Local signing only. Default value (60s).
              *
              * @param lifetime The client assertion lifetime
              */
@@ -610,9 +610,9 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The authorization server's issuer identifier used as the sole audience ({@code aud} claim).
-             * Defaults to the OpenID issuer identifier. Required for non-OpenID clients.
-             * When both are configured, they must match exactly.
+             * The authorization server's issuer identifier used as the sole audience (aud claim) of the client assertion.
+             * Required for OAuth 2.0 clients. For OpenID Connect clients it defaults to openid.issuer-identifier, or openid.issuer;
+             * when both are configured, they must be identical.
              *
              * @param audience The audience
              */
@@ -626,7 +626,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * Whether the client assertion is signed by an application-provided {@code ClientAssertionGenerator} bean named after the client (for example backed by a KMS or HSM) instead of {@code private-key}. Default value (false).
+             * Whether the client assertion is signed by an application ClientAssertionGenerator bean named after the client (for example backed by a KMS or HSM) instead of private-key. While it is false, such a bean is not used. Default value (false).
              *
              * @param remoteSigningEnabled Whether remote signing is enabled
              */

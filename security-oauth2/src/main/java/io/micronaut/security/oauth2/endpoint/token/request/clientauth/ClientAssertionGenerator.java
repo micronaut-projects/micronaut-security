@@ -23,6 +23,10 @@ import org.reactivestreams.Publisher;
  * <p>Implementations are qualified with {@code @Named} matching the OAuth 2.0 client name
  * (for example {@code @Named("my-client")}) to associate them with an OAuth 2.0 client configuration.</p>
  *
+ * <p>An application generator is used only when {@code token.client-assertion.remote-signing-enabled} is {@code true},
+ * or when the client configures no {@code token.client-assertion}. While a client signs with
+ * {@code token.client-assertion.private-key}, its application generator is ignored, and a warning is logged.</p>
+ *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Profile for OAuth 2.0 Client Authentication</a>
  * @see <a href="https://www.rfc-editor.org/rfc/rfc10070.html#section-4">RFC 10070 - Updates to OAuth 2.0 JWT Client Authentication and Assertion-Based Authorization Grants</a>
  * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication">OpenID Connect Client Authentication</a>

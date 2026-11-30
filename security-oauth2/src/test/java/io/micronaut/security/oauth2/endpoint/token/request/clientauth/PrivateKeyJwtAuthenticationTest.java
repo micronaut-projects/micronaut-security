@@ -1,5 +1,9 @@
 package io.micronaut.security.oauth2.endpoint.token.request.clientauth;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nimbusds.jose.JWSVerifier;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
@@ -29,6 +33,7 @@ import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfig
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.DefaultSecureEndpoint;
 import io.micronaut.security.oauth2.endpoint.SecureEndpoint;
+import io.micronaut.security.oauth2.endpoint.token.request.DefaultTokenEndpointClient;
 import io.micronaut.security.oauth2.endpoint.token.request.TokenEndpointClient;
 import io.micronaut.security.oauth2.endpoint.token.request.context.AbstractTokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.request.context.ClientCredentialsTokenRequestContext;
@@ -48,6 +53,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.math.BigInteger;
@@ -322,7 +328,7 @@ class PrivateKeyJwtAuthenticationTest {
             config.put(PREFIX + "openid.token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
-                assertTrue(e.getMessage().contains("must match the OpenID issuer identifier"));
+                assertTrue(e.getMessage().contains("token.client-assertion.audience [" + ISSUER_IDENTIFIER + "] differs from the OpenID issuer identifier [" + ISSUER_IDENTIFIER + "/]"), e.getMessage());
                 assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
             }
         }
@@ -419,7 +425,13 @@ class PrivateKeyJwtAuthenticationTest {
             config.put(PREFIX + "token.client-assertion.private-key", "ignored");
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 assertTrue(ctx.findBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).isEmpty());
-                assertTokenResponse(ctx);
+                List<String> warnings = warnings(() -> {
+                    assertTokenResponse(ctx);
+                    assertForcedTokenResponse(ctx);
+                });
+                assertEquals(1, warnings.size(), "warned once per client: " + warnings);
+                assertTrue(warnings.getFirst().contains("configures " + PREFIX + "token.client-assertion, but its token endpoint supports only [client_secret_basic], so no client assertion is sent"), warnings.getFirst());
+                assertTrue(warnings.getFirst().contains("Set " + PREFIX + "token.authentication-method (OAuth 2.0) or " + PREFIX + "openid.token.authentication-method (OpenID Connect) to private_key_jwt"), warnings.getFirst());
                 CapturedRequest request = captured(authServer);
                 assertNotNull(request.authorization());
                 assertTrue(request.authorization().startsWith("Basic "));
@@ -483,7 +495,7 @@ class PrivateKeyJwtAuthenticationTest {
                     clientConfiguration.getTokenEndpoint(), clientConfiguration);
                 Publisher<TokenResponse> response = assertDoesNotThrow(() -> ctx.getBean(TokenEndpointClient.class).sendRequest(requestContext));
                 ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(response).block());
-                assertTrue(e.getMessage().contains("configures token.client-assertion but no ClientAssertionGenerator named 'jwt-client' is available"));
+                assertTrue(e.getMessage().contains(PREFIX + "token.client-assertion.remote-signing-enabled, but no ClientAssertionGenerator bean annotated @Named(\"jwt-client\") exists"), e.getMessage());
                 assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
             }
         }
@@ -528,7 +540,12 @@ class PrivateKeyJwtAuthenticationTest {
             Map<String, Object> config = privateKeyJwtConfig(authServer);
             config.remove(PREFIX + "token.client-assertion.audience");
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
-                assertTokenResponse(ctx);
+                List<String> warnings = warnings(() -> {
+                    assertTokenResponse(ctx);
+                    assertForcedTokenResponse(ctx);
+                });
+                assertEquals(1, warnings.size(), "warned once per client: " + warnings);
+                assertTrue(warnings.getFirst().contains("no client assertion is configured. Configure " + PREFIX + "token.client-assertion.private-key"), warnings.getFirst());
                 CapturedRequest request = captured(authServer);
                 assertNull(request.authorization());
                 assertEquals(CLIENT_ID, request.form().get(SecureGrant.KEY_CLIENT_ID));
@@ -536,6 +553,72 @@ class PrivateKeyJwtAuthenticationTest {
                 assertFalse(request.form().containsKey(SecureGrant.KEY_CLIENT_SECRET));
             }
         }
+    }
+
+    @Test
+    void localSigningWithoutLocalSignerFailsBeforeSendingRequest() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = openIdConfig(authServer);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                ConfigurationException e = assertThrows(ConfigurationException.class, () -> assertTokenResponse(ctx));
+                assertTrue(e.getMessage().contains("token.client-assertion for local signing, but the local signer is not available: set "
+                    + PREFIX + "token.authentication-method to private_key_jwt"), e.getMessage());
+                assertNull(authServer.getApplicationContext().getBean(TokenController.class).last);
+            }
+        }
+    }
+
+    @Test
+    void openIdClientAsDocumentedInTheGuide() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = openIdConfig(authServer);
+            config.put(PREFIX + "token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
+            config.put(PREFIX + "token.client-assertion.algorithm", "ES256");
+            config.put(PREFIX + "token.client-assertion.key-id", "kid-fixture");
+            config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+                CapturedRequest request = captured(authServer);
+                assertPrivateKeyJwtRequest(request);
+                SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                assertEquals(List.of(ISSUER_IDENTIFIER), jwt.getJWTClaimsSet().getAudience());
+                assertTrue(jwt.verify(new ECDSAVerifier((ECPublicKey) keyPair.getPublic())));
+            }
+        }
+    }
+
+    /**
+     * An OpenID Connect client without token.* properties. The discovery document is replaced by openid.* properties.
+     */
+    private static Map<String, Object> openIdConfig(EmbeddedServer authServer) {
+        Map<String, Object> config = new HashMap<>();
+        config.put(PREFIX + "client-id", CLIENT_ID);
+        config.put(PREFIX + "grant-type", "client_credentials");
+        config.put(PREFIX + "openid.fetch-configuration", false);
+        config.put(PREFIX + "openid.issuer", ISSUER_IDENTIFIER);
+        config.put(PREFIX + "openid.token.url", tokenUrl(authServer));
+        config.put(PREFIX + "openid.token.authentication-method", AuthenticationMethods.PRIVATE_KEY_JWT);
+        return config;
+    }
+
+    private static List<String> warnings(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultTokenEndpointClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .map(ILoggingEvent::getFormattedMessage)
+            .toList();
     }
 
     @Test
@@ -624,7 +707,13 @@ class PrivateKeyJwtAuthenticationTest {
             config.put(PREFIX + "token.client-assertion.private-key", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
             try (ApplicationContext ctx = ApplicationContext.run(config)) {
                 assertEquals(2, ctx.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT)).size());
-                assertTokenResponse(ctx);
+                List<String> warnings = warnings(() -> {
+                    assertTokenResponse(ctx);
+                    assertForcedTokenResponse(ctx);
+                });
+                assertEquals(1, warnings.size(), "warned once per client: " + warnings);
+                assertTrue(warnings.getFirst().startsWith("Ignoring ClientAssertionGenerator "), warnings.getFirst());
+                assertTrue(warnings.getFirst().contains(PREFIX + "token.client-assertion.remote-signing-enabled is false"), warnings.getFirst());
                 CapturedRequest request = captured(authServer);
                 assertPrivateKeyJwtRequest(request);
                 SignedJWT jwt = SignedJWT.parse(request.form().get(SecureGrant.KEY_CLIENT_ASSERTION));
@@ -723,6 +812,16 @@ class PrivateKeyJwtAuthenticationTest {
     private static void assertTokenResponse(ApplicationContext ctx) {
         ClientCredentialsClient client = ctx.getBean(ClientCredentialsClient.class, Qualifiers.byName(CLIENT));
         TokenResponse response = Mono.from(client.requestToken()).block();
+        assertNotNull(response);
+        assertEquals(ACCESS_TOKEN, response.getAccessToken());
+    }
+
+    /**
+     * Requests a new token, bypassing the token cache of the client credentials client, so that a token request is sent.
+     */
+    private static void assertForcedTokenResponse(ApplicationContext ctx) {
+        ClientCredentialsClient client = ctx.getBean(ClientCredentialsClient.class, Qualifiers.byName(CLIENT));
+        TokenResponse response = Mono.from(client.requestToken(true)).block();
         assertNotNull(response);
         assertEquals(ACCESS_TOKEN, response.getAccessToken());
     }
