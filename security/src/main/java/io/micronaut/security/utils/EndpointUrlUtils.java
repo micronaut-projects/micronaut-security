@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Checks the endpoint urls of an identity provider set in configuration, and renders them for error and log messages.
@@ -40,6 +41,7 @@ public final class EndpointUrlUtils {
 
     private static final String REDACTED_USER_INFO = "***";
     private static final String SCHEME_SEPARATOR = "://";
+    private static final Pattern SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*");
 
     private EndpointUrlUtils() {
     }
@@ -78,8 +80,57 @@ public final class EndpointUrlUtils {
      * @return Whether the value parses as a url with a scheme
      */
     public static boolean hasScheme(@Nullable String value) {
+        return scheme(value) != null;
+    }
+
+    /**
+     * Advice to fix a url which is not an absolute {@code http} or {@code https} url, as a sentence without its final period.
+     * <ul>
+     *     <li>Without a scheme, such as {@code idp.example.com/token}: set a url which starts with {@code https://}.</li>
+     *     <li>With an {@code http} or {@code https} scheme but no host, such as {@code https:///token}: put the host after the scheme.</li>
+     *     <li>With another scheme and {@code ://}, such as {@code htps://idp.example.com}: the scheme is not http or https.</li>
+     *     <li>With another scheme and no {@code ://}, such as {@code localhost:8080/token}: the part before {@code :} is read as
+     *     the scheme, not as a host name.</li>
+     * </ul>
+     * Where it helps, the advice ends with an example made of {@code https://} followed by the value. A scheme is shown only
+     * when it is shown in {@link #sanitize(String)} too, so that redacted credentials are not echoed.
+     *
+     * @param value A configured url which is not an absolute {@code http} or {@code https} url
+     * @return The advice
+     */
+    @NonNull
+    public static String advice(@Nullable String value) {
+        String scheme = scheme(value);
+        String setUrl = "Set a URL which starts with https:// (or http://)";
+        if (scheme == null) {
+            return setUrl + example(value);
+        }
+        String lowerCaseScheme = scheme.toLowerCase(Locale.ROOT);
+        if (lowerCaseScheme.equals("http") || lowerCaseScheme.equals("https")) {
+            return "Put the host name after " + lowerCaseScheme + SCHEME_SEPARATOR;
+        }
+        boolean schemeShown = sanitize(value).startsWith(scheme + ":");
+        if (value.contains(SCHEME_SEPARATOR)) {
+            return (schemeShown ? "The scheme [" + scheme + "] is not http or https. " : "The scheme is not http or https. ") + setUrl;
+        }
+        return (schemeShown
+            ? "It is read as a URL with the scheme [" + scheme + "], not as a host name. "
+            : "It is read as a URL with a scheme other than http or https. ") + setUrl + example(value);
+    }
+
+    /**
+     * @param value A configured url
+     * @return The scheme the value parses with, or {@code null} if it has none or cannot be parsed
+     */
+    @Nullable
+    public static String scheme(@Nullable String value) {
         URI uri = parse(value);
-        return uri != null && uri.getScheme() != null;
+        return uri == null ? null : uri.getScheme();
+    }
+
+    @NonNull
+    private static String example(@Nullable String value) {
+        return canPrefixWithHttps(value) ? ", for example [https://" + sanitize(value) + "]" : "";
     }
 
     /**
@@ -122,12 +173,17 @@ public final class EndpointUrlUtils {
 
     @NonNull
     private static String redactUserInfo(@NonNull String value) {
+        // the authority follows "<scheme>://" only when what precedes the first "://" is a scheme
         int schemeSeparator = value.indexOf(SCHEME_SEPARATOR);
-        int authorityStart = schemeSeparator < 0 ? 0 : schemeSeparator + SCHEME_SEPARATOR.length();
+        boolean schemePrefix = schemeSeparator > 0 && SCHEME.matcher(value.substring(0, schemeSeparator)).matches();
+        int authorityStart = schemePrefix ? schemeSeparator + SCHEME_SEPARATOR.length() : 0;
+        // with a "://" which does not follow a scheme, such as 1http://user:password@host, a '/' does not end the
+        // credentials: redact up to the last '@' before the query or the fragment
+        boolean slashEndsAuthority = schemePrefix || schemeSeparator < 0;
         int authorityEnd = value.length();
         for (int i = authorityStart; i < value.length(); i++) {
             char c = value.charAt(i);
-            if (c == '/' || c == '?' || c == '#') {
+            if ((c == '/' && slashEndsAuthority) || c == '?' || c == '#') {
                 authorityEnd = i;
                 break;
             }

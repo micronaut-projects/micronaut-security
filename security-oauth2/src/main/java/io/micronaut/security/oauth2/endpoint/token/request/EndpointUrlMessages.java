@@ -57,15 +57,13 @@ final class EndpointUrlMessages {
      */
     static final String OPENID_AUTHORIZATION_URL = "openid.authorization.url";
 
-    private static final String SET_A_URL = "Set a URL which starts with https:// (or http://)";
-
     private EndpointUrlMessages() {
     }
 
     /**
      * Describes a setting of a client. For a client bound from configuration, it is the property name, for example
      * {@code micronaut.security.oauth2.clients.<name>.token.url}. Otherwise, for example for a client created with
-     * {@code OauthClientConfigurationBuilder}, there is no property to name.
+     * {@code OauthClientConfiguration.builder()}, there is no property to name.
      *
      * @param clientConfiguration The client configuration
      * @param setting The setting relative to the client, for example {@code token.url} or {@code openid.token.url}
@@ -76,7 +74,7 @@ final class EndpointUrlMessages {
         if (clientConfiguration instanceof OauthClientConfigurationProperties) {
             return OauthConfigurationProperties.PREFIX + ".clients." + clientConfiguration.getName() + "." + setting;
         }
-        return "the " + setting + " setting of the client configuration";
+        return "the " + setting + " of the client configuration created in code";
     }
 
     /**
@@ -87,15 +85,9 @@ final class EndpointUrlMessages {
      */
     @NonNull
     static String relativeTokenUrl(@NonNull String value, @NonNull String clientName, @NonNull String source) {
-        String shown = EndpointUrlUtils.sanitize(value);
-        StringBuilder sb = new StringBuilder("Invalid token endpoint URL [").append(shown)
-            .append("] for OAuth 2.0 client [").append(clientName).append("] (").append(source)
-            .append("): the URL has no scheme, so the request cannot be sent to any host. Set an absolute URL which starts with https:// (or http://)");
-        appendExample(sb, value, shown);
-        return sb.append(". A URL without a scheme is only valid as a path relative to ")
-            .append(servicesUrl(clientName))
-            .append(", which is not configured.")
-            .toString();
+        return "Invalid token endpoint URL [" + EndpointUrlUtils.sanitize(value) + "] for OAuth 2.0 client [" + clientName + "] (" + source
+            + "): the URL has no scheme, so the request cannot be sent to any host. " + EndpointUrlUtils.advice(value)
+            + ". A URL without a scheme is only valid as a path relative to " + servicesUrl(clientName) + ", which is not configured.";
     }
 
     /**
@@ -106,15 +98,14 @@ final class EndpointUrlMessages {
      */
     @NonNull
     static String invalidTokenUrl(@NonNull String value, @NonNull String clientName, @NonNull String source) {
-        String shown = EndpointUrlUtils.sanitize(value);
-        StringBuilder sb = new StringBuilder("Invalid token endpoint URL [").append(shown)
-            .append("] for OAuth 2.0 client [").append(clientName).append("] (").append(source)
-            .append("): it is not an absolute http or https URL with a host. ").append(SET_A_URL);
-        appendExample(sb, value, shown);
-        return sb.append('.').toString();
+        return "Invalid token endpoint URL [" + EndpointUrlUtils.sanitize(value) + "] for OAuth 2.0 client [" + clientName + "] (" + source
+            + "): it is not an absolute http or https URL with a host. " + EndpointUrlUtils.advice(value) + ".";
     }
 
     /**
+     * The advice to configure the named service is given only for a value which starts with {@code /}: a value such as
+     * {@code idp.example.com/token} would be resolved to the path {@code /idp.example.com/token} of the service.
+     *
      * @param value The configured token endpoint url
      * @param clientName The OAuth 2.0 client name
      * @param setting The setting which holds the url
@@ -122,9 +113,11 @@ final class EndpointUrlMessages {
      */
     @NonNull
     static String tokenUrlWarning(@NonNull String value, @NonNull String clientName, @NonNull String setting) {
+        String services = value.startsWith("/")
+            ? ", or configure " + servicesUrl(clientName) + " if the value is meant as a relative path"
+            : "";
         return "OAuth 2.0 client [" + clientName + "]: " + setting + " is set to [" + EndpointUrlUtils.sanitize(value)
-            + "], which is not an absolute http or https URL. Token requests will fail. " + SET_A_URL
-            + ", or configure " + servicesUrl(clientName) + " if the value is meant as a relative path.";
+            + "], which is not an absolute http or https URL. Token requests will fail. " + EndpointUrlUtils.advice(value) + services + ".";
     }
 
     /**
@@ -135,19 +128,14 @@ final class EndpointUrlMessages {
      */
     @NonNull
     static String authorizationUrlWarning(@NonNull String value, @NonNull String clientName, @NonNull String setting) {
+        String why = EndpointUrlUtils.hasScheme(value) ? "" : ": the browser resolves a URL without a scheme against this application";
         return "OAuth 2.0 client [" + clientName + "]: " + setting + " is set to [" + EndpointUrlUtils.sanitize(value)
-            + "], which is not an absolute http or https URL. The browser would resolve the login redirect against this application instead of the provider. "
-            + SET_A_URL + ".";
+            + "], which is not an absolute http or https URL. The login redirect will not reach the provider" + why + ". "
+            + EndpointUrlUtils.advice(value) + ".";
     }
 
     @NonNull
     private static String servicesUrl(@NonNull String clientName) {
         return "micronaut.http.services." + clientName + ".url";
-    }
-
-    private static void appendExample(@NonNull StringBuilder sb, @NonNull String value, @NonNull String shown) {
-        if (EndpointUrlUtils.canPrefixWithHttps(value)) {
-            sb.append(", for example [https://").append(shown).append(']');
-        }
     }
 }

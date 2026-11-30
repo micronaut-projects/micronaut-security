@@ -70,7 +70,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
             assertTrue(ctx.isRunning());
             assertEquals(List.of("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [idp.example.com/oauth/token], "
                 + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
-                + "or configure micronaut.http.services.acme.url if the value is meant as a relative path."), warnings());
+                + "for example [https://idp.example.com/oauth/token]."), warnings());
             HttpClientCreations creations = ctx.getBean(HttpClientCreations.class);
             assertEquals(0, creations.count.get(), "the check must not create an HTTP client");
 
@@ -109,8 +109,11 @@ class OauthClientEndpointUrlsStartupCheckTest {
         Map<String, Object> config = config(Map.of("token.url", "localhost:8080/token"));
         config.put("micronaut.http.services.acme.url", "https://idp.example.com");
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
-            assertEquals(1, warnings().size(), warnings().toString());
-            assertTrue(warnings().get(0).contains("token.url is set to [localhost:8080/token]"));
+            // configuring the service does not help: the value is read as a url with the scheme localhost
+            assertEquals(List.of("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [localhost:8080/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. "
+                + "It is read as a URL with the scheme [localhost], not as a host name. "
+                + "Set a URL which starts with https:// (or http://), for example [https://localhost:8080/token]."), warnings());
         }
     }
 
@@ -145,8 +148,9 @@ class OauthClientEndpointUrlsStartupCheckTest {
             List<String> warnings = warnings();
             assertEquals(4, warnings.size(), warnings.toString());
             assertTrue(warnings.contains("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.authorization.url is set to [idp.example.com/oauth/authorize], "
-                + "which is not an absolute http or https URL. The browser would resolve the login redirect against this application instead of the provider. "
-                + "Set a URL which starts with https:// (or http://)."), warnings.toString());
+                + "which is not an absolute http or https URL. The login redirect will not reach the provider: "
+                + "the browser resolves a URL without a scheme against this application. "
+                + "Set a URL which starts with https:// (or http://), for example [https://idp.example.com/oauth/authorize]."), warnings.toString());
             assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.openid.authorization.url is set to [/authorize], ")), warnings.toString());
             assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.openid.token.url is set to [localhost:8080/token], ")), warnings.toString());
             assertTrue(warnings.stream().anyMatch(w -> w.startsWith("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [idp.example.com/oauth/token], ")), warnings.toString());
@@ -158,7 +162,7 @@ class OauthClientEndpointUrlsStartupCheckTest {
         Map<String, Object> config = new HashMap<>();
         config.put("spec.name", SPEC_NAME);
         config.put("micronaut.security.oauth2.clients.myProvider.client-id", "client-id-fixture");
-        config.put("micronaut.security.oauth2.clients.myProvider.token.url", "idp.example.com/oauth/token");
+        config.put("micronaut.security.oauth2.clients.myProvider.token.url", "/oauth/token");
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             assertEquals(1, warnings().size(), warnings().toString());
             assertTrue(warnings().get(0).startsWith("OAuth 2.0 client [my-provider]: micronaut.security.oauth2.clients.my-provider.token.url is set to"), warnings().get(0));
@@ -214,6 +218,29 @@ class OauthClientEndpointUrlsStartupCheckTest {
     }
 
     @Test
+    void relativePathAdvisesTheNamedService() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "/oauth/token")))) {
+            assertEquals(List.of("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [/oauth/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
+                + "or configure micronaut.http.services.acme.url if the value is meant as a relative path."), warnings());
+        }
+    }
+
+    @Test
+    void otherSchemeAndMissingHostAreExplained() {
+        try (ApplicationContext ctx = ApplicationContext.run(config(Map.of(
+            "token.url", "htps://idp.example.com/oauth/token",
+            "authorization.url", "https:///oauth/authorize")))) {
+            List<String> warnings = warnings();
+            assertTrue(warnings.contains("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.token.url is set to [htps://idp.example.com/oauth/token], "
+                + "which is not an absolute http or https URL. Token requests will fail. "
+                + "The scheme [htps] is not http or https. Set a URL which starts with https:// (or http://)."), warnings.toString());
+            assertTrue(warnings.contains("OAuth 2.0 client [acme]: micronaut.security.oauth2.clients.acme.authorization.url is set to [https:///oauth/authorize], "
+                + "which is not an absolute http or https URL. The login redirect will not reach the provider. Put the host name after https://."), warnings.toString());
+        }
+    }
+
+    @Test
     void underscoreHostIsNotReported() {
         try (ApplicationContext ctx = ApplicationContext.run(config(Map.of("token.url", "http://keycloak_1:8080/oauth/token")))) {
             assertEquals(List.of(), warnings());
@@ -246,11 +273,12 @@ class OauthClientEndpointUrlsStartupCheckTest {
         DefaultTokenEndpointClient tokenEndpointClient = new DefaultTokenEndpointClient(beanContext, new DefaultHttpClientConfiguration());
         new OauthClientEndpointUrlsStartupCheck(List.of(failing, built), () -> tokenEndpointClient, beanContext).onApplicationEvent(null);
         assertEquals(List.of(
-            "OAuth 2.0 client [built]: the token.url setting of the client configuration is set to [idp.example.com/oauth/token], "
+            "OAuth 2.0 client [built]: the token.url of the client configuration created in code is set to [idp.example.com/oauth/token], "
                 + "which is not an absolute http or https URL. Token requests will fail. Set a URL which starts with https:// (or http://), "
-                + "or configure micronaut.http.services.built.url if the value is meant as a relative path.",
-            "OAuth 2.0 client [built]: the authorization.url setting of the client configuration is set to [/oauth/authorize], "
-                + "which is not an absolute http or https URL. The browser would resolve the login redirect against this application instead of the provider. "
+                + "for example [https://idp.example.com/oauth/token].",
+            "OAuth 2.0 client [built]: the authorization.url of the client configuration created in code is set to [/oauth/authorize], "
+                + "which is not an absolute http or https URL. The login redirect will not reach the provider: "
+                + "the browser resolves a URL without a scheme against this application. "
                 + "Set a URL which starts with https:// (or http://)."), warnings());
     }
 

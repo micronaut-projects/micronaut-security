@@ -40,7 +40,7 @@ class ClientCredentialsTokenUrlErrorTest {
             assertNotNull(configurationException, () -> "expected a ConfigurationException in the cause chain of " + e);
             assertEquals("Invalid token endpoint URL [foo.bar/token] for OAuth 2.0 client [companyauthserver] "
                     + "(micronaut.security.oauth2.clients.companyauthserver.token.url): the URL has no scheme, so the request cannot be sent to any host. "
-                    + "Set an absolute URL which starts with https:// (or http://), for example [https://foo.bar/token]. "
+                    + "Set a URL which starts with https:// (or http://), for example [https://foo.bar/token]. "
                     + "A URL without a scheme is only valid as a path relative to micronaut.http.services.companyauthserver.url, which is not configured.",
                 configurationException.getMessage());
             assertInstanceOf(NoAvailableServiceException.class, configurationException.getCause());

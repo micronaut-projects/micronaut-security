@@ -55,7 +55,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
             assertEquals("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [acme] "
                     + "(micronaut.security.oauth2.clients.acme.token.url): the URL has no scheme, so the request cannot be sent to any host. "
-                    + "Set an absolute URL which starts with https:// (or http://), for example [https://idp.example.com/oauth/token]. "
+                    + "Set a URL which starts with https:// (or http://), for example [https://idp.example.com/oauth/token]. "
                     + "A URL without a scheme is only valid as a path relative to micronaut.http.services.acme.url, which is not configured.",
                 e.getMessage());
             assertInstanceOf(NoAvailableServiceException.class, e.getCause());
@@ -68,7 +68,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
             assertEquals("Invalid token endpoint URL [/oauth/token] for OAuth 2.0 client [acme] "
                     + "(micronaut.security.oauth2.clients.acme.token.url): the URL has no scheme, so the request cannot be sent to any host. "
-                    + "Set an absolute URL which starts with https:// (or http://). "
+                    + "Set a URL which starts with https:// (or http://). "
                     + "A URL without a scheme is only valid as a path relative to micronaut.http.services.acme.url, which is not configured.",
                 e.getMessage());
         }
@@ -80,6 +80,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
             assertEquals("Invalid token endpoint URL [localhost:8080/token] for OAuth 2.0 client [acme] "
                     + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
+                    + "It is read as a URL with the scheme [localhost], not as a host name. "
                     + "Set a URL which starts with https:// (or http://), for example [https://localhost:8080/token].",
                 e.getMessage());
             // Micronaut HTTP Client 5.2 fails with a NullPointerException for an opaque url; NoHostException is the documented failure
@@ -93,7 +94,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
             assertEquals("Invalid token endpoint URL [https:///oauth/token] for OAuth 2.0 client [acme] "
                     + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
-                    + "Set a URL which starts with https:// (or http://).",
+                    + "Put the host name after https://.",
                 e.getMessage());
             assertInstanceOf(NoHostException.class, e.getCause());
         }
@@ -105,7 +106,10 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ConfigurationException e = assertConfigurationException(ctx, tokenEndpoint(ctx));
             assertFalse(e.getMessage().contains("fixture-password"), e.getMessage());
             assertFalse(e.getMessage().contains("user:"), e.getMessage());
-            assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [***@idp.example.com/token] for OAuth 2.0 client [acme]"), e.getMessage());
+            assertEquals("Invalid token endpoint URL [***@idp.example.com/token] for OAuth 2.0 client [acme] "
+                    + "(micronaut.security.oauth2.clients.acme.token.url): it is not an absolute http or https URL with a host. "
+                    + "It is read as a URL with a scheme other than http or https. Set a URL which starts with https:// (or http://).",
+                e.getMessage());
         }
     }
 
@@ -140,7 +144,7 @@ class DefaultTokenEndpointClientUrlErrorTest {
             ClientCredentialsTokenRequestContext context = new ClientCredentialsTokenRequestContext("read", clientConfiguration.getTokenEndpoint(), clientConfiguration);
             ConfigurationException e = assertThrows(ConfigurationException.class, () -> Mono.from(client.sendRequest(context)).block());
             assertTrue(e.getMessage().startsWith("Invalid token endpoint URL [idp.example.com/oauth/token] for OAuth 2.0 client [built] "
-                + "(the token.url setting of the client configuration): "), e.getMessage());
+                + "(the token.url of the client configuration created in code): "), e.getMessage());
         }
     }
 

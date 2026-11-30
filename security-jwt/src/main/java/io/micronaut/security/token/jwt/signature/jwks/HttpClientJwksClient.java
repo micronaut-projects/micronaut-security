@@ -114,8 +114,9 @@ public class HttpClientJwksClient implements JwksClient {
     /**
      * A JWKS url which is not an absolute {@code http} or {@code https} url makes the HTTP client fail with an exception
      * which does not name the url, for example {@code NoAvailableServiceException: No available services for ID: Load
-     * balancer contains no servers}. This method describes such a failure, for the log; the failure itself is not changed. Any other failure, such as a connection failure
-     * to an absolute url, or a failure while a relative url is resolved against a named service, is not described.
+     * balancer contains no servers}. This method describes such a failure, for the log; the failure itself is not changed.
+     * Any other failure, such as a connection failure to an absolute url, or a failure while a relative url is resolved
+     * against a named service, is not described.
      *
      * @param error The failure of the JWKS request
      * @param providerName The provider name
@@ -134,13 +135,13 @@ public class HttpClientJwksClient implements JwksClient {
         if (!causedByUrl) {
             return null;
         }
-        boolean hasScheme = EndpointUrlUtils.hasScheme(url);
         StringBuilder sb = new StringBuilder("Invalid JWKS URL [").append(EndpointUrlUtils.sanitize(url)).append(']');
         if (providerName != null) {
             sb.append(" for provider [").append(providerName).append(']');
         }
-        sb.append(": it is not an absolute http or https URL. Set a URL which starts with https:// (or http://)");
-        if (!hasScheme && providerName != null) {
+        sb.append(": it is not an absolute http or https URL. ").append(EndpointUrlUtils.advice(url));
+        // a value such as example.com/keys would be resolved to the path /example.com/keys of the service
+        if (providerName != null && url.startsWith("/")) {
             sb.append(", or configure micronaut.http.services.").append(providerName).append(".url if the value is meant as a relative path");
         }
         return sb.append('.').toString();

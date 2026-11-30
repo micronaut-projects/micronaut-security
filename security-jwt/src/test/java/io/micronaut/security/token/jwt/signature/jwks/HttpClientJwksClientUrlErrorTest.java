@@ -64,7 +64,7 @@ class HttpClientJwksClientUrlErrorTest {
             // the failure is not changed: the hint is logged
             assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("idp", "example.com/keys")).block());
             assertEquals("Invalid JWKS URL [example.com/keys] for provider [idp]: it is not an absolute http or https URL. "
-                + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
+                + "Set a URL which starts with https:// (or http://), for example [https://example.com/keys].",
                 single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
         }
     }
@@ -74,7 +74,8 @@ class HttpClientJwksClientUrlErrorTest {
         try (ApplicationContext ctx = ApplicationContext.run()) {
             JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
             assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load(null, "example.com/keys")).block());
-            assertEquals("Invalid JWKS URL [example.com/keys]: it is not an absolute http or https URL. Set a URL which starts with https:// (or http://).",
+            assertEquals("Invalid JWKS URL [example.com/keys]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://), for example [https://example.com/keys].",
                 single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
         }
     }
@@ -87,7 +88,9 @@ class HttpClientJwksClientUrlErrorTest {
             // Micronaut HTTP Client 5.2 fails with a NullPointerException for an opaque url; NoHostException is the documented failure
             assertTrue(e instanceof NullPointerException || e instanceof NoHostException, e.toString());
             assertEquals("Invalid JWKS URL [localhost:8080/keys] for provider [idp]: it is not an absolute http or https URL. "
-                + "Set a URL which starts with https:// (or http://).", single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
+                + "It is read as a URL with the scheme [localhost], not as a host name. "
+                + "Set a URL which starts with https:// (or http://), for example [https://localhost:8080/keys].",
+                single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
         }
     }
 
@@ -103,7 +106,7 @@ class HttpClientJwksClientUrlErrorTest {
             assertTrue(result.isEmpty());
             ILoggingEvent event = single(Level.ERROR);
             assertEquals("Invalid JWKS URL [https:///keys] for provider [idp]: it is not an absolute http or https URL. "
-                + "Set a URL which starts with https:// (or http://).", event.getFormattedMessage());
+                + "Put the host name after https://.", event.getFormattedMessage());
             assertEquals(NoHostException.class.getName(), event.getThrowableProxy().getClassName());
         }
     }
@@ -116,11 +119,22 @@ class HttpClientJwksClientUrlErrorTest {
             // the cache-backed fetcher answers an empty JWK Set instead of an empty result
             assertTrue(jwkSet.map(set -> set.getKeys().isEmpty()).orElse(true), jwkSet.toString());
             assertEquals("Invalid JWKS URL [example.com/keys] for provider [idp]: it is not an absolute http or https URL. "
-                + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
+                + "Set a URL which starts with https:// (or http://), for example [https://example.com/keys].",
                 single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
             assertEquals("Failed to retrieve JWK Set from example.com/keys: io.micronaut.discovery.exceptions.NoAvailableServiceException: "
                 + "No available services for ID: Load balancer contains no servers",
                 single(Level.WARN, DefaultJwkSetFetcher.class).getFormattedMessage());
+        }
+    }
+
+    @Test
+    void relativePathAdvisesTheNamedService() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            JwksClient jwksClient = ctx.getBean(HttpClientJwksClient.class);
+            assertThrows(NoAvailableServiceException.class, () -> Mono.from(jwksClient.load("idp", "/keys")).block());
+            assertEquals("Invalid JWKS URL [/keys] for provider [idp]: it is not an absolute http or https URL. "
+                + "Set a URL which starts with https:// (or http://), or configure micronaut.http.services.idp.url if the value is meant as a relative path.",
+                single(Level.WARN, HttpClientJwksClient.class).getFormattedMessage());
         }
     }
 

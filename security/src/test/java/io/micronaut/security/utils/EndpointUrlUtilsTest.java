@@ -63,6 +63,22 @@ class EndpointUrlUtilsTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
+        idp.example.com/token          | Set a URL which starts with https:// (or http://), for example [https://idp.example.com/token]
+        /token                         | Set a URL which starts with https:// (or http://)
+        https:///token                 | Put the host name after https://
+        HTTP:///token                  | Put the host name after http://
+        localhost:8080/token           | It is read as a URL with the scheme [localhost], not as a host name. Set a URL which starts with https:// (or http://), for example [https://localhost:8080/token]
+        user:secret@idp.example.com/x  | It is read as a URL with a scheme other than http or https. Set a URL which starts with https:// (or http://)
+        htps://idp.example.com         | The scheme [htps] is not http or https. Set a URL which starts with https:// (or http://)
+        ftp://u:p@idp.example.com      | The scheme [ftp] is not http or https. Set a URL which starts with https:// (or http://)
+        user:secret@host/x://y         | The scheme is not http or https. Set a URL which starts with https:// (or http://)
+        """)
+    void advice(String value, String expected) {
+        assertEquals(expected, EndpointUrlUtils.advice(value));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
         user:secret@idp.example.com/token          | ***@idp.example.com/token
         https://user:secret@idp.example.com/token  | https://***@idp.example.com/token
         https://a:b@c@idp.example.com?x=1          | https://***@idp.example.com?x=1
@@ -70,6 +86,8 @@ class EndpointUrlUtilsTest {
         https://idp.example.com/token@v2           | https://idp.example.com/token@v2
         /path@segment                              | /path@segment
         https://idp.example.com#frag@x             | https://idp.example.com#frag@x
+        user:secret@host/x://y                     | ***@host/x://y
+        1http://u:p@host/x                         | ***@host/x
         """)
     void userInformationIsRedacted(String value, String expected) {
         assertEquals(expected, EndpointUrlUtils.sanitize(value));
