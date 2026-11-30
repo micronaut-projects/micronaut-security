@@ -33,7 +33,7 @@ import java.util.Optional;
  * </ul>
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7523">RFC 7523 - JWT Profile for OAuth 2.0 Client Authentication</a>
- * @since 5.5.4
+ * @since 5.6.0
  */
 public interface ClientAssertionConfiguration {
 

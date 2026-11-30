@@ -510,7 +510,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
          * Sets the client assertion configuration used for private_key_jwt client authentication.
          *
          * @param clientAssertion The client assertion configuration
-         * @since 5.5.4
+         * @since 5.6.0
          */
         public void setClientAssertion(@Nullable ClientAssertionConfigurationProperties clientAssertion) {
             this.clientAssertion = clientAssertion;
@@ -519,7 +519,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
         /**
          * Client assertion configuration used for {@code private_key_jwt} client authentication.
          *
-         * @since 5.5.4
+         * @since 5.6.0
          */
         @ConfigurationProperties("client-assertion")
         public static class ClientAssertionConfigurationProperties implements ClientAssertionConfiguration {

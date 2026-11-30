@@ -30,13 +30,13 @@ public interface SecureGrant {
 
     /**
      * The key of the client assertion in the token request body.
-     * @since 5.5.4
+     * @since 5.6.0
      */
     String KEY_CLIENT_ASSERTION = "client_assertion";
 
     /**
      * The key of the client assertion type in the token request body.
-     * @since 5.5.4
+     * @since 5.6.0
      */
     String KEY_CLIENT_ASSERTION_TYPE = "client_assertion_type";
 
@@ -62,7 +62,7 @@ public interface SecureGrant {
      * token request is sent without a client assertion.</p>
      *
      * @param clientAssertion The signed JWT assertion
-     * @since 5.5.4
+     * @since 5.6.0
      */
     default void setClientAssertion(@Nullable String clientAssertion) {
         // no-op for backward compatibility
@@ -73,7 +73,7 @@ public interface SecureGrant {
      * The default implementation does nothing; see {@link #setClientAssertion(String)}.
      *
      * @param clientAssertionType The assertion type URI
-     * @since 5.5.4
+     * @since 5.6.0
      */
     default void setClientAssertionType(@Nullable String clientAssertionType) {
         // no-op for backward compatibility

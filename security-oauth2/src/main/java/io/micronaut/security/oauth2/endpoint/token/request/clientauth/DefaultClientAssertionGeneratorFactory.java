@@ -78,7 +78,7 @@ import java.util.concurrent.ExecutorService;
  * <p>No generator is created when {@code token.client-assertion.remote-signing-enabled} is {@code true}. In that case,
  * the application provides a {@link ClientAssertionGenerator} bean named after the client.</p>
  *
- * @since 5.5.4
+ * @since 5.6.0
  */
 @Internal
 @Factory

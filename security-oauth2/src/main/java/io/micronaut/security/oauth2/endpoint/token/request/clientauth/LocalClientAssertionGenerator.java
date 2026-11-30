@@ -24,7 +24,7 @@ import io.micronaut.core.annotation.Internal;
  *
  * <p>It has no dependency on Nimbus JOSE + JWT, so checking for it works without {@code micronaut-security-jwt}.</p>
  *
- * @since 5.5.4
+ * @since 5.6.0
  */
 @Internal
 public interface LocalClientAssertionGenerator extends ClientAssertionGenerator {
