@@ -277,7 +277,7 @@ class IndieAuthCallbackTest {
         // a legacy server sends no iss, and an iss it sends anyway is ignored
         HttpResponse<?> response = finish(start("/legacy-alice/", authServer));
         assertTrue(IndieAuthApp.isLoggedIn(response));
-        assertFalse(app.events.successes.getFirst().getAttributes().containsKey("iss"));
+        assertFalse(app.events.successes.getFirst().getAttributes().containsKey("issuer"));
     }
 
     @Test
@@ -301,6 +301,25 @@ class IndieAuthCallbackTest {
     void returnedMeThatCannotBeDiscoveredIsRejected() {
         authServer.me = web.url("/nobody/");
         assertLoginFailed(finish(start("/alice/", authServer)));
+    }
+
+    @Test
+    void requestWithoutIssuerStillChecksTheIssOfTheDiscoveredServer() {
+        Flow flow = start("/alice/", authServer);
+        Cookie withoutIssuer = Cookie.of("INDIEAUTH_REQUEST",
+            new IndieAuthRequest(URI.create(web.url("/alice/")), URI.create(authServer.authorizationEndpoint()), null).encode());
+        Map<String, String> query = new java.util.HashMap<>(flow.query());
+        query.put("iss", otherServer.issuer());
+        assertLoginFailed(finish(flow.withQuery(query).withCookie(withoutIssuer)));
+    }
+
+    @Test
+    void issuerAttributeComesFromTheDiscoveredServer() {
+        Flow flow = start("/alice/", authServer);
+        Cookie withoutIssuer = Cookie.of("INDIEAUTH_REQUEST",
+            new IndieAuthRequest(URI.create(web.url("/alice/")), URI.create(authServer.authorizationEndpoint()), null).encode());
+        assertTrue(IndieAuthApp.isLoggedIn(finish(flow.withCookie(withoutIssuer))));
+        assertEquals(authServer.issuer(), app.events.successes.getFirst().getAttributes().get("issuer"));
     }
 
     @Test

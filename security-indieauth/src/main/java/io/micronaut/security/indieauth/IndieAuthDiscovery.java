@@ -15,9 +15,7 @@
  */
 package io.micronaut.security.indieauth;
 
-import io.micronaut.core.type.Argument;
 import io.micronaut.http.MediaType;
-import io.micronaut.json.JsonMapper;
 import io.micronaut.scheduling.TaskExecutors;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
@@ -60,22 +58,21 @@ final class IndieAuthDiscovery {
     private static final String ISSUER = "issuer";
     private static final String AUTHORIZATION_ENDPOINT = "authorization_endpoint";
     private static final String CODE_CHALLENGE_METHODS_SUPPORTED = "code_challenge_methods_supported";
-    private static final Argument<Map<String, Object>> JSON_OBJECT = Argument.mapOf(String.class, Object.class);
 
     private final IndieAuthHttpClient httpClient;
-    private final JsonMapper jsonMapper;
+    private final IndieAuthJsonReader jsonReader;
     private final IndieAuthConfiguration configuration;
     private final IndieAuthUrlValidator urlValidator;
     private final Scheduler scheduler;
 
     IndieAuthDiscovery(IndieAuthHttpClient httpClient,
-                       JsonMapper jsonMapper,
+                       IndieAuthJsonReader jsonReader,
                        IndieAuthConfiguration configuration,
                        IndieAuthUrlValidator urlValidator,
                        @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
         this.httpClient = httpClient;
         this.urlValidator = urlValidator;
-        this.jsonMapper = jsonMapper;
+        this.jsonReader = jsonReader;
         this.configuration = configuration;
         this.scheduler = Schedulers.fromExecutorService(blockingExecutor);
     }
@@ -119,7 +116,7 @@ final class IndieAuthDiscovery {
         return httpClient.get(metadataUrl, MediaType.APPLICATION_JSON)
             .publishOn(scheduler)
             .map(resource -> {
-                Map<String, Object> metadata = readJson(resource.body());
+                Map<String, Object> metadata = jsonReader.read(resource.body());
                 String issuer = string(metadata, ISSUER);
                 if (issuer == null || !isValidIssuer(issuer, metadataUrl)) {
                     throw new IndieAuthException("The metadata has no valid issuer");
@@ -153,23 +150,6 @@ final class IndieAuthDiscovery {
         boolean validScheme = HTTPS.equals(scheme) || configuration.isAllowHttp() && HTTP.equals(scheme);
         return validScheme && uri.getHost() != null && uri.getRawQuery() == null && uri.getRawFragment() == null
             && metadataUrl.toString().startsWith(issuer);
-    }
-
-    /**
-     * @param body A JSON object
-     * @return The object
-     */
-    Map<String, Object> readJson(byte[] body) {
-        Map<String, Object> json;
-        try {
-            json = jsonMapper.readValue(body, JSON_OBJECT);
-        } catch (IOException | RuntimeException e) {
-            json = null;
-        }
-        if (json == null) {
-            throw new IndieAuthException("The response is not a JSON object");
-        }
-        return json;
     }
 
     private static @Nullable String string(Map<String, Object> json, String name) {

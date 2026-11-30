@@ -49,7 +49,8 @@ class IndieAuthLoginTest {
     @BeforeAll
     void start() {
         web = new IndieWeb();
-        app = new IndieAuthApp(Map.of("micronaut.security.indieauth.scopes", "profile,email"));
+        app = new IndieAuthApp(Map.of("micronaut.security.indieauth.scopes", "profile,email",
+            "micronaut.application.name", "indieauth-test-app"));
     }
 
     @AfterAll
@@ -112,9 +113,14 @@ class IndieAuthLoginTest {
         assertTrue(authentication.getRoles().isEmpty());
         assertEquals("indieauth", authentication.getAttributes().get("oauth2Provider"));
         assertEquals(web.url("/alice/"), authentication.getAttributes().get("me"));
-        assertEquals(authServer.issuer(), authentication.getAttributes().get("iss"));
+        assertEquals(authServer.issuer(), authentication.getAttributes().get("issuer"));
         assertEquals(Map.of("name", "Alice", "url", "https://alice.example/", "photo", "https://alice.example/a.jpg",
             "email", "alice@example.com"), authentication.getAttributes().get("profile"));
+        // the issuer attribute does not replace the iss claim of the token the application issues
+        Map<String, Object> claims = jwtClaims(response.getCookies().get(IndieAuthApp.JWT_COOKIE).getValue());
+        assertEquals("indieauth-test-app", claims.get("iss"));
+        assertEquals(authServer.issuer(), claims.get("issuer"));
+        assertEquals(web.url("/alice/"), claims.get("sub"));
         // the code was redeemed at the authorization endpoint with the verifier and the application's redirect URI
         assertEquals("authorization_code", authServer.lastRedemption.get("grant_type"));
         assertEquals(app.callbackUrl(), authServer.lastRedemption.get("redirect_uri"));
@@ -153,6 +159,16 @@ class IndieAuthLoginTest {
         assertEquals(IndieAuthApp.LOGIN_FAILURE, IndieAuthApp.location(response));
         assertTrue(app.events.failures.isEmpty());
         assertEquals(1, web.requests("GET /nobody/"));
+    }
+
+    private Map<String, Object> jwtClaims(String jwt) {
+        byte[] payload = java.util.Base64.getUrlDecoder().decode(jwt.split("\\.")[1]);
+        try {
+            return app.server.getApplicationContext().getBean(io.micronaut.json.JsonMapper.class)
+                .readValue(payload, io.micronaut.core.type.Argument.mapOf(String.class, Object.class));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private HttpResponse<?> signIn(String me) {

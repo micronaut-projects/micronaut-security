@@ -28,7 +28,7 @@ import org.reactivestreams.Publisher;
  * to refuse users.
  *
  * <p>The default implementation accepts every user. The authentication is named after the profile URL, has no
- * roles, and has the attributes {@code oauth2Provider} ({@code indieauth}), {@code me}, {@code iss} when the
+ * roles, and has the attributes {@code oauth2Provider} ({@code indieauth}), {@code me}, {@code issuer} when the
  * authorization server has an issuer identifier, and {@code profile} when the server returned profile information.</p>
  *
  * @author Sergio del Amo

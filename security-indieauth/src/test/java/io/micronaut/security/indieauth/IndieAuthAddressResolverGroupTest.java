@@ -16,11 +16,9 @@
 package io.micronaut.security.indieauth;
 
 import io.netty.resolver.AddressResolver;
-import io.netty.resolver.InetNameResolver;
-import io.netty.util.concurrent.EventExecutor;
+import io.netty.util.concurrent.DefaultEventExecutor;
 import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.ImmediateEventExecutor;
-import io.netty.util.concurrent.Promise;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
@@ -28,6 +26,11 @@ import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The resolver checks the addresses a name resolves to, which closes the DNS rebinding gap.
+ * The resolver checks the addresses a name resolves to, which closes the DNS rebinding gap, and looks names up off
+ * the event loop.
  */
 class IndieAuthAddressResolverGroupTest {
 
@@ -46,44 +50,25 @@ class IndieAuthAddressResolverGroupTest {
         "empty.example", List.of());
 
     /**
-     * A resolver answering from {@link #DNS}.
+     * A lookup answering from {@link #DNS}.
      */
-    private static final class FakeDns extends InetNameResolver {
-        FakeDns(EventExecutor executor) {
-            super(executor);
+    private static List<InetAddress> fakeDns(String host) throws UnknownHostException {
+        List<String> addresses = DNS.get(host);
+        if (addresses == null) {
+            throw new UnknownHostException(host);
         }
-
-        @Override
-        protected void doResolve(String inetHost, Promise<InetAddress> promise) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        protected void doResolveAll(String inetHost, Promise<List<InetAddress>> promise) {
-            List<String> addresses = DNS.get(inetHost);
-            if (addresses == null) {
-                promise.setFailure(new UnknownHostException(inetHost));
-                return;
-            }
-            promise.setSuccess(addresses.stream().map(address -> {
-                try {
-                    return InetAddress.getByName(address);
-                } catch (UnknownHostException e) {
-                    throw new IllegalStateException(e);
-                }
-            }).toList());
-        }
+        return addresses.stream().map(InetAddress::ofLiteral).toList();
     }
 
     private static Future<InetSocketAddress> resolve(boolean allowPrivateAddresses, String host) {
-        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(allowPrivateAddresses, FakeDns::new)) {
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(allowPrivateAddresses, Runnable::run, IndieAuthAddressResolverGroupTest::fakeDns)) {
             AddressResolver<InetSocketAddress> resolver = group.getResolver(ImmediateEventExecutor.INSTANCE);
             return resolver.resolve(InetSocketAddress.createUnresolved(host, 443));
         }
     }
 
     private static Future<List<InetSocketAddress>> resolveAll(boolean allowPrivateAddresses, String host) {
-        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(allowPrivateAddresses, FakeDns::new)) {
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(allowPrivateAddresses, Runnable::run, IndieAuthAddressResolverGroupTest::fakeDns)) {
             return group.getResolver(ImmediateEventExecutor.INSTANCE).resolveAll(InetSocketAddress.createUnresolved(host, 443));
         }
     }
@@ -99,7 +84,7 @@ class IndieAuthAddressResolverGroupTest {
     @Test
     void nameThatResolvesToAPrivateAddressIsRefused() {
         assertFalse(resolve(false, "rebinding.example").isSuccess());
-        assertInstanceOf(UnknownHostException.class, resolve(false, "rebinding.example").cause());
+        assertInstanceOf(IndieAuthAddressResolverGroup.BlockedAddressException.class, resolve(false, "rebinding.example").cause());
         assertFalse(resolveAll(false, "rebinding.example").isSuccess());
     }
 
@@ -122,13 +107,63 @@ class IndieAuthAddressResolverGroupTest {
     }
 
     @Test
+    void failingLookupOrExecutorFailsTheResolution() {
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(true, Runnable::run, host -> {
+            throw new IllegalStateException("lookup failed");
+        })) {
+            assertInstanceOf(IllegalStateException.class, group.getResolver(ImmediateEventExecutor.INSTANCE)
+                .resolve(InetSocketAddress.createUnresolved("public.example", 443)).cause());
+        }
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(true, command -> {
+            throw new RejectedExecutionException("shut down");
+        }, IndieAuthAddressResolverGroupTest::fakeDns)) {
+            assertInstanceOf(RejectedExecutionException.class, group.getResolver(ImmediateEventExecutor.INSTANCE)
+                .resolve(InetSocketAddress.createUnresolved("public.example", 443)).cause());
+        }
+    }
+
+    @Test
+    void slowLookupDoesNotBlockTheEventLoop() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService lookups = Executors.newSingleThreadExecutor();
+        DefaultEventExecutor eventLoop = new DefaultEventExecutor();
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(false, lookups, host -> {
+            assertFalse(eventLoop.inEventLoop(), "the lookup runs off the event loop");
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return fakeDns(host);
+        })) {
+            Future<InetSocketAddress> future = eventLoop.submit(() -> group.getResolver(eventLoop)
+                .resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            // the event loop returned while the lookup is still running
+            assertFalse(future.isDone());
+            // and runs other tasks meanwhile
+            assertTrue(eventLoop.submit(() -> true).get(5, TimeUnit.SECONDS));
+            release.countDown();
+            assertTrue(future.await(5, TimeUnit.SECONDS));
+            assertTrue(future.isSuccess());
+        } finally {
+            lookups.shutdownNow();
+            eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void literalsAreChecked() {
-        // the default delegate resolves literals without a lookup
-        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(new IndieAuthConfigurationProperties())) {
-            AddressResolver<InetSocketAddress> resolver = group.getResolver(ImmediateEventExecutor.INSTANCE);
-            assertFalse(resolver.resolve(InetSocketAddress.createUnresolved("127.0.0.1", 80)).awaitUninterruptibly().isSuccess());
-            assertFalse(resolver.resolve(InetSocketAddress.createUnresolved("169.254.169.254", 80)).awaitUninterruptibly().isSuccess());
-            assertTrue(resolver.resolve(InetSocketAddress.createUnresolved("93.184.216.34", 80)).awaitUninterruptibly().isSuccess());
+        IndieAuthConfigurationProperties configuration = new IndieAuthConfigurationProperties();
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(configuration, Executors.newVirtualThreadPerTaskExecutor())) {
+            DefaultEventExecutor eventLoop = new DefaultEventExecutor();
+            try {
+                AddressResolver<InetSocketAddress> resolver = group.getResolver(eventLoop);
+                assertFalse(resolver.resolve(InetSocketAddress.createUnresolved("127.0.0.1", 80)).awaitUninterruptibly().isSuccess());
+                assertFalse(resolver.resolve(InetSocketAddress.createUnresolved("169.254.169.254", 80)).awaitUninterruptibly().isSuccess());
+                assertTrue(resolver.resolve(InetSocketAddress.createUnresolved("93.184.216.34", 80)).awaitUninterruptibly().isSuccess());
+            } finally {
+                eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+            }
         }
     }
 }

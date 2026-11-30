@@ -15,14 +15,19 @@
  */
 package io.micronaut.security.indieauth;
 
+import io.micronaut.scheduling.TaskExecutors;
+import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Redeems an authorization code at the authorization endpoint for the profile URL of the user, as described in
@@ -39,11 +44,15 @@ final class IndieAuthCodeRedeemer {
     private static final List<String> PROFILE_PROPERTIES = List.of("name", "url", "photo", "email");
 
     private final IndieAuthHttpClient httpClient;
-    private final IndieAuthDiscovery discovery;
+    private final IndieAuthJsonReader jsonReader;
+    private final Scheduler scheduler;
 
-    IndieAuthCodeRedeemer(IndieAuthHttpClient httpClient, IndieAuthDiscovery discovery) {
+    IndieAuthCodeRedeemer(IndieAuthHttpClient httpClient,
+                          IndieAuthJsonReader jsonReader,
+                          @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
         this.httpClient = httpClient;
-        this.discovery = discovery;
+        this.jsonReader = jsonReader;
+        this.scheduler = Schedulers.fromExecutorService(blockingExecutor);
     }
 
     /**
@@ -53,8 +62,9 @@ final class IndieAuthCodeRedeemer {
      */
     Mono<Redemption> redeem(URI authorizationEndpoint, Map<String, String> form) {
         return httpClient.postForm(authorizationEndpoint, form)
+            .publishOn(scheduler)
             .map(body -> {
-                Map<String, Object> json = discovery.readJson(body);
+                Map<String, Object> json = jsonReader.read(body);
                 if (!(json.get(ME) instanceof String me)) {
                     throw new IndieAuthException("The authorization endpoint returned no profile URL");
                 }
@@ -76,7 +86,7 @@ final class IndieAuthCodeRedeemer {
                 result.put(property, propertyValue);
             }
         }
-        return result.isEmpty() ? null : result;
+        return result.isEmpty() ? null : Map.copyOf(result);
     }
 
     /**

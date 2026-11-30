@@ -4,7 +4,7 @@ The default mapper accepts every user. The authentication:
 
 * is named after the canonical profile URL;
 * has no roles;
-* has the attributes `oauth2Provider` (`indieauth`), `me` (the profile URL), `iss` (the issuer of the authorization server, unless it was discovered without metadata) and `profile` (the `name`, `url`, `photo` and `email` the server returned, if any).
+* has the attributes `oauth2Provider` (`indieauth`), `me` (the profile URL), `issuer` (the issuer of the authorization server, unless it was discovered without metadata; not `iss`, which would replace the `iss` claim of the JSON Web Token the application issues) and `profile` (the `name`, `url`, `photo` and `email` the server returned, if any).
 
 Replace the mapper to grant roles, or to refuse users:
 

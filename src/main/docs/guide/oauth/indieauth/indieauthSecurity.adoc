@@ -3,7 +3,8 @@ IndieAuth makes the application send requests to URLs that anonymous users choos
 * Only `https` URLs are accepted, because a page fetched over `http` can be rewritten in transit to declare another authorization server.
 * Requests never reach loopback, private, link-local, unique-local, shared (CGNAT), multicast or reserved addresses, including IPv6 addresses that embed such an IPv4 address. The module refuses `localhost` and IP literals in those ranges before a request, and checks the addresses a host name resolves to before it connects, so a name that resolves to an internal address, for example by DNS rebinding, is refused too.
 * Redirects are followed by the module, up to `max-redirects`, and every URL of the chain is checked. The redemption request does not follow redirects.
-* Responses are limited to `max-response-size` bytes, and requests to the `connect-timeout` and `read-timeout`. Failed requests are not retried.
+* Responses are limited to `max-response-size` bytes, and requests to the `connect-timeout` and `read-timeout`. A whole login, or a whole callback, must also complete within twice the sum of the `connect-timeout` and the `read-timeout` (20 seconds by default), however many redirects it follows. Failed requests are not retried.
+* Host names are looked up on the blocking executor, never on the event loop that serves requests, so a slow name server delays only the sign-in that needs it.
 * The requests send no cookies or credentials, and use no proxy.
 * The login fails with the same response, whatever the reason, so the application does not reveal what it can reach.
 

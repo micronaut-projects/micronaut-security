@@ -34,4 +34,15 @@ import java.util.Map;
  */
 @Experimental
 public record IndieAuthProfile(String me, @Nullable String issuer, @Nullable Map<String, String> profile) {
+
+    /**
+     * Creates a profile with a copy of the profile information.
+     *
+     * @param me The canonical profile URL of the user
+     * @param issuer The issuer identifier of the authorization server, or {@code null}
+     * @param profile The profile information, copied, or {@code null}
+     */
+    public IndieAuthProfile {
+        profile = profile == null ? null : Map.copyOf(profile);
+    }
 }

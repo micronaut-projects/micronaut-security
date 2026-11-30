@@ -23,4 +23,4 @@ Between the login and the callback, the module keeps the profile URL the user en
 
 include::{includedir}configurationProperties/io.micronaut.security.indieauth.CookieIndieAuthRequestPersistenceConfiguration.adoc[]
 
-IndieAuth requires the `state` parameter and PKCE, which keep their own settings (see <<state,State Parameter>> and <<pkce,PKCE>>). If `micronaut.security.oauth2.state.enabled` or `micronaut.security.oauth2.pkce.enabled` is `false`, every IndieAuth sign-in fails and the application logs an error.
+IndieAuth requires the `state` parameter and PKCE, which keep their own settings (see <<state,State Parameter>> and <<pkce,PKCE>>). If `micronaut.security.oauth2.state.enabled` or `micronaut.security.oauth2.pkce.enabled` is `false`, or if `persistence` names an unknown value or `session` without Micronaut Session, the application logs an error at startup and every IndieAuth sign-in fails.

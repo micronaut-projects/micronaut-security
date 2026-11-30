@@ -91,14 +91,4 @@ class IndieAuthConfigurationPropertiesTest {
             assertEquals("IA", context.getBean(CookieIndieAuthRequestPersistenceConfiguration.class).getCookieName());
         }
     }
-
-    @Test
-    void missingClientIdWarningOnlyWithoutClientId() {
-        try (ApplicationContext context = ApplicationContext.run()) {
-            assertTrue(context.containsBean(MissingClientIdWarning.class));
-        }
-        try (ApplicationContext context = ApplicationContext.run(Map.of("micronaut.security.indieauth.client-id", "https://app.example/"))) {
-            assertFalse(context.containsBean(MissingClientIdWarning.class));
-        }
-    }
 }

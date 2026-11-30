@@ -63,14 +63,12 @@ class IndieAuthClientConfigurationTest {
     }
 
     private static void assertConfigurationException(Map<String, Object> properties, String property) {
-        try (ApplicationContext context = ApplicationContext.run(properties)) {
-            BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> context.getBean(IndieAuthClient.class));
-            Throwable cause = e;
-            while (cause.getCause() != null && !(cause instanceof ConfigurationException)) {
-                cause = cause.getCause();
-            }
-            assertInstanceOf(ConfigurationException.class, cause);
-            assertTrue(cause.getMessage().contains(property), cause.getMessage());
+        // the startup check creates the client, so the startup fails
+        Throwable cause = assertThrows(BeanInstantiationException.class, () -> ApplicationContext.run(properties).close());
+        while (cause.getCause() != null && !(cause instanceof ConfigurationException)) {
+            cause = cause.getCause();
         }
+        assertInstanceOf(ConfigurationException.class, cause);
+        assertTrue(cause.getMessage().contains(property), cause.getMessage());
     }
 }

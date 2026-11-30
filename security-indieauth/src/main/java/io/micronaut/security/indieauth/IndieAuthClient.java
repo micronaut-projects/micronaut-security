@@ -26,8 +26,10 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.uri.UriBuilder;
 import io.micronaut.security.authentication.AuthenticationResponse;
+import io.micronaut.security.config.SecurityConfigurationProperties;
 import io.micronaut.security.handlers.RedirectingLoginHandler;
 import io.micronaut.security.oauth2.client.OauthClient;
 import io.micronaut.security.oauth2.endpoint.authorization.pkce.PkceChallenge;
@@ -53,10 +55,12 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeoutException;
 
 /**
  * An {@link OauthClient} that signs users in with <a href="https://indieauth.spec.indieweb.org">IndieAuth</a>. Its
@@ -76,9 +80,14 @@ import java.util.Set;
 @Named(IndieAuthConfiguration.CLIENT_NAME)
 @Requires(property = IndieAuthConfiguration.PREFIX + ".client-id")
 @Requires(beans = RedirectingLoginHandler.class)
+// the ID token login handler needs an OpenID Connect ID token, which IndieAuth never has
+@Requires(property = SecurityConfigurationProperties.PREFIX + ".authentication", notEquals = IndieAuthClient.AUTHENTICATION_IDTOKEN)
 public class IndieAuthClient implements OauthClient {
 
+    static final String AUTHENTICATION_IDTOKEN = "idtoken";
+
     private static final Logger LOG = LoggerFactory.getLogger(IndieAuthClient.class);
+    private static final int DEADLINE_FACTOR = 2;
 
     private static final String PARAMETER_ME = "me";
     private static final String PARAMETER_ISS = "iss";
@@ -92,6 +101,7 @@ public class IndieAuthClient implements OauthClient {
 
     private final IndieAuthConfiguration configuration;
     private final String clientId;
+    private final Duration deadline;
     private final IndieAuthDiscovery discovery;
     private final IndieAuthCodeRedeemer codeRedeemer;
     private final IndieAuthAuthenticationMapper authenticationMapper;
@@ -140,6 +150,8 @@ public class IndieAuthClient implements OauthClient {
         }
         this.configuration = configuration;
         this.clientId = configuredClientId;
+        // bounds a whole login or callback, which may chain several requests and redirects
+        this.deadline = configuration.getConnectTimeout().plus(configuration.getReadTimeout()).multipliedBy(DEADLINE_FACTOR);
         this.discovery = discovery;
         this.codeRedeemer = codeRedeemer;
         this.authenticationMapper = authenticationMapper;
@@ -170,6 +182,7 @@ public class IndieAuthClient implements OauthClient {
             return Mono.just(loginFailed(originating));
         }
         return discovery.discover(me)
+            .timeout(deadline)
             .<MutableHttpResponse<?>>map(server -> redirect(originating, me, server))
             .onErrorResume(e -> {
                 debug("IndieAuth login refused: {}", e);
@@ -240,7 +253,8 @@ public class IndieAuthClient implements OauthClient {
         form.put("redirect_uri", redirectUri(request));
         form.put("code_verifier", codeVerifier);
         return codeRedeemer.redeem(indieAuthRequest.authorizationEndpoint(), form)
-            .flatMap(redemption -> confirm(indieAuthRequest, redemption, state))
+            .flatMap(redemption -> confirm(indieAuthRequest, redemption, data.get(PARAMETER_ISS), state))
+            .timeout(deadline)
             .onErrorResume(e -> {
                 debug("IndieAuth callback refused: {}", e);
                 return Mono.just(AuthenticationResponse.failure(e instanceof IndieAuthException ? e.getMessage() : LOGIN_FAILED));
@@ -254,6 +268,7 @@ public class IndieAuthClient implements OauthClient {
      */
     private Mono<AuthenticationResponse> confirm(IndieAuthRequest indieAuthRequest,
                                                  IndieAuthCodeRedeemer.Redemption redemption,
+                                                 @Nullable String iss,
                                                  @Nullable State state) {
         URI me = redemption.me().contains(SCHEME_SEPARATOR)
             ? IndieAuthUrls.canonicalProfileUrl(redemption.me(), configuration.isAllowHttp(), configuration.isAllowPort())
@@ -268,12 +283,23 @@ public class IndieAuthClient implements OauthClient {
                     || issuer != null && !issuer.equals(server.issuer())) {
                     return Mono.error(new IndieAuthException("The profile URL declares another authorization server"));
                 }
-                IndieAuthProfile profile = new IndieAuthProfile(me.toString(), issuer, redemption.profile());
+                // checked against the server just discovered too, so that a request without issuer skips nothing
+                if (server.issuer() != null && !server.issuer().equals(iss)) {
+                    return Mono.error(new IndieAuthException("The iss parameter does not match the issuer of the authorization server"));
+                }
+                // the issuer of the server just discovered, not the one of the request kept by the browser
+                IndieAuthProfile profile = new IndieAuthProfile(me.toString(), server.issuer(), redemption.profile());
                 return Mono.from(authenticationMapper.createAuthenticationResponse(profile, state));
             });
     }
 
-    private boolean isFlowAvailable() {
+    /**
+     * Checks that state, PKCE and the request persistence are available, and logs an error naming the property
+     * otherwise.
+     *
+     * @return Whether IndieAuth sign-in can work
+     */
+    boolean isFlowAvailable() {
         if (stateFactory == null || stateSerDes == null || stateValidator == null) {
             LOG.error("IndieAuth requires the state parameter. Do not set {}.enabled to false", DefaultStateConfiguration.PREFIX);
             return false;
@@ -315,9 +341,30 @@ public class IndieAuthClient implements OauthClient {
 
     private static void debug(String message, Throwable e) {
         if (LOG.isDebugEnabled()) {
-            // only the messages of the module, which contain no values; other messages may contain URLs
-            LOG.debug(message, e instanceof IndieAuthException ? e.getMessage() : e.getClass().getSimpleName());
+            LOG.debug(message, reason(e));
         }
+    }
+
+    /**
+     * @param e A failure
+     * @return A reason that contains no URL or other value sent by the user or a server
+     */
+    static String reason(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof IndieAuthException) {
+                return cause.getMessage();
+            }
+            if (cause instanceof IndieAuthAddressResolverGroup.BlockedAddressException) {
+                return "A host resolves to a blocked address";
+            }
+            if (cause instanceof HttpClientResponseException responseException) {
+                return "Unexpected HTTP status " + responseException.code();
+            }
+            if (cause instanceof TimeoutException) {
+                return "The sign-in did not complete in time";
+            }
+        }
+        return e.getClass().getSimpleName();
     }
 
     private static ConvertibleMultiValues<String> responseData(HttpRequest<Map<String, Object>> request) {

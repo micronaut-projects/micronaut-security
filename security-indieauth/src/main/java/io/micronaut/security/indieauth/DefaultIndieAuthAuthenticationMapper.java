@@ -37,7 +37,7 @@ import java.util.Map;
 final class DefaultIndieAuthAuthenticationMapper implements IndieAuthAuthenticationMapper {
 
     static final String ATTRIBUTE_ME = "me";
-    static final String ATTRIBUTE_ISSUER = "iss";
+    static final String ATTRIBUTE_ISSUER = "issuer";
     static final String ATTRIBUTE_PROFILE = "profile";
 
     @Override

@@ -103,7 +103,7 @@ class IndieAuthAuthenticationMapperTest {
         var attributes = response.getAuthentication().orElseThrow().getAttributes();
         assertEquals("https://alice.example/", attributes.get("me"));
         assertEquals("indieauth", attributes.get("oauth2Provider"));
-        assertNull(attributes.get("iss"));
+        assertNull(attributes.get("issuer"));
         assertNull(attributes.get("profile"));
     }
 

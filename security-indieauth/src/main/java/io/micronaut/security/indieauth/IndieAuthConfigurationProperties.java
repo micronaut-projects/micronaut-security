@@ -183,7 +183,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The connect timeout of the requests to profile URLs and authorization servers. Default value 5s.
+     * The connect timeout of the requests to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Default value 5s.
      *
      * @param connectTimeout The connect timeout
      */
@@ -197,7 +197,7 @@ final class IndieAuthConfigurationProperties implements IndieAuthConfiguration {
     }
 
     /**
-     * The read timeout of each request to profile URLs and authorization servers. Default value 5s.
+     * The read timeout of each request to profile URLs and authorization servers. A whole login or callback must complete within twice the sum of the connect and read timeouts. Default value 5s.
      *
      * @param readTimeout The read timeout
      */

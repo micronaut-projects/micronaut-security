@@ -56,6 +56,14 @@ class IndieAuthUrlsTest {
     }
 
     @Test
+    void tooLongProfileUrl() {
+        String path = "/" + "a".repeat(IndieAuthUrls.MAX_LENGTH - "https://example.com/".length());
+        assertEquals(IndieAuthUrls.MAX_LENGTH, ("https://example.com" + path).length());
+        assertEquals(URI.create("https://example.com" + path), IndieAuthUrls.canonicalProfileUrl("https://example.com" + path, false, false));
+        assertNull(IndieAuthUrls.canonicalProfileUrl("https://example.com" + path + "a", false, false));
+    }
+
+    @Test
     void nullProfileUrl() {
         assertNull(IndieAuthUrls.canonicalProfileUrl(null, false, false));
     }

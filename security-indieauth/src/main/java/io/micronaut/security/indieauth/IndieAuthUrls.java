@@ -32,6 +32,11 @@ import java.util.Set;
  */
 final class IndieAuthUrls {
 
+    /**
+     * The maximum length of a profile URL.
+     */
+    static final int MAX_LENGTH = 2048;
+
     private static final String HTTPS = "https";
     private static final String HTTP = "http";
     private static final String SCHEME_SEPARATOR = "://";
@@ -43,7 +48,8 @@ final class IndieAuthUrls {
 
     /**
      * Canonicalizes a profile URL entered by a user or returned by an authorization server. A value without a scheme,
-     * such as {@code example.com}, gets the {@code https} scheme, and a missing path becomes {@code /}.
+     * such as {@code example.com}, gets the {@code https} scheme, and a missing path becomes {@code /}. Values longer
+     * than {@value #MAX_LENGTH} characters are refused.
      *
      * @param input The URL
      * @param allowHttp Whether the {@code http} scheme is accepted
@@ -55,6 +61,10 @@ final class IndieAuthUrls {
             return null;
         }
         String value = input.strip();
+        if (value.length() > MAX_LENGTH) {
+            // the request cookie carries the URL, and browsers drop cookies over about 4 KB
+            return null;
+        }
         URI uri = parse(value.contains(SCHEME_SEPARATOR) ? value : HTTPS + SCHEME_SEPARATOR + value);
         if (uri == null || !hasValidStructure(uri, allowHttp)) {
             return null;

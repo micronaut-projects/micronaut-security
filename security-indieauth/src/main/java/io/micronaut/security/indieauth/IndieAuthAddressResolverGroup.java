@@ -15,13 +15,11 @@
  */
 package io.micronaut.security.indieauth;
 
+import io.micronaut.scheduling.TaskExecutors;
 import io.netty.resolver.AddressResolver;
 import io.netty.resolver.AddressResolverGroup;
-import io.netty.resolver.DefaultNameResolver;
 import io.netty.resolver.InetNameResolver;
-import io.netty.resolver.NameResolver;
 import io.netty.util.concurrent.EventExecutor;
-import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.Promise;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
@@ -32,12 +30,18 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 
 /**
  * The address resolver of the IndieAuth HTTP client. It refuses a host name when any of its addresses is blocked
  * (see {@link BlockedAddresses}), unless {@code allow-private-addresses} is set. Checking the resolved addresses, the
  * ones the client connects to, closes the gap a separate lookup before the request would leave to DNS rebinding.
+ *
+ * <p>Host names are chosen by anonymous users, so the lookups, which block, run on the blocking executor and never on
+ * the event loop that Netty calls the resolver on.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -52,26 +56,29 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
     static final String NAME = "indieauth";
 
     private final boolean allowPrivateAddresses;
-    private final Function<EventExecutor, NameResolver<InetAddress>> delegateFactory;
+    private final Executor lookupExecutor;
+    private final Lookup lookup;
 
     @Inject
-    IndieAuthAddressResolverGroup(IndieAuthConfiguration configuration) {
-        this(configuration.isAllowPrivateAddresses(), DefaultNameResolver::new);
+    IndieAuthAddressResolverGroup(IndieAuthConfiguration configuration,
+                                  @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
+        this(configuration.isAllowPrivateAddresses(), blockingExecutor, host -> List.of(InetAddress.getAllByName(host)));
     }
 
     /**
      * @param allowPrivateAddresses Whether blocked addresses are allowed
-     * @param delegateFactory Creates the resolver that looks the names up
+     * @param lookupExecutor Runs the lookups
+     * @param lookup Looks the names up
      */
-    IndieAuthAddressResolverGroup(boolean allowPrivateAddresses,
-                                  Function<EventExecutor, NameResolver<InetAddress>> delegateFactory) {
+    IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Executor lookupExecutor, Lookup lookup) {
         this.allowPrivateAddresses = allowPrivateAddresses;
-        this.delegateFactory = delegateFactory;
+        this.lookupExecutor = lookupExecutor;
+        this.lookup = lookup;
     }
 
     @Override
     protected AddressResolver<InetSocketAddress> newResolver(EventExecutor executor) {
-        return new FilteringNameResolver(executor, delegateFactory.apply(executor), allowPrivateAddresses).asAddressResolver();
+        return new FilteringNameResolver(executor).asAddressResolver();
     }
 
     @Override
@@ -81,61 +88,68 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
     }
 
     /**
-     * Resolves through a delegate and fails when an address is blocked.
+     * A blocking lookup of the addresses of a host name.
      */
-    private static final class FilteringNameResolver extends InetNameResolver {
+    @FunctionalInterface
+    interface Lookup {
 
-        private final NameResolver<InetAddress> delegate;
-        private final boolean allowPrivateAddresses;
+        /**
+         * @param host A host name or an IP literal
+         * @return The addresses of the host
+         * @throws UnknownHostException If the host has no address
+         */
+        List<InetAddress> lookup(String host) throws UnknownHostException;
+    }
 
-        FilteringNameResolver(EventExecutor executor, NameResolver<InetAddress> delegate, boolean allowPrivateAddresses) {
+    /**
+     * A resolved host has a blocked address.
+     */
+    static final class BlockedAddressException extends UnknownHostException {
+
+        BlockedAddressException(String host) {
+            // the message names the host, never the addresses it resolved to
+            super("Blocked address for host " + host);
+        }
+    }
+
+    /**
+     * Looks names up on the lookup executor and fails when an address is blocked.
+     */
+    private final class FilteringNameResolver extends InetNameResolver {
+
+        FilteringNameResolver(EventExecutor executor) {
             super(executor);
-            this.delegate = delegate;
-            this.allowPrivateAddresses = allowPrivateAddresses;
         }
 
         @Override
         protected void doResolve(String inetHost, Promise<InetAddress> promise) {
-            resolveAllowed(inetHost).addListener((Future<List<InetAddress>> future) -> {
-                if (future.isSuccess()) {
-                    promise.trySuccess(future.getNow().getFirst());
-                } else {
-                    promise.tryFailure(future.cause());
-                }
-            });
+            resolveAllowed(inetHost, promise, List::getFirst);
         }
 
         @Override
         protected void doResolveAll(String inetHost, Promise<List<InetAddress>> promise) {
-            resolveAllowed(inetHost).addListener((Future<List<InetAddress>> future) -> {
-                if (future.isSuccess()) {
-                    promise.trySuccess(future.getNow());
-                } else {
-                    promise.tryFailure(future.cause());
-                }
-            });
+            resolveAllowed(inetHost, promise, addresses -> addresses);
         }
 
-        private Future<List<InetAddress>> resolveAllowed(String inetHost) {
-            Promise<List<InetAddress>> result = executor().newPromise();
-            delegate.resolveAll(inetHost).addListener((Future<List<InetAddress>> future) -> {
-                if (!future.isSuccess()) {
-                    result.tryFailure(future.cause());
-                } else if (future.getNow().isEmpty()) {
-                    result.tryFailure(new UnknownHostException(inetHost));
-                } else if (!allowPrivateAddresses && future.getNow().stream().anyMatch(BlockedAddresses::isBlocked)) {
-                    // the message names the host, never the addresses it resolved to
-                    result.tryFailure(new UnknownHostException("Blocked address for host " + inetHost));
-                } else {
-                    result.trySuccess(future.getNow());
-                }
-            });
-            return result;
-        }
-
-        @Override
-        public void close() {
-            delegate.close();
+        private <T> void resolveAllowed(String inetHost, Promise<T> promise, Function<List<InetAddress>, T> result) {
+            try {
+                lookupExecutor.execute(() -> {
+                    try {
+                        List<InetAddress> addresses = lookup.lookup(inetHost);
+                        if (addresses.isEmpty()) {
+                            promise.tryFailure(new UnknownHostException(inetHost));
+                        } else if (!allowPrivateAddresses && addresses.stream().anyMatch(BlockedAddresses::isBlocked)) {
+                            promise.tryFailure(new BlockedAddressException(inetHost));
+                        } else {
+                            promise.trySuccess(result.apply(addresses));
+                        }
+                    } catch (UnknownHostException | RuntimeException e) {
+                        promise.tryFailure(e);
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                promise.tryFailure(e);
+            }
         }
     }
 }
