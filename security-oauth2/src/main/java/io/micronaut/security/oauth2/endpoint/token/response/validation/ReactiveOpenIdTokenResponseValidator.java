@@ -36,7 +36,9 @@ public interface ReactiveOpenIdTokenResponseValidator<T> {
 
     /**
      * Name of the request attribute which marks the validation of the ID token returned by the token endpoint of an
-     * OpenID provider during a login, in the authorization code and password grant flows.
+     * OpenID provider during a login, in the authorization code and password grant flows. In the password grant, the
+     * request is the one which carries the credentials: the login request or any request authenticated with HTTP Basic.
+     * The attribute tells which token is validated, not which endpoint was called.
      * <p>
      * While the {@link io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator} beans validate that ID
      * token, the request passed to them carries this attribute with the value {@link Boolean#TRUE}. A validator meant

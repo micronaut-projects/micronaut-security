@@ -319,7 +319,7 @@ class OpenIdIdTokenValidationMarkerTest {
 
         @Override
         public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
-            if (request != null && request.getAttribute(MARKER, Boolean.class).orElse(false)) {
+            if (request != null && request.getAttribute(MARKER).filter(Boolean.TRUE::equals).isPresent()) {
                 return true;
             }
             return allowedIssuers.contains(claims.get(Claims.ISSUER));

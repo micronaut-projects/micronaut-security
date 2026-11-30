@@ -42,8 +42,9 @@ class IssuerAllowlistValidator implements GenericJwtClaimsValidator<HttpRequest<
     @Override
     public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
         boolean idTokenOfLogin = request != null
-                && request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class)
-                        .orElse(false);
+                && request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE)
+                        .filter(Boolean.TRUE::equals)
+                        .isPresent();
         if (idTokenOfLogin) {
             return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer
         }

@@ -38,6 +38,7 @@ import io.micronaut.http.annotation.Consumes;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
+import io.micronaut.http.annotation.Produces;
 import io.micronaut.http.annotation.ResponseFilter;
 import io.micronaut.http.annotation.ServerFilter;
 import io.micronaut.http.client.BlockingHttpClient;
@@ -45,6 +46,7 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.authentication.Authentication;
 import io.micronaut.security.authentication.UsernamePasswordCredentials;
 import io.micronaut.security.event.LoginFailedEvent;
 import io.micronaut.security.oauth2.endpoint.token.response.validation.ReactiveOpenIdTokenResponseValidator;
@@ -54,6 +56,7 @@ import io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -101,6 +104,21 @@ class OpenIdPasswordGrantIdTokenValidationMarkerTest {
             assertEquals(List.of(false), recorder.markerAfterLogin,
                 "the marker must be removed from the login request once the ID token is validated");
             assertTrue(app.getApplicationContext().getBean(LoginFailedEventRecorder.class).events.isEmpty());
+        }
+    }
+
+    /**
+     * The password grant provider also authenticates requests carrying HTTP Basic credentials: the ID token is then
+     * validated with that request, marked.
+     */
+    @Test
+    void basicAuthRequestIsMarkedWhileTheIdTokenIsValidated() {
+        try (EmbeddedServer authServer = startAuthServer();
+             EmbeddedServer app = startApp(authServer, "ANY");
+             HttpClient httpClient = app.getApplicationContext().createBean(HttpClient.class, app.getURL())) {
+            BlockingHttpClient client = httpClient.toBlocking();
+            assertEquals(ADMITTED_USER, client.retrieve(HttpRequest.GET("/secured").basicAuth(ADMITTED_USER, PASSWORD)));
+            assertEquals(List.of(new Call("/secured", true)), app.getApplicationContext().getBean(MarkerRecorder.class).calls);
         }
     }
 
@@ -195,6 +213,17 @@ class OpenIdPasswordGrantIdTokenValidationMarkerTest {
         @ResponseFilter
         void afterLogin(HttpRequest<?> request) {
             recorder.markerAfterLogin.add(request.getAttribute(MARKER).isPresent());
+        }
+    }
+
+    @Requires(property = "spec.name", value = APP)
+    @Controller("/secured")
+    static class SecuredController {
+        @Secured(SecurityRule.IS_AUTHENTICATED)
+        @Produces(MediaType.TEXT_PLAIN)
+        @Get
+        String index(Authentication authentication) {
+            return authentication.getName();
         }
     }
 

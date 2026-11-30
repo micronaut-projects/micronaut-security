@@ -149,7 +149,7 @@ public class LoginController<B> {
     private MutableHttpResponse<?> noAuthenticationResponse(UsernamePasswordCredentials usernamePasswordCredentials,
                                                             HttpRequest<?> request) {
         if (LOG.isTraceEnabled()) {
-            LOG.trace("login did not produce an authentication response for username: {}", usernamePasswordCredentials.getUsername());
+            LOG.trace("login did not produce an authentication response");
         }
         publishLoginFailedEvent(new AuthenticationFailed(NO_AUTHENTICATION_RESPONSE_MESSAGE), usernamePasswordCredentials, request);
         return HttpResponse.status(HttpStatus.UNAUTHORIZED);
