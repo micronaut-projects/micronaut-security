@@ -79,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -140,6 +141,7 @@ class OpenIdIdTokenValidationMarkerTest {
             client.retrieve(HttpRequest.GET("/").cookie(Cookie.of(JWT_COOKIE, jwt)));
 
             MarkerRecorder recorder = app.getApplicationContext().getBean(MarkerRecorder.class);
+            assertTrue(recorder.calls.stream().allMatch(call -> call.path() != null), "the validators must receive the request");
             List<Call> marked = recorder.calls.stream().filter(Call::marked).toList();
             assertEquals(List.of(new Call(CALLBACK_PATH, issuer(authServer), true)), marked,
                 "the provider's ID token must be validated exactly once, with the callback request marked");
@@ -163,7 +165,15 @@ class OpenIdIdTokenValidationMarkerTest {
             assertEquals(1, events.size());
             AuthenticationFailed failure = assertInstanceOf(AuthenticationFailed.class, events.getFirst().getSource());
             assertEquals("Login did not produce an authentication response", failure.getMessage().orElseThrow());
+            assertNull(events.getFirst().getAuthenticationRequest(), "a callback carries no authentication request");
+            assertEquals("http://localhost:" + app.getPort(), events.getFirst().getHost());
+            assertNotNull(events.getFirst().getLocale());
         }
+    }
+
+    @Test
+    void attributeNameIsTheDocumentedOne() {
+        assertEquals("micronaut.security.oauth2.ID_TOKEN_VALIDATION", MARKER);
     }
 
     /**
@@ -331,11 +341,11 @@ class OpenIdIdTokenValidationMarkerTest {
     }
 
     /**
-     * @param path The path of the request the validator received
+     * @param path The path of the request the validator received, or {@code null} when it received none
      * @param issuer The issuer of the validated token
      * @param marked Whether the request carried the ID token validation attribute
      */
-    record Call(String path, @Nullable Object issuer, boolean marked) {
+    record Call(@Nullable String path, @Nullable Object issuer, boolean marked) {
     }
 
     /**
@@ -350,8 +360,9 @@ class OpenIdIdTokenValidationMarkerTest {
 
         @Override
         public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
-            assertNotNull(request, "the validators must receive the request");
-            calls.add(new Call(request.getPath(), claims.get(Claims.ISSUER), request.getAttribute(MARKER, Boolean.class).orElse(false)));
+            calls.add(request == null
+                ? new Call(null, claims.get(Claims.ISSUER), false)
+                : new Call(request.getPath(), claims.get(Claims.ISSUER), request.getAttribute(MARKER, Boolean.class).orElse(false)));
             return true;
         }
     }

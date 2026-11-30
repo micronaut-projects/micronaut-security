@@ -134,8 +134,51 @@ class DefaultReactiveOpenIdTokenResponseValidatorLoggingTest {
         assertTrue(appender.list.stream().noneMatch(event -> event.getLevel() == Level.ERROR));
     }
 
-    @SuppressWarnings("unchecked")
+    @Test
+    void openIdClaimsRefusalLogsOneErrorWithoutNamingAGenericValidator() {
+        LaterValidator laterValidator = server.getApplicationContext().getBean(LaterValidator.class);
+        laterValidator.calls.set(0);
+        List<String> errors = errorsDuring(() -> assertTrue(validateDuringCallback(
+            provider.signedJwt(claims -> claims.subject(SUBJECT).audience("other-client")), null).isEmpty(),
+            "an ID token issued to another client must be rejected"));
+        assertEquals(1, laterValidator.calls.get(), "the generic claims validators run before the OpenID claims validators");
+        assertEquals(List.of("JWT OpenID specific claims validation failed for provider [" + CLIENT_NAME + "]"), errors);
+    }
+
+    @Test
+    void nonceMismatchIsRejectedAndLogged() {
+        List<String> errors = errorsDuring(() -> assertTrue(validateDuringCallback(
+            provider.signedJwt(claims -> claims.subject(SUBJECT).audience(CLIENT_ID).claim("nonce", "other-nonce")), "expected-nonce").isEmpty(),
+            "an ID token carrying another nonce must be rejected"));
+        assertEquals(List.of("Nonce validation failed for provider [" + CLIENT_NAME + "]"), errors);
+    }
+
+    @Test
+    void matchingNonceIsAccepted() {
+        List<String> errors = errorsDuring(() -> assertTrue(validateDuringCallback(
+            provider.signedJwt(claims -> claims.subject(SUBJECT).audience(CLIENT_ID).claim("nonce", "expected-nonce")), "expected-nonce").isPresent()));
+        assertTrue(errors.isEmpty());
+    }
+
+    /**
+     * @return The formatted ERROR messages logged by the validator while the action ran
+     */
+    private static List<String> errorsDuring(Runnable action) {
+        ListAppender<ILoggingEvent> appender = attachAppender();
+        try {
+            action.run();
+        } finally {
+            detach(appender);
+        }
+        return appender.list.stream().filter(event -> event.getLevel() == Level.ERROR).map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
     private static Optional<JWT> validateDuringCallback(String idToken) {
+        return validateDuringCallback(idToken, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Optional<JWT> validateDuringCallback(String idToken, @Nullable String nonce) {
         ApplicationContext context = server.getApplicationContext();
         ReactiveOpenIdTokenResponseValidator<JWT> validator = context.getBean(ReactiveOpenIdTokenResponseValidator.class);
         OauthClientConfiguration clientConfiguration = context.getBean(OauthClientConfiguration.class, Qualifiers.byName(CLIENT_NAME));
@@ -145,7 +188,7 @@ class DefaultReactiveOpenIdTokenResponseValidatorLoggingTest {
         response.setTokenType("bearer");
         response.setIdToken(idToken);
         return ServerRequestContext.with(HttpRequest.GET(CALLBACK_PATH), (Supplier<Optional<JWT>>) () ->
-            Mono.from(validator.validate(clientConfiguration, metadata, response, null)).blockOptional());
+            Mono.from(validator.validate(clientConfiguration, metadata, response, nonce)).blockOptional());
     }
 
     private static ListAppender<ILoggingEvent> attachAppender() {
