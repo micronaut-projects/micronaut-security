@@ -4,18 +4,23 @@ By default all implementations of api:security.token.jwt.validator.GenericJwtCla
 
 To allow for additional or custom  validations, register an api:security.oauth2.endpoint.token.response.validation.OpenIdClaimsValidator[] bean.
 
+[[id-token-generic-claims-validators]]
 === Generic claims validators and the ID token
 
-The api:security.token.jwt.validator.GenericJwtClaimsValidator[] beans also validate the ID token returned by the token endpoint. They receive the callback request of the authorization code flow, or the `POST /login` request of the password grant. During that validation, the request carries the attribute `ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE` (`micronaut.security.oauth2.ID_TOKEN_VALIDATION`) with the value `true`. Read it from the `request` argument of the validator. The attribute is removed once the generic claims validators have run.
+The api:security.token.jwt.validator.GenericJwtClaimsValidator[] beans also validate the ID token returned by the token endpoint. They receive the callback request of the authorization code flow, or the `POST /login` request of the password grant. During that validation, the request carries the attribute `ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE` (`micronaut.security.oauth2.ID_TOKEN_VALIDATION`) with the value `true`. Your validator reads it with `request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class)`. The attribute is removed once the generic claims validators have run.
 
 A validator meant for the bearer tokens of incoming requests, for example one which only accepts tokens of some issuers, can check the attribute and accept the ID token. The api:security.oauth2.endpoint.token.response.validation.OpenIdClaimsValidator[] beans validate the issuer of the ID token.
 
 [source,java]
 ----
-include::{testssecurityoauth2java}/endpoint/authorization/response/OpenIdIdTokenValidationMarkerTest.java[tag=issuerAllowlistValidator,indent=0]
+include::{testssecurityoauth2java}/endpoint/authorization/response/IssuerAllowlistValidator.java[tag=imports,indent=0]
+
+include::{testssecurityoauth2java}/endpoint/authorization/response/IssuerAllowlistValidator.java[tag=clazz,indent=0]
 ----
 
-The validator only steps aside when the attribute is present. A token validated without a request, for example by code calling a token validator with a `null` request, is checked against the allowlist like any other token.
+The validator only steps aside when the attribute is present. A token validated without a request, for example by code calling a token validator with a `null` request, is checked against the allowlist like any other token. This includes a password grant login run outside an HTTP request: the sample validator refuses its ID token.
+
+The built-in api:security.token.jwt.validator.IssuerJwtClaimsValidator[] and api:security.token.jwt.validator.AudienceJwtClaimsValidator[] do not read this attribute. If you set `micronaut.security.token.jwt.claims-validators.issuer` or `micronaut.security.token.jwt.claims-validators.audience`, the configured value must also match the `iss` or `aud` claim of the ID token, or the login fails. To accept the tokens of some issuers only, replace the property with a validator like the one above.
 
 With `micronaut.security.authentication=idtoken`, the ID token is later sent as the credential of every request. It is then validated with the request and without the attribute, so an issuer allowlist must include the issuer of the OpenID provider.
 

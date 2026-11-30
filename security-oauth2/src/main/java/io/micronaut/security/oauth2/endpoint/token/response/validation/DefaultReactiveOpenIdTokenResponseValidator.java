@@ -170,7 +170,7 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
             GenericJwtClaimsValidator<HttpRequest<?>> refusingValidator = firstRefusingGenericValidator(claims, request);
             if (refusingValidator != null) {
                 if (LOG.isErrorEnabled()) {
-                    LOG.error("JWT generic claims validation failed for provider [{}]: rejected by [{}]",
+                    LOG.error("ID token returned by provider [{}] rejected by generic claims validator [{}]",
                         clientConfiguration.getName(), refusingValidator.getClass().getName());
                 }
             } else if (openIdClaimsValidators.stream().allMatch(validator ->

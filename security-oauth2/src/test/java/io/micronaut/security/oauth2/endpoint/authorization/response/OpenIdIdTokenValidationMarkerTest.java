@@ -73,7 +73,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,8 +88,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class OpenIdIdTokenValidationMarkerTest {
     private static final String AUTH_SERVER = "OpenIdIdTokenValidationMarkerTestAuthServer";
-    private static final String APP = "OpenIdIdTokenValidationMarkerTestApp";
-    private static final String MODE_PROPERTY = "marker-test-mode";
+    static final String APP = "OpenIdIdTokenValidationMarkerTestApp";
+    static final String MODE_PROPERTY = "marker-test-mode";
     private static final String ALLOWED_ISSUERS_PROPERTY = "marker-test-allowed-issuers";
     private static final String APP_ISSUER = "my-app";
     private static final String TRUSTED_ISSUER = "https://trusted.example.com";
@@ -294,27 +293,6 @@ class OpenIdIdTokenValidationMarkerTest {
         }
         return parameters;
     }
-
-    /**
-     * The kind of validator reported in issue #2362, aware of the marker. The token-validation page of the user guide
-     * includes it.
-     */
-    @Requires(property = "spec.name", value = APP)
-    @Requires(property = MODE_PROPERTY, value = "cookie")
-    //tag::issuerAllowlistValidator[]
-    @Singleton
-    static class IssuerAllowlistValidator implements GenericJwtClaimsValidator<HttpRequest<?>> {
-        private static final Set<String> ALLOWED_ISSUERS = Set.of("my-app", "https://trusted.example.com");
-
-        @Override
-        public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
-            if (request != null && request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class).orElse(false)) {
-                return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer
-            }
-            return ALLOWED_ISSUERS.contains(claims.get(Claims.ISSUER));
-        }
-    }
-    //end::issuerAllowlistValidator[]
 
     /**
      * The same validator, with the allowed issuers taken from the configuration.
