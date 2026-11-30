@@ -297,22 +297,24 @@ class OpenIdIdTokenValidationMarkerTest {
 
     /**
      * The kind of validator reported in issue #2362, aware of the marker. The token-validation page of the user guide
-     * shows it as a top-level class: keep both in sync.
+     * includes it.
      */
     @Requires(property = "spec.name", value = APP)
     @Requires(property = MODE_PROPERTY, value = "cookie")
+    //tag::issuerAllowlistValidator[]
     @Singleton
     static class IssuerAllowlistValidator implements GenericJwtClaimsValidator<HttpRequest<?>> {
         private static final Set<String> ALLOWED_ISSUERS = Set.of("my-app", "https://trusted.example.com");
 
         @Override
         public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
-            if (request == null || request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class).orElse(false)) {
+            if (request != null && request.getAttribute(ReactiveOpenIdTokenResponseValidator.ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class).orElse(false)) {
                 return true; // the OpenID provider's ID token; OpenIdClaimsValidator beans validate its issuer
             }
             return ALLOWED_ISSUERS.contains(claims.get(Claims.ISSUER));
         }
     }
+    //end::issuerAllowlistValidator[]
 
     /**
      * The same validator, with the allowed issuers taken from the configuration.
@@ -329,7 +331,7 @@ class OpenIdIdTokenValidationMarkerTest {
 
         @Override
         public boolean validate(@NonNull Claims claims, @Nullable HttpRequest<?> request) {
-            if (request == null || request.getAttribute(MARKER, Boolean.class).orElse(false)) {
+            if (request != null && request.getAttribute(MARKER, Boolean.class).orElse(false)) {
                 return true;
             }
             return allowedIssuers.contains(claims.get(Claims.ISSUER));
