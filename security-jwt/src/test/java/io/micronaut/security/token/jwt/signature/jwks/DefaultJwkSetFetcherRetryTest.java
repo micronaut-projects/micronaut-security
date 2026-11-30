@@ -258,17 +258,41 @@ class DefaultJwkSetFetcherRetryTest {
     }
 
     @Test
-    void largestAttemptsRetries() {
+    void attemptsAboveTheMaximumAreCapped() {
         AtomicReference<RetryPolicy> policy = new AtomicReference<>();
         RetryOperationsFactory capturing = retryPolicy -> {
             policy.set(retryPolicy);
             return retryOperationsFactory.createRetryOperations(retryPolicy);
         };
-        CountingJwksClient client = new CountingJwksClient(n -> n == 1 ? Mono.empty() : Mono.just(jwks));
-        DefaultJwkSetFetcher fetcher = new DefaultJwkSetFetcher(client, configuration(Integer.MAX_VALUE, SHORT_DELAY), capturing);
-        assertKeySet(fetch(fetcher));
-        assertEquals(2, client.invocations.get(), "Integer.MAX_VALUE must not overflow into no retry");
-        assertEquals(Integer.MAX_VALUE - 1, policy.get().maxAttempts());
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        List<ILoggingEvent> events = captureLogs(() -> new DefaultJwkSetFetcher(client, configuration(Integer.MAX_VALUE, SHORT_DELAY), capturing));
+        assertEquals(10, policy.get().maxAttempts());
+        assertEquals(List.of(Level.WARN), levels(events));
+        String warn = messages(events).getFirst();
+        assertTrue(warn.contains(Integer.MAX_VALUE + " retries"), warn);
+        assertTrue(warn.contains("micronaut.security.token.jwt.signatures.jwks-client.retry.attempts"), warn);
+        assertTrue(warn.contains("at most 10 times"), warn);
+        // the maximum itself is accepted silently
+        assertEquals(List.of(), captureLogs(() -> new DefaultJwkSetFetcher(client, configuration(10, SHORT_DELAY), capturing)));
+        assertEquals(10, policy.get().maxAttempts());
+    }
+
+    /**
+     * Micronaut Retry nests one subscriber chain per retry: depending on the thread stack size, a few hundred to a few thousand
+     * immediate retries overflow it and the shared retrieval never terminates. Whether 5000 uncapped retries hang depends on the
+     * stack of the test JVM, so the cap is asserted through the number of requests.
+     */
+    @Test
+    void manyImmediateRetriesStillTerminate() {
+        CountingJwksClient client = new CountingJwksClient(n -> Mono.empty());
+        JwksClientConfigurationProperties configuration = configuration(5000, Duration.ZERO);
+        configuration.setRetrievalTimeout(Duration.ofSeconds(2));
+        DefaultJwkSetFetcher fetcher = fetcher(client, configuration);
+        assertTrue(Mono.from(fetcher.fetch(PROVIDER, URL)).blockOptional(Duration.ofSeconds(5)).isEmpty());
+        assertEquals(11, client.invocations.get());
+        // the failure is recorded
+        assertTrue(fetch(fetcher).isEmpty());
+        assertEquals(11, client.invocations.get());
     }
 
     @Test

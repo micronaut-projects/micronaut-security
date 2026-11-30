@@ -154,7 +154,7 @@ public class JwksClientConfigurationProperties implements JwksClientConfiguratio
         /**
          * How many times a failed remote JWK Set retrieval (for example, connection refused, read timeout or non-2xx response) is retried after the first request, before the failure is recorded and the failure back-off starts.
          * An unparseable response or a JWK Set without keys is not retried. Concurrent requests share the retries.
-         * Set it to 0 to disable the retry. Requests waiting on the verification wait for all the attempts, bounded by the retrieval timeout: without a retrieval timeout, a large value can hold them for a long time. Default value (2).
+         * Set it to 0 to disable the retry. Requests waiting on the verification wait for all the attempts, bounded by the retrieval timeout. At most 10: a larger value is treated as 10. Default value (2).
          *
          * @param attempts The number of retries after the first request.
          */

@@ -59,6 +59,13 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
     private static final long MAX_BACKOFF_NANOS = Long.MAX_VALUE / 2;
 
     /**
+     * Most retries after the first request. Micronaut Retry nests one subscriber chain per retry, and the final signal travels
+     * through all of them on one thread stack: a few hundred to a few thousand retries overflow it, and the shared retrieval then
+     * never terminates. Ten retries stay far below that, even on small thread stacks.
+     */
+    private static final int MAX_RETRY_ATTEMPTS = 10;
+
+    /**
      * Signals an empty result of the {@link JwksClient} to Micronaut Retry, which only retries errors. The stock clients log
      * their failures and complete empty, so an empty result is a failed request.
      */
@@ -144,8 +151,14 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
         Duration timeout = jwksClientConfiguration.getRetrievalTimeout();
         this.retrievalTimeout = timeout.isZero() || timeout.isNegative() ? null : timeout;
         this.nanoTime = nanoTime;
-        // Micronaut Retry computes attempts + 1, which overflows for Integer.MAX_VALUE and would silently disable the retry
-        int attempts = Math.min(jwksClientConfiguration.getRetryAttempts(), Integer.MAX_VALUE - 1);
+        int attempts = jwksClientConfiguration.getRetryAttempts();
+        if (attempts > MAX_RETRY_ATTEMPTS) {
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("{} retries of a failed JWK Set retrieval are configured ({}.attempts): retrying at most {} times",
+                    attempts, JwksClientConfigurationProperties.RetryConfigurationProperties.PREFIX, MAX_RETRY_ATTEMPTS);
+            }
+            attempts = MAX_RETRY_ATTEMPTS;
+        }
         Duration delay = jwksClientConfiguration.getRetryDelay();
         this.retryDelay = delay.isNegative() ? Duration.ZERO : delay;
         if (retryOperationsFactory == null || attempts <= 0) {

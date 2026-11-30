@@ -51,7 +51,7 @@ public interface JwksClientConfiguration {
      * How many times a failed remote JWK Set retrieval is retried with Micronaut Retry, after the first request, before the failure is recorded and the failure back-off starts.
      * An error signal or an empty result from the {@link JwksClient} is retried, so is a timeout of the client itself.
      * An unparseable response, a JWK Set without keys and the {@link #getRetrievalTimeout() retrieval timeout} are not retried.
-     * Zero or a negative value disables the retry.
+     * Zero or a negative value disables the retry. {@link DefaultJwkSetFetcher} retries at most 10 times.
      * <p>
      * The default implementation returns {@code 0}, so implementations written before the retry existed keep their behaviour.
      * </p>
