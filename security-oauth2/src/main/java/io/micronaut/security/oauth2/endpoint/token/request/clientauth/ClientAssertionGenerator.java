@@ -23,6 +23,10 @@ import org.reactivestreams.Publisher;
  * <p>Implementations are qualified with {@code @Named} matching the OAuth 2.0 client name
  * (for example {@code @Named("my-client")}) to associate them with an OAuth 2.0 client configuration.</p>
  *
+ * <p>The token request, and with it the returned publisher, may be subscribed on a Netty event loop thread. A generator
+ * must not block that thread: use a non-blocking signer, or move blocking work, such as a call to a synchronous KMS
+ * client, to the {@code TaskExecutors.BLOCKING} executor with {@code subscribeOn}.</p>
+ *
  * <p>An application generator is used only when {@code token.client-assertion.remote-signing-enabled} is {@code true},
  * or when the client configures no {@code token.client-assertion}. While a client signs with
  * {@code token.client-assertion.private-key}, its application generator is ignored, and a warning is logged.</p>

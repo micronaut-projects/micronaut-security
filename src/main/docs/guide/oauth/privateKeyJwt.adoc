@@ -67,14 +67,22 @@ micronaut:
 @Singleton
 @Named("companyauthserver")
 class KmsClientAssertionGenerator implements ClientAssertionGenerator {
+    private final Scheduler scheduler;
+
+    KmsClientAssertionGenerator(@Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
+        this.scheduler = Schedulers.fromExecutorService(blockingExecutor);
+    }
+
     @Override
     public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
-        return Mono.fromCallable(() -> signWithKms(clientId, issuerIdentifier)); // <1>
+        return Mono.fromCallable(() -> signWithKms(clientId, issuerIdentifier)) // <1>
+            .subscribeOn(scheduler); // <2>
     }
 }
 ----
 
 <1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
+<2> The token request may be subscribed on a Netty event loop thread. Run a blocking KMS client on the blocking executor, so that it does not hold the event loop. A non-blocking signer does not need it.
 
 The returned `Publisher` must be cold and emit the serialized signed JWT. The generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
 

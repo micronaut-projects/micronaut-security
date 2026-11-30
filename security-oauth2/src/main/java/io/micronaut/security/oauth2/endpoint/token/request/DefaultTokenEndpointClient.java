@@ -18,6 +18,9 @@ package io.micronaut.security.oauth2.endpoint.token.request;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.context.exceptions.DisabledBeanException;
+import io.micronaut.context.exceptions.NoSuchBeanException;
+import io.micronaut.inject.BeanDefinition;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.core.util.SupplierUtil;
@@ -43,7 +46,6 @@ import io.micronaut.security.oauth2.grants.SecureGrant;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -204,25 +206,25 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             return Optional.empty();
         }
         boolean localSigning = clientAssertion != null && !clientAssertion.isRemoteSigningEnabled();
-        // findBean resolves a single candidate and returns empty when that candidate is disabled, for example the
-        // local signing generator of a client using remote signing, so the enabled candidates are listed instead.
         String name = clientConfiguration.getName();
-        Collection<ClientAssertionGenerator> generators = beanContext.getBeansOfType(ClientAssertionGenerator.class, Qualifiers.byName(name));
-        if (localSigning) {
-            warnOfIgnoredApplicationGenerators(name, generators);
-        }
-        return generators.stream()
-            .filter(generator -> generator instanceof LocalClientAssertionGenerator == localSigning)
-            .findFirst();
-    }
-
-    private void warnOfIgnoredApplicationGenerators(String name, Collection<ClientAssertionGenerator> generators) {
-        for (ClientAssertionGenerator generator : generators) {
-            if (!(generator instanceof LocalClientAssertionGenerator) && clientsWarnedOfIgnoredGenerator.add(name) && LOG.isWarnEnabled()) {
-                LOG.warn("Ignoring ClientAssertionGenerator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
-                    generator.getClass().getName(), name, propertyPrefix(name));
+        // The definitions are selected by type before any bean is created, so that the local signer is only created
+        // for a client signing locally, and an application generator only for a client which uses it.
+        for (BeanDefinition<ClientAssertionGenerator> definition : beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(name))) {
+            boolean local = LocalClientAssertionGenerator.class.isAssignableFrom(definition.getBeanType());
+            if (local != localSigning) {
+                if (localSigning && clientsWarnedOfIgnoredGenerator.add(name) && LOG.isWarnEnabled()) {
+                    LOG.warn("Ignoring ClientAssertionGenerator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
+                        definition.getBeanType().getName(), name, propertyPrefix(name));
+                }
+                continue;
+            }
+            try {
+                return Optional.of(beanContext.getBean(definition));
+            } catch (DisabledBeanException | NoSuchBeanException e) {
+                // a disabled candidate, for example the local signer of a client which does not use private_key_jwt
             }
         }
+        return Optional.empty();
     }
 
     private <G, R extends TokenResponse> Mono<MutableHttpRequest<G>> secureRequestWithClientAssertion(MutableHttpRequest<G> request,

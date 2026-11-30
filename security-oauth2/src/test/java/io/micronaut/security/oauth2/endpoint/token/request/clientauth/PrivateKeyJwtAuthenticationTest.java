@@ -145,6 +145,20 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
+    void localSigningDoesNotRunOnTheSubscribingThread() throws Exception {
+        KeyPair keyPair = rsaKeyPair();
+        Map<String, Object> config = localSigningConfig("RS256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            ClientAssertionGenerator generator = ctx.getBean(ClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
+            Thread signingThread = Mono.from(generator.generateAssertion(CLIENT_ID, ISSUER_IDENTIFIER))
+                .map(assertion -> Thread.currentThread())
+                .block();
+            assertNotNull(signingThread);
+            assertNotEquals(Thread.currentThread(), signingThread);
+        }
+    }
+
+    @Test
     void localSigningWithPkcs8RsaKey() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);

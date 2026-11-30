@@ -33,6 +33,7 @@ import io.micronaut.context.exceptions.DisabledBeanException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.io.ResourceResolver;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.ClientAssertionConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
@@ -41,7 +42,10 @@ import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import jakarta.inject.Named;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -63,6 +67,7 @@ import java.util.Date;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Creates a {@link ClientAssertionGenerator} for each OAuth 2.0 client configured with the {@code private_key_jwt}
@@ -89,12 +94,16 @@ public class DefaultClientAssertionGeneratorFactory {
     private static final int DER_OCTET_STRING = 0x04;
 
     private final ResourceResolver resourceResolver;
+    private final Scheduler signingScheduler;
 
     /**
      * @param resourceResolver The resource resolver used to load the private key from a {@code classpath:} or {@code file:} resource
+     * @param blockingExecutor The executor which signs the client assertions, so that RSA signing does not hold the event loop
      */
-    public DefaultClientAssertionGeneratorFactory(ResourceResolver resourceResolver) {
+    public DefaultClientAssertionGeneratorFactory(ResourceResolver resourceResolver,
+                                                  @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
         this.resourceResolver = resourceResolver;
+        this.signingScheduler = Schedulers.fromExecutorService(blockingExecutor);
     }
 
     /**
@@ -130,7 +139,8 @@ public class DefaultClientAssertionGeneratorFactory {
         return new DefaultClientAssertionGenerator(signer,
             algorithm,
             config.getKeyId().orElse(null),
-            lifetime);
+            lifetime,
+            signingScheduler);
     }
 
     /**
@@ -327,11 +337,13 @@ public class DefaultClientAssertionGeneratorFactory {
      * @param algorithm The JWS algorithm
      * @param keyId The {@code kid} header value
      * @param lifetime The client assertion lifetime
+     * @param scheduler The scheduler which signs the client assertion
      */
     private record DefaultClientAssertionGenerator(JWSSigner signer,
                                                    JWSAlgorithm algorithm,
                                                    @Nullable String keyId,
-                                                   Duration lifetime) implements LocalClientAssertionGenerator {
+                                                   Duration lifetime,
+                                                   Scheduler scheduler) implements LocalClientAssertionGenerator {
 
         @Override
         public Publisher<String> generateAssertion(String clientId, String issuerIdentifier) {
@@ -352,7 +364,7 @@ public class DefaultClientAssertionGeneratorFactory {
                 SignedJWT signedJWT = new SignedJWT(header.build(), claims);
                 signedJWT.sign(signer);
                 return signedJWT.serialize();
-            });
+            }).subscribeOn(scheduler);
         }
     }
 }
