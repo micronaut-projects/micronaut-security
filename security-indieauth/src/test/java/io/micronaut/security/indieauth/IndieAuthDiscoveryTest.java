@@ -204,6 +204,24 @@ class IndieAuthDiscoveryTest {
     }
 
     @Test
+    void tooLongAuthorizationEndpointIsRejected() {
+        String endpoint = authServer.authorizationEndpoint() + "?padding=" + "x".repeat(IndieAuthUrls.MAX_LENGTH);
+        web.json("/bad/metadata", "{\"issuer\":\"" + web.url("/bad/") + "\",\"authorization_endpoint\":\""
+            + endpoint + "\",\"code_challenge_methods_supported\":[\"S256\"]}");
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/bad/metadata\">"));
+        assertNull(redirectsTo("/alice/"));
+    }
+
+    @Test
+    void tooLongIssuerIsRejected() {
+        String issuer = web.url("/" + "x".repeat(IndieAuthUrls.MAX_LENGTH) + "/");
+        web.json(issuer.substring(issuer.indexOf("/", "http://".length())) + "metadata", "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\""
+            + authServer.authorizationEndpoint() + "\",\"code_challenge_methods_supported\":[\"S256\"]}");
+        web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"" + issuer + "metadata\">"));
+        assertNull(redirectsTo("/alice/"));
+    }
+
+    @Test
     void metadataThatIsNotJsonIsRejected() {
         web.html("/bad/metadata", "<html></html>");
         web.html("/alice/", head("<link rel=\"indieauth-metadata\" href=\"/bad/metadata\">"));

@@ -152,9 +152,63 @@ class IndieAuthAddressResolverGroupTest {
     }
 
     @Test
+    void lookupsRunOnBoundedPlatformThreads() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        List<Thread> lookupThreads = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ExecutorService lookups = IndieAuthAddressResolverGroup.newLookupExecutor(1, 1);
+        DefaultEventExecutor eventLoop = new DefaultEventExecutor();
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(false, lookups, host -> {
+            lookupThreads.add(Thread.currentThread());
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return fakeDns(host);
+        })) {
+            AddressResolver<InetSocketAddress> resolver = eventLoop.submit(() -> group.getResolver(eventLoop)).get(5, TimeUnit.SECONDS);
+            // one lookup runs, one waits, the third is refused at once instead of taking another thread
+            Future<InetSocketAddress> running = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            Future<InetSocketAddress> queued = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            Future<InetSocketAddress> refused = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            assertTrue(refused.await(5, TimeUnit.SECONDS));
+            assertInstanceOf(RejectedExecutionException.class, refused.cause());
+            release.countDown();
+            assertTrue(running.await(5, TimeUnit.SECONDS) && running.isSuccess());
+            assertTrue(queued.await(5, TimeUnit.SECONDS) && queued.isSuccess());
+            Thread lookupThread = lookupThreads.getFirst();
+            assertFalse(lookupThread.isVirtual());
+            assertTrue(lookupThread.isDaemon());
+            assertTrue(lookupThread.getName().startsWith("indieauth-dns-"), lookupThread.getName());
+        } finally {
+            lookups.shutdownNow();
+            eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void shuttingTheGroupDownStopsItsLookupThreads() {
+        IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(new IndieAuthConfigurationProperties());
+        DefaultEventExecutor eventLoop = new DefaultEventExecutor();
+        try {
+            AddressResolver<InetSocketAddress> resolver = group.getResolver(eventLoop);
+            assertTrue(resolver.resolve(InetSocketAddress.createUnresolved("93.184.216.34", 80)).awaitUninterruptibly().isSuccess());
+            // an HTTP client that stops closes the group, which must keep working for the other clients
+            group.close();
+            assertTrue(group.getResolver(eventLoop).resolve(InetSocketAddress.createUnresolved("93.184.216.34", 80)).awaitUninterruptibly().isSuccess());
+            group.shutdown();
+            // the lookup executor of the group is shut down when the application stops
+            assertInstanceOf(RejectedExecutionException.class,
+                resolver.resolve(InetSocketAddress.createUnresolved("93.184.216.34", 80)).awaitUninterruptibly().cause());
+        } finally {
+            eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void literalsAreChecked() {
         IndieAuthConfigurationProperties configuration = new IndieAuthConfigurationProperties();
-        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(configuration, Executors.newVirtualThreadPerTaskExecutor())) {
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(configuration)) {
             DefaultEventExecutor eventLoop = new DefaultEventExecutor();
             try {
                 AddressResolver<InetSocketAddress> resolver = group.getResolver(eventLoop);

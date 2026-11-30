@@ -28,18 +28,26 @@ import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.netty.DefaultHttpClient;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Sends the requests of the IndieAuth flow to user supplied URLs. It follows redirects itself so that every hop is
  * checked by the {@link IndieAuthUrlValidator}, resolves names through {@link IndieAuthAddressResolverGroup}, never
  * uses a proxy, sends no cookies or credentials, bounds the size of the responses, and never retries.
+ *
+ * <p>Connections are not pooled, so no idle socket stays open to a host an anonymous user chose. The Netty client
+ * still keeps an entry for every host it connected to until it is closed, so the client is replaced by a new one after
+ * {@value #MAX_HOSTS_PER_CLIENT} distinct hosts, and the old one is closed once its requests complete.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -47,33 +55,101 @@ import java.util.Map;
 @Singleton
 final class IndieAuthHttpClient implements AutoCloseable {
 
+    /**
+     * The number of distinct hosts a client connects to before it is replaced.
+     */
+    static final int MAX_HOSTS_PER_CLIENT = 256;
+
     private static final int REDIRECTION_MIN = 300;
     private static final int REDIRECTION_MAX = 399;
     private static final int SUCCESS_MIN = 200;
     private static final int SUCCESS_MAX = 299;
 
-    private final HttpClient httpClient;
+    private final Supplier<HttpClient> clientFactory;
     private final IndieAuthUrlValidator urlValidator;
     private final int maxRedirects;
+    private final int maxHostsPerClient;
+    private final Set<Generation> open = new HashSet<>();
+    private Generation current;
 
+    @Inject
     IndieAuthHttpClient(BeanContext beanContext,
                         IndieAuthConfiguration configuration,
                         IndieAuthUrlValidator urlValidator) {
+        this(beanContext, configuration, urlValidator, MAX_HOSTS_PER_CLIENT);
+    }
+
+    /**
+     * @param beanContext The bean context
+     * @param configuration The IndieAuth configuration
+     * @param urlValidator The URL validator
+     * @param maxHostsPerClient The number of distinct hosts a client connects to before it is replaced
+     */
+    IndieAuthHttpClient(BeanContext beanContext,
+                        IndieAuthConfiguration configuration,
+                        IndieAuthUrlValidator urlValidator,
+                        int maxHostsPerClient) {
         this.urlValidator = urlValidator;
         this.maxRedirects = Math.max(0, configuration.getMaxRedirects());
+        this.maxHostsPerClient = Math.max(1, maxHostsPerClient);
         // a new configuration, not the application's one: no proxy, no default headers
         NoRedirectHttpClientConfiguration clientConfiguration = new NoRedirectHttpClientConfiguration(new DefaultHttpClientConfiguration());
         clientConfiguration.setAddressResolverGroupName(IndieAuthAddressResolverGroup.NAME);
         clientConfiguration.setMaxContentLength(configuration.getMaxResponseSize());
         clientConfiguration.setConnectTimeout(configuration.getConnectTimeout());
         clientConfiguration.setReadTimeout(configuration.getReadTimeout());
-        HttpClient client = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration);
-        if (!(client instanceof DefaultHttpClient)) {
-            client.close();
-            // only the Netty client resolves names through the resolver group that blocks private addresses
-            throw new ConfigurationException("IndieAuth requires the Netty HTTP client (micronaut-http-client)");
+        // every connection is closed after its request
+        clientConfiguration.getConnectionPoolConfiguration().setEnabled(false);
+        this.clientFactory = () -> {
+            HttpClient client = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration);
+            if (!(client instanceof DefaultHttpClient)) {
+                client.close();
+                // only the Netty client resolves names through the resolver group that blocks private addresses
+                throw new ConfigurationException("IndieAuth requires the Netty HTTP client (micronaut-http-client)");
+            }
+            return client;
+        };
+        this.current = new Generation(clientFactory.get());
+        open.add(current);
+    }
+
+    /**
+     * @return The client that new requests use
+     */
+    synchronized HttpClient currentClient() {
+        return current.client;
+    }
+
+    private <T> Mono<HttpResponse<T>> exchange(MutableHttpRequest<?> request, Class<T> bodyType) {
+        return Mono.defer(() -> {
+            Generation generation = acquire(request.getUri());
+            return Mono.from(generation.client.exchange(request, bodyType))
+                .doFinally(signal -> release(generation));
+        });
+    }
+
+    private synchronized Generation acquire(URI url) {
+        String host = url.getScheme() + "://" + url.getHost() + ":" + url.getPort();
+        if (!current.hosts.contains(host) && current.hosts.size() >= maxHostsPerClient) {
+            current.retired = true;
+            closeIfDone(current);
+            current = new Generation(clientFactory.get());
+            open.add(current);
         }
-        this.httpClient = client;
+        current.hosts.add(host);
+        current.inFlight++;
+        return current;
+    }
+
+    private synchronized void release(Generation generation) {
+        generation.inFlight--;
+        closeIfDone(generation);
+    }
+
+    private void closeIfDone(Generation generation) {
+        if (generation.retired && generation.inFlight == 0 && open.remove(generation)) {
+            generation.client.close();
+        }
     }
 
     /**
@@ -92,7 +168,7 @@ final class IndieAuthHttpClient implements AutoCloseable {
             return Mono.error(new IndieAuthException("A URL is not allowed by the IndieAuthUrlValidator"));
         }
         MutableHttpRequest<?> request = HttpRequest.GET(url).accept(accept);
-        return Mono.from(httpClient.exchange(request, byte[].class))
+        return exchange(request, byte[].class)
             .flatMap(response -> {
                 int status = response.code();
                 if (status >= REDIRECTION_MIN && status <= REDIRECTION_MAX) {
@@ -123,7 +199,7 @@ final class IndieAuthHttpClient implements AutoCloseable {
         MutableHttpRequest<Map<String, String>> request = HttpRequest.POST(url, form)
             .contentType(MediaType.APPLICATION_FORM_URLENCODED_TYPE)
             .accept(MediaType.APPLICATION_JSON_TYPE);
-        return Mono.from(httpClient.exchange(request, byte[].class))
+        return exchange(request, byte[].class)
             .map(response -> body(response, response.code()));
     }
 
@@ -144,8 +220,23 @@ final class IndieAuthHttpClient implements AutoCloseable {
 
     @Override
     @PreDestroy
-    public void close() {
-        httpClient.close();
+    public synchronized void close() {
+        open.forEach(generation -> generation.client.close());
+        open.clear();
+    }
+
+    /**
+     * A client, the hosts it connected to, and its requests in flight. Guarded by the {@link IndieAuthHttpClient}.
+     */
+    private static final class Generation {
+        private final HttpClient client;
+        private final Set<String> hosts = new HashSet<>();
+        private int inFlight;
+        private boolean retired;
+
+        private Generation(HttpClient client) {
+            this.client = client;
+        }
     }
 
     /**

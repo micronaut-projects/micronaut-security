@@ -35,12 +35,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
 
 /**
  * Discovers the authorization server of a profile URL as described in
  * <a href="https://indieauth.spec.indieweb.org/#discovery-by-clients">section 4.1</a> of IndieAuth: the
  * {@code indieauth-metadata} link first, then, if legacy discovery is enabled, the {@code authorization_endpoint} link.
- * Responses are parsed on the blocking executor, not on the event loop.
+ * Responses are parsed on the blocking executor, not on the event loop. A profile page is parsed only when its
+ * {@code Link} headers do not declare the metadata, and no more than twice the number of processors at once.
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -58,6 +60,11 @@ final class IndieAuthDiscovery {
     private static final String ISSUER = "issuer";
     private static final String AUTHORIZATION_ENDPOINT = "authorization_endpoint";
     private static final String CODE_CHALLENGE_METHODS_SUPPORTED = "code_challenge_methods_supported";
+
+    /**
+     * The profile pages parsed at the same time: twice the number of processors.
+     */
+    final Semaphore parsePermits = new Semaphore(Math.max(2, 2 * Runtime.getRuntime().availableProcessors()));
 
     private final IndieAuthHttpClient httpClient;
     private final IndieAuthJsonReader jsonReader;
@@ -84,6 +91,11 @@ final class IndieAuthDiscovery {
     Mono<IndieAuthServer> discover(URI profileUrl) {
         return discoverUnchecked(profileUrl)
             .map(server -> {
+                // both travel in the request cookie and the redirect, which browsers and proxies limit
+                if (server.authorizationEndpoint().toString().length() > IndieAuthUrls.MAX_LENGTH
+                    || server.issuer() != null && server.issuer().length() > IndieAuthUrls.MAX_LENGTH) {
+                    throw new IndieAuthException("The authorization endpoint or the issuer is too long");
+                }
                 // the browser is sent to the authorization endpoint, and the code is redeemed there
                 if (!urlValidator.isAllowed(server.authorizationEndpoint())) {
                     throw new IndieAuthException("The authorization endpoint is not allowed by the IndieAuthUrlValidator");
@@ -96,8 +108,13 @@ final class IndieAuthDiscovery {
         return httpClient.get(profileUrl, ACCEPT_HTML)
             .publishOn(scheduler)
             .flatMap(page -> {
+                // a Link header takes precedence over the document, so the document is parsed only when needed
+                URI metadataUrl = LinkRelExtractor.find(page.links(), null, page.url(), REL_METADATA);
+                if (metadataUrl != null) {
+                    return metadata(metadataUrl);
+                }
                 Document document = parseHtml(page);
-                URI metadataUrl = LinkRelExtractor.find(page.links(), document, page.url(), REL_METADATA);
+                metadataUrl = LinkRelExtractor.find(List.of(), document, page.url(), REL_METADATA);
                 if (metadataUrl != null) {
                     return metadata(metadataUrl);
                 }
@@ -156,17 +173,23 @@ final class IndieAuthDiscovery {
         return json.get(name) instanceof String value ? value : null;
     }
 
-    private static @Nullable Document parseHtml(IndieAuthHttpClient.Resource resource) {
+    private @Nullable Document parseHtml(IndieAuthHttpClient.Resource resource) {
         MediaType contentType = resource.contentType();
         if (contentType == null
             || !(contentType.matches(MediaType.TEXT_HTML_TYPE) || contentType.matches(MediaType.APPLICATION_XHTML_TYPE))) {
             return null;
+        }
+        // parsing a page of up to max-response-size takes memory and CPU: fail rather than queue under load
+        if (!parsePermits.tryAcquire()) {
+            throw new IndieAuthException("Too many profile pages are being parsed");
         }
         String charset = contentType.getCharset().map(Charset::name).orElse(null);
         try {
             return Jsoup.parse(new ByteArrayInputStream(resource.body()), charset, resource.url().toString());
         } catch (IOException e) {
             throw new IndieAuthException("The profile page cannot be parsed");
+        } finally {
+            parsePermits.release();
         }
     }
 }

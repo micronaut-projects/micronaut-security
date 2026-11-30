@@ -6,7 +6,7 @@ The default mapper accepts every user. The authentication:
 * has no roles;
 * has the attributes `oauth2Provider` (`indieauth`), `me` (the profile URL), `issuer` (the issuer of the authorization server, unless it was discovered without metadata; not `iss`, which would replace the `iss` claim of the JSON Web Token the application issues) and `profile` (the `name`, `url`, `photo` and `email` the server returned, if any).
 
-Replace the mapper to grant roles, or to refuse users:
+Replace the mapper to grant roles, or to refuse users. The mapper runs on the blocking executor, so it may query a database; it is not bounded by the deadline of the IndieAuth requests:
 
 [source,java]
 ----

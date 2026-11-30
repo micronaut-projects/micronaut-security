@@ -15,7 +15,6 @@
  */
 package io.micronaut.security.indieauth;
 
-import io.micronaut.scheduling.TaskExecutors;
 import io.netty.resolver.AddressResolver;
 import io.netty.resolver.AddressResolverGroup;
 import io.netty.resolver.InetNameResolver;
@@ -25,14 +24,20 @@ import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -40,8 +45,11 @@ import java.util.function.Function;
  * (see {@link BlockedAddresses}), unless {@code allow-private-addresses} is set. Checking the resolved addresses, the
  * ones the client connects to, closes the gap a separate lookup before the request would leave to DNS rebinding.
  *
- * <p>Host names are chosen by anonymous users, so the lookups, which block, run on the blocking executor and never on
- * the event loop that Netty calls the resolver on.</p>
+ * <p>Host names are chosen by anonymous users, so the lookups, which block, run on a small pool of platform threads of
+ * their own, never on the event loop that Netty calls the resolver on, and never on the application's blocking
+ * executor: a name server that never answers holds a thread until the operating system gives up, and with virtual
+ * threads it would also pin a carrier thread of the whole application. When every lookup thread is busy and the queue
+ * is full, a resolution fails at once.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
@@ -55,14 +63,27 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
      */
     static final String NAME = "indieauth";
 
+    /**
+     * The number of concurrent lookups.
+     */
+    static final int LOOKUP_THREADS = 16;
+
+    /**
+     * The number of lookups waiting for a thread, beyond which resolutions fail.
+     */
+    static final int LOOKUP_QUEUE = 64;
+
+    private static final Duration LOOKUP_THREAD_KEEP_ALIVE = Duration.ofSeconds(60);
+
     private final boolean allowPrivateAddresses;
     private final Executor lookupExecutor;
     private final Lookup lookup;
+    private final @Nullable ExecutorService ownedExecutor;
 
     @Inject
-    IndieAuthAddressResolverGroup(IndieAuthConfiguration configuration,
-                                  @Named(TaskExecutors.BLOCKING) ExecutorService blockingExecutor) {
-        this(configuration.isAllowPrivateAddresses(), blockingExecutor, host -> List.of(InetAddress.getAllByName(host)));
+    IndieAuthAddressResolverGroup(IndieAuthConfiguration configuration) {
+        this(configuration.isAllowPrivateAddresses(), newLookupExecutor(LOOKUP_THREADS, LOOKUP_QUEUE),
+            host -> List.of(InetAddress.getAllByName(host)), true);
     }
 
     /**
@@ -71,9 +92,29 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
      * @param lookup Looks the names up
      */
     IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Executor lookupExecutor, Lookup lookup) {
+        this(allowPrivateAddresses, lookupExecutor, lookup, false);
+    }
+
+    private IndieAuthAddressResolverGroup(boolean allowPrivateAddresses, Executor lookupExecutor, Lookup lookup, boolean owned) {
         this.allowPrivateAddresses = allowPrivateAddresses;
         this.lookupExecutor = lookupExecutor;
         this.lookup = lookup;
+        this.ownedExecutor = owned && lookupExecutor instanceof ExecutorService executorService ? executorService : null;
+    }
+
+    /**
+     * @param threads The maximum number of lookup threads
+     * @param queue The maximum number of waiting lookups
+     * @return A bounded executor of daemon platform threads that rejects lookups when it is full
+     */
+    static ExecutorService newLookupExecutor(int threads, int queue) {
+        AtomicInteger counter = new AtomicInteger();
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(threads, threads,
+            LOOKUP_THREAD_KEEP_ALIVE.toMillis(), TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(queue),
+            runnable -> Thread.ofPlatform().name("indieauth-dns-" + counter.incrementAndGet()).daemon(true).unstarted(runnable),
+            new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
     }
 
     @Override
@@ -81,10 +122,16 @@ final class IndieAuthAddressResolverGroup extends AddressResolverGroup<InetSocke
         return new FilteringNameResolver(executor).asAddressResolver();
     }
 
-    @Override
+    /**
+     * Closes the resolvers and stops the lookup threads when the application stops. Not {@link #close()}: every HTTP
+     * client that uses the group closes it when the client stops, and the group must keep working for the others.
+     */
     @PreDestroy
-    public void close() {
-        super.close();
+    void shutdown() {
+        close();
+        if (ownedExecutor != null) {
+            ownedExecutor.shutdownNow();
+        }
     }
 
     /**

@@ -255,8 +255,10 @@ public class IndieAuthClient implements OauthClient {
         form.put("redirect_uri", redirectUri(request));
         form.put("code_verifier", codeVerifier);
         return codeRedeemer.redeem(indieAuthRequest.authorizationEndpoint(), form)
-            .flatMap(redemption -> confirm(indieAuthRequest, redemption, data.get(PARAMETER_ISS), state))
+            .flatMap(redemption -> confirm(indieAuthRequest, redemption, data.get(PARAMETER_ISS)))
+            // the deadline bounds the requests to other servers, not the application's mapper
             .timeout(deadline)
+            .flatMap(profile -> Mono.from(authenticationMapper.createAuthenticationResponse(profile, state)))
             .onErrorResume(e -> {
                 debug("IndieAuth callback refused: {}", e);
                 return Mono.just(AuthenticationResponse.failure(e instanceof IndieAuthException ? e.getMessage() : LOGIN_FAILED));
@@ -268,10 +270,9 @@ public class IndieAuthClient implements OauthClient {
      * check runs even when the returned profile URL is the one the user entered, because the request was kept in a
      * place the browser controls.
      */
-    private Mono<AuthenticationResponse> confirm(IndieAuthRequest indieAuthRequest,
-                                                 IndieAuthCodeRedeemer.Redemption redemption,
-                                                 @Nullable String iss,
-                                                 @Nullable State state) {
+    private Mono<IndieAuthProfile> confirm(IndieAuthRequest indieAuthRequest,
+                                           IndieAuthCodeRedeemer.Redemption redemption,
+                                           @Nullable String iss) {
         URI me = redemption.me().contains(SCHEME_SEPARATOR)
             ? IndieAuthUrls.canonicalProfileUrl(redemption.me(), configuration.isAllowHttp(), configuration.isAllowPort())
             : null;
@@ -290,8 +291,7 @@ public class IndieAuthClient implements OauthClient {
                     return Mono.error(new IndieAuthException("The iss parameter does not match the issuer of the authorization server"));
                 }
                 // the issuer of the server just discovered, not the one of the request kept by the browser
-                IndieAuthProfile profile = new IndieAuthProfile(me.toString(), server.issuer(), redemption.profile());
-                return Mono.from(authenticationMapper.createAuthenticationResponse(profile, state));
+                return Mono.just(new IndieAuthProfile(me.toString(), server.issuer(), redemption.profile()));
             });
     }
 
