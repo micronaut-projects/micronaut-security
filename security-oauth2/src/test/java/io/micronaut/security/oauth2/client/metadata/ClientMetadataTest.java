@@ -176,6 +176,11 @@ class ClientMetadataTest {
     }
 
     @Test
+    void roundTripsAllProperties(JsonMapper jsonMapper) throws IOException {
+        assertEquals(ALL_PROPERTIES, jsonMapper.readValue(jsonMapper.writeValueAsString(ALL_PROPERTIES), ClientMetadata.class));
+    }
+
+    @Test
     void deserializesAllProperties(JsonMapper jsonMapper) throws IOException {
         assertEquals(ALL_PROPERTIES, jsonMapper.readValue(ALL_PROPERTIES_JSON, ClientMetadata.class));
     }

@@ -109,7 +109,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      * if it is an absolute HTTP or HTTPS URL with a host and a path, without user information, fragment or dot path
      * segments.
      */
-    private static @Nullable String validateClientMetadataDocumentUrl(String clientId) {
+    static @Nullable String validateClientMetadataDocumentUrl(@Nullable String clientId) {
         if (StringUtils.isEmpty(clientId)) {
             return "The client identifier is empty; it must be the URL of the client metadata document";
         }

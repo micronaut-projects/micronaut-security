@@ -26,6 +26,9 @@ import org.jspecify.annotations.NonNull;
  * <p>See {@link ReactiveClientMetadataHttpClient} for the requirements the default implementation enforces and the
  * ones it leaves to the caller.</p>
  *
+ * <p>It blocks the calling thread: do not call it on a Netty event loop thread, where the default implementation fails
+ * with an {@link IllegalStateException}. Use {@link ReactiveClientMetadataHttpClient} there instead.</p>
+ *
  * @see ReactiveClientMetadataHttpClient
  * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
  * @since 5.6.0

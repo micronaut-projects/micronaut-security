@@ -2,18 +2,21 @@ package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.NonBlocking;
+import io.micronaut.core.io.socket.SocketUtils;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
+import io.micronaut.http.annotation.PathVariable;
+import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
-import io.micronaut.core.io.socket.SocketUtils;
 import io.micronaut.runtime.server.EmbeddedServer;
-import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Singleton;
@@ -21,9 +24,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -43,14 +48,17 @@ class ClientMetadataHttpClientTest {
 
     private static final String METADATA_PATH = "/oauth/client-metadata";
     private static final String CLAUDE_CODE_METADATA_PATH = "/oauth/claude-code-client-metadata";
-    private static final String MISSING_CLIENT_ID_PATH = "/oauth/missing-client-id";
-    private static final String REDIRECTING_PATH = "/oauth/redirecting-client-metadata";
-    private static final String SERVER_ERROR_PATH = "/oauth/server-error";
-    private static final String MALFORMED_PATH = "/oauth/malformed-client-metadata";
-
+    private static final String NEAR_MISS_PATH = "/oauth/near-miss/";
+    private static final String REDIRECT_PATH = "/oauth/redirect/";
+    private static final String REDIRECT_WITHOUT_LOCATION_PATH = "/oauth/redirect-without-location";
+    private static final String REDIRECT_TARGET_PATH = "/oauth/redirect-target";
+    private static final String STATUS_PATH = "/oauth/status/";
+    private static final String BODY_PATH = "/oauth/body/";
     private static final String EMPTY_BODY_PATH = "/oauth/empty-client-metadata";
+    private static final String EVENT_LOOP_PATH = "/oauth/event-loop";
 
     private static final String CLIENT_ID_MISMATCH = "The client_id of the client metadata document is not exactly equal to the URL it was fetched from (simple string comparison)";
+    private static final String MISSING_CLIENT_ID = "The client metadata document has no client_id; it must be equal to the URL the document is published at";
 
     @Test
     void blockingClientFetchesClientMetadata(EmbeddedServer server, ClientMetadataHttpClient client) {
@@ -78,51 +86,111 @@ class ClientMetadataHttpClientTest {
         assertNull(e.getCause());
     }
 
+    /**
+     * The comparison is a simple string comparison: a client_id which differs from the URL only in a way that URL
+     * normalization would ignore is still a mismatch.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"trailing-slash", "path-case", "host-case", "query", "scheme", "default-port", "encoded"})
+    void rejectsClientIdWhichDiffersOnlySlightlyFromTheUrl(String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        String clientId = server.getURL() + NEAR_MISS_PATH + variant;
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(clientId)).block());
+        assertEquals(Reason.CLIENT_ID_MISMATCH, e.getReason());
+        assertEquals(nearMiss(clientId, variant), e.getDocumentClientId());
+        assertFalse(clientId.equals(e.getDocumentClientId()));
+    }
+
     @Test
     void rejectsDocumentWithoutClientId(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + MISSING_CLIENT_ID_PATH)).block());
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "missing-client-id")).block());
         assertEquals(Reason.MISSING_CLIENT_ID, e.getReason());
-        assertEquals("The client metadata document has no client_id; it must be equal to the URL the document is published at", e.getMessage());
+        assertEquals(MISSING_CLIENT_ID, e.getMessage());
         assertNull(e.getDocumentClientId());
     }
 
     @Test
-    void blockingClientPropagatesErrors(EmbeddedServer server, ClientMetadataHttpClient client) {
+    void rejectsEmptyJsonObject(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-            () -> client.clientMetadata(server.getURL() + CLAUDE_CODE_METADATA_PATH));
-        assertEquals(Reason.CLIENT_ID_MISMATCH, e.getReason());
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "empty-object")).block());
+        assertEquals(Reason.MISSING_CLIENT_ID, e.getReason());
     }
 
     /**
-     * The HTTP client signals an error for a response without a body, so the reactive client never completes empty.
+     * A numeric client_id is read as its string form, which cannot be equal to a URL.
      */
     @Test
-    void signalsEmptyResponse(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + EMPTY_BODY_PATH)).block());
-        assertEquals(HttpStatus.NO_CONTENT, e.getStatus());
-    }
-
-    @Test
-    void doesNotFollowRedirects(EmbeddedServer server, ReactiveClientMetadataHttpClient client, RequestCounter counter) {
-        int redirectsBefore = counter.redirectingRequests.get();
-        int metadataBefore = counter.metadataRequests.get();
+    void rejectsNumericClientId(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECTING_PATH)).block());
-        assertEquals(Reason.REDIRECT, e.getReason());
-        assertEquals("The client identifier URL responded with a redirect (302). Redirects are not followed; publish the client metadata document at the client identifier URL itself", e.getMessage());
-        HttpClientResponseException cause = assertInstanceOf(HttpClientResponseException.class, e.getCause());
-        assertEquals(HttpStatus.FOUND, cause.getStatus());
-        assertEquals(redirectsBefore + 1, counter.redirectingRequests.get());
-        assertEquals(metadataBefore, counter.metadataRequests.get(), "The redirect target must not be requested");
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "numeric-client-id")).block());
+        assertEquals(Reason.CLIENT_ID_MISMATCH, e.getReason());
+        assertEquals("123", e.getDocumentClientId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"malformed", "array", "wrong-type", "html"})
+    void signalsUnreadableDocument(String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
+        assertEquals(HttpStatus.OK, e.getStatus());
     }
 
     @Test
-    void signalsErrorStatus(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+    void blockingClientPropagatesErrors(EmbeddedServer server, ClientMetadataHttpClient client) {
+        InvalidClientMetadataException mismatch = assertThrows(InvalidClientMetadataException.class,
+            () -> client.clientMetadata(server.getURL() + CLAUDE_CODE_METADATA_PATH));
+        assertEquals(Reason.CLIENT_ID_MISMATCH, mismatch.getReason());
+
+        InvalidClientMetadataException redirect = assertThrows(InvalidClientMetadataException.class,
+            () -> client.clientMetadata(server.getURL() + REDIRECT_PATH + "302"));
+        assertEquals(Reason.REDIRECT, redirect.getReason());
+
+        InvalidClientMetadataException invalidUrl = assertThrows(InvalidClientMetadataException.class,
+            () -> client.clientMetadata("https://example.org/"));
+        assertEquals(Reason.INVALID_CLIENT_ID_URL, invalidUrl.getReason());
+
+        HttpClientResponseException serverError = assertThrows(HttpClientResponseException.class,
+            () -> client.clientMetadata(server.getURL() + STATUS_PATH + "500"));
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, serverError.getStatus());
+    }
+
+    /**
+     * The client must not be called on an event loop thread, where blocking is not allowed.
+     */
+    @Test
+    void blockingClientFailsOnEventLoop(EmbeddedServer server) {
+        // the endpoint calls the blocking client on the event loop and answers with the type of the exception
+        try (HttpClient httpClient = HttpClient.create(server.getURL())) {
+            assertEquals(IllegalStateException.class.getName(), httpClient.toBlocking().retrieve(EVENT_LOOP_PATH));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {300, 301, 302, 303, 304, 307, 308})
+    void doesNotFollowRedirects(int status, EmbeddedServer server, ReactiveClientMetadataHttpClient client, RequestCounter counter) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECT_PATH + status)).block());
+        assertEquals(Reason.REDIRECT, e.getReason());
+        assertEquals("The client identifier URL responded with a redirect (" + status + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself", e.getMessage());
+        HttpClientResponseException cause = assertInstanceOf(HttpClientResponseException.class, e.getCause());
+        assertEquals(status, cause.getStatus().getCode());
+        assertEquals(0, counter.redirectTargetRequests.get(), "The redirect target must not be requested");
+    }
+
+    @Test
+    void reportsRedirectWithoutLocation(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECT_WITHOUT_LOCATION_PATH)).block());
+        assertEquals(Reason.REDIRECT, e.getReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 404, 500})
+    void signalsErrorStatus(int status, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + SERVER_ERROR_PATH)).block());
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, e.getStatus());
+            () -> Mono.from(client.clientMetadata(server.getURL() + STATUS_PATH + status)).block());
+        assertEquals(status, e.getStatus().getCode());
     }
 
     @Test
@@ -132,10 +200,16 @@ class ClientMetadataHttpClientTest {
         assertFalse(e instanceof HttpClientResponseException);
     }
 
+    /**
+     * A response without a body never yields client metadata. The HTTP client currently signals an error for it.
+     */
     @Test
-    void signalsMalformedDocument(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        assertThrows(HttpClientException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + MALFORMED_PATH)).block());
+    void signalsEmptyResponse(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        RuntimeException e = assertThrows(RuntimeException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + EMPTY_BODY_PATH)).block());
+        if (e instanceof HttpClientResponseException responseException) {
+            assertEquals(HttpStatus.NO_CONTENT, responseException.getStatus());
+        }
     }
 
     @ParameterizedTest
@@ -148,26 +222,7 @@ class ClientMetadataHttpClientTest {
     }
 
     static Stream<Arguments> invalidClientIdentifiers() {
-        String notHttp = "The client identifier must be an absolute http or https URL";
-        String noPath = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
-        String dotSegment = "The client identifier URL must not contain '.' or '..' path segments";
-        return Stream.of(
-            Arguments.of("", "The client identifier is empty; it must be the URL of the client metadata document"),
-            Arguments.of("not a url", "The client identifier is not a valid URL; it must be the URL of the client metadata document"),
-            Arguments.of("client-id", notHttp),
-            Arguments.of("/oauth/client-metadata", notHttp),
-            Arguments.of("file:///etc/passwd", notHttp),
-            Arguments.of("ftp://example.org/client-metadata", notHttp),
-            Arguments.of("https:///client-metadata", "The client identifier URL has no host"),
-            Arguments.of("https://user:password@example.org/client-metadata", "The client identifier URL must not contain user information"),
-            Arguments.of("https://example.org/client-metadata#fragment", "The client identifier URL must not contain a fragment"),
-            Arguments.of("https://example.org", noPath),
-            Arguments.of("https://example.org/", noPath),
-            Arguments.of("https://example.org/./client-metadata", dotSegment),
-            Arguments.of("https://example.org/oauth/../client-metadata", dotSegment),
-            Arguments.of("https://example.org/oauth/%2e%2e/client-metadata", dotSegment),
-            Arguments.of("https://example.org/oauth/..", dotSegment)
-        );
+        return DefaultReactiveClientMetadataHttpClientTest.invalidClientIdentifiers();
     }
 
     @Test
@@ -191,11 +246,28 @@ class ClientMetadataHttpClientTest {
             .build();
     }
 
+    /**
+     * @param url The URL the document is fetched from
+     * @param variant How the client_id of the document differs from the URL
+     * @return A client_id that differs from the URL only slightly
+     */
+    static String nearMiss(String url, String variant) {
+        return switch (variant) {
+            case "trailing-slash" -> url + "/";
+            case "path-case" -> url.replace(NEAR_MISS_PATH, NEAR_MISS_PATH.toUpperCase(Locale.ROOT));
+            case "host-case" -> url.replace("localhost", "LOCALHOST");
+            case "query" -> url + "?version=1";
+            case "scheme" -> url.replace("http://", "https://");
+            case "default-port" -> url.replaceFirst(":\\d+/", ":80/");
+            case "encoded" -> url.replace("near-miss", "near%2Dmiss");
+            default -> throw new IllegalArgumentException(variant);
+        };
+    }
+
     @Requires(property = "spec.name", value = "ClientMetadataHttpClientTest")
     @Singleton
     static class RequestCounter {
-        final AtomicInteger metadataRequests = new AtomicInteger();
-        final AtomicInteger redirectingRequests = new AtomicInteger();
+        final AtomicInteger redirectTargetRequests = new AtomicInteger();
     }
 
     @Requires(property = "spec.name", value = "ClientMetadataHttpClientTest")
@@ -208,20 +280,22 @@ class ClientMetadataHttpClientTest {
          */
         private static final String CLAUDE_CODE_JSON = """
             {"client_id":"https://claude.ai/oauth/claude-code-client-metadata","client_name":"Claude Code","client_uri":"https://claude.ai","redirect_uris":["http://localhost/callback","http://127.0.0.1/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}""";
+        private static final String CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client-metadata";
 
         private final RequestCounter counter;
         private final EmbeddedServer embeddedServer;
+        private final ClientMetadataHttpClient blockingClient;
 
-        ClientMetadataController(RequestCounter counter, EmbeddedServer embeddedServer) {
+        ClientMetadataController(RequestCounter counter, EmbeddedServer embeddedServer, ClientMetadataHttpClient blockingClient) {
             this.counter = counter;
             this.embeddedServer = embeddedServer;
+            this.blockingClient = blockingClient;
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
         @Get(METADATA_PATH)
         String clientMetadata() {
-            counter.metadataRequests.incrementAndGet();
-            return CLAUDE_CODE_JSON.replace("https://claude.ai/oauth/claude-code-client-metadata", embeddedServer.getURL() + METADATA_PATH);
+            return withClientId(embeddedServer.getURL() + METADATA_PATH);
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
@@ -231,16 +305,49 @@ class ClientMetadataHttpClientTest {
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
-        @Get(MISSING_CLIENT_ID_PATH)
-        String missingClientId() {
-            return CLAUDE_CODE_JSON.replace("\"client_id\":\"https://claude.ai/oauth/claude-code-client-metadata\",", "");
+        @Get(NEAR_MISS_PATH + "{variant}")
+        String nearMissClientMetadata(@PathVariable String variant) {
+            return withClientId(nearMiss(embeddedServer.getURL() + NEAR_MISS_PATH + variant, variant));
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
-        @Get(REDIRECTING_PATH)
-        HttpResponse<?> redirectingClientMetadata() {
-            counter.redirectingRequests.incrementAndGet();
-            return HttpResponse.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, METADATA_PATH);
+        @Get(value = BODY_PATH + "{variant}", produces = MediaType.APPLICATION_JSON)
+        HttpResponse<String> body(@PathVariable String variant) {
+            return switch (variant) {
+                case "missing-client-id" -> HttpResponse.ok(CLAUDE_CODE_JSON.replace("\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",", ""));
+                case "empty-object" -> HttpResponse.ok("{}");
+                case "numeric-client-id" -> HttpResponse.ok("{\"client_id\":123}");
+                case "malformed" -> HttpResponse.ok("{\"client_id\": [");
+                case "array" -> HttpResponse.ok("[" + CLAUDE_CODE_JSON + "]");
+                case "wrong-type" -> HttpResponse.ok("{\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",\"redirect_uris\":{\"uri\":\"http://localhost/callback\"}}");
+                case "html" -> HttpResponse.ok("<html><body>Client metadata</body></html>").contentType(MediaType.TEXT_HTML_TYPE);
+                default -> HttpResponse.notFound();
+            };
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(REDIRECT_PATH + "{status}")
+        HttpResponse<?> redirect(@PathVariable int status) {
+            return HttpResponse.status(HttpStatus.valueOf(status)).header(HttpHeaders.LOCATION, REDIRECT_TARGET_PATH);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(REDIRECT_WITHOUT_LOCATION_PATH)
+        HttpResponse<?> redirectWithoutLocation() {
+            return HttpResponse.status(HttpStatus.FOUND);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(REDIRECT_TARGET_PATH)
+        String redirectTarget() {
+            counter.redirectTargetRequests.incrementAndGet();
+            return withClientId(embeddedServer.getURL() + REDIRECT_TARGET_PATH);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(STATUS_PATH + "{status}")
+        HttpResponse<?> status(@PathVariable int status) {
+            return HttpResponse.status(HttpStatus.valueOf(status));
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
@@ -250,15 +357,19 @@ class ClientMetadataHttpClientTest {
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
-        @Get(SERVER_ERROR_PATH)
-        HttpResponse<?> serverError() {
-            return HttpResponse.serverError();
+        @NonBlocking
+        @Get(value = EVENT_LOOP_PATH, produces = MediaType.TEXT_PLAIN)
+        String eventLoop() {
+            try {
+                blockingClient.clientMetadata(embeddedServer.getURL() + METADATA_PATH);
+                return "no exception";
+            } catch (RuntimeException e) {
+                return e.getClass().getName();
+            }
         }
 
-        @Secured(SecurityRule.IS_ANONYMOUS)
-        @Get(value = MALFORMED_PATH, produces = MediaType.APPLICATION_JSON)
-        String malformedClientMetadata() {
-            return "{\"client_id\": [";
+        private static String withClientId(String clientId) {
+            return CLAUDE_CODE_JSON.replace(CLAUDE_CODE_CLIENT_ID, clientId);
         }
     }
 }
