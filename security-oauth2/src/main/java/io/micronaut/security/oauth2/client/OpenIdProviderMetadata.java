@@ -16,6 +16,7 @@
 package io.micronaut.security.oauth2.client;
 
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.naming.Named;
@@ -357,6 +358,22 @@ public interface OpenIdProviderMetadata extends Named {
      */
     @Nullable
     String getEndSessionEndpoint();
+
+    /**
+     * client_id_metadata_document_supported.
+     * OPTIONAL
+     * Defined by the OAuth Client ID Metadata Document draft (draft-ietf-oauth-client-id-metadata-document),
+     * which is not yet an RFC. The draft states no default value, so an omitted value is {@code null}, not {@code false}.
+     *
+     * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
+     * @return Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if the value was omitted.
+     * @since 5.6.0
+     */
+    @Experimental
+    @Nullable
+    default Boolean getClientIdMetadataDocumentSupported() {
+        return null;
+    }
 
     /**
      *

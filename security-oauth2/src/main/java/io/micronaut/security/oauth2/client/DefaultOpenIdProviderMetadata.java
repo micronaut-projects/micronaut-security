@@ -20,6 +20,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.ReflectiveAccess;
 import io.micronaut.serde.annotation.Serdeable;
 
@@ -79,6 +80,7 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
     private List<String> requestObjectEncryptionAlgValuesSupported;
     private List<String> requestObjectEncryptionEncValuesSupported;
     private String checkSessionIframe;
+    private Boolean clientIdMetadataDocumentSupported;
 
     /**
      * @deprecated Use {@link DefaultOpenIdProviderMetadata(String)} instead.
@@ -614,6 +616,24 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
 
     @Nullable
     @Override
+    public Boolean getClientIdMetadataDocumentSupported() {
+        return clientIdMetadataDocumentSupported;
+    }
+
+    /**
+     * Sets client_id_metadata_document_supported, defined by the OAuth Client ID Metadata Document draft
+     * (draft-ietf-oauth-client-id-metadata-document), which is not yet an RFC.
+     *
+     * @param clientIdMetadataDocumentSupported Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if omitted.
+     * @since 5.6.0
+     */
+    @Experimental
+    public void setClientIdMetadataDocumentSupported(@Nullable Boolean clientIdMetadataDocumentSupported) {
+        this.clientIdMetadataDocumentSupported = clientIdMetadataDocumentSupported;
+    }
+
+    @Nullable
+    @Override
     public Boolean getRequestParameterSupported() {
         return requestParameterSupported;
     }
@@ -857,6 +877,9 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         if (requestObjectEncryptionEncValuesSupported != null ? !requestObjectEncryptionEncValuesSupported.equals(that.requestObjectEncryptionEncValuesSupported) : that.requestObjectEncryptionEncValuesSupported != null) {
             return false;
         }
+        if (!Objects.equals(clientIdMetadataDocumentSupported, that.clientIdMetadataDocumentSupported)) {
+            return false;
+        }
         return checkSessionIframe != null ? checkSessionIframe.equals(that.checkSessionIframe) : that.checkSessionIframe == null;
     }
 
@@ -903,6 +926,7 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         result = 31 * result + (requestObjectEncryptionAlgValuesSupported != null ? requestObjectEncryptionAlgValuesSupported.hashCode() : 0);
         result = 31 * result + (requestObjectEncryptionEncValuesSupported != null ? requestObjectEncryptionEncValuesSupported.hashCode() : 0);
         result = 31 * result + (checkSessionIframe != null ? checkSessionIframe.hashCode() : 0);
+        result = 31 * result + Objects.hashCode(clientIdMetadataDocumentSupported);
         return result;
     }
 
@@ -1012,6 +1036,8 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         private List<String> requestObjectEncryptionEncValuesSupported;
         @Nullable
         private String checkSessionIframe;
+        @Nullable
+        private Boolean clientIdMetadataDocumentSupported;
 
         /**
          *
@@ -1465,6 +1491,21 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         }
 
         /**
+         * Sets client_id_metadata_document_supported, defined by the OAuth Client ID Metadata Document draft
+         * (draft-ietf-oauth-client-id-metadata-document), which is not yet an RFC.
+         *
+         * @param clientIdMetadataDocumentSupported Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if omitted.
+         * @return The Builder
+         * @since 5.6.0
+         */
+        @Experimental
+        @NonNull
+        public Builder clientIdMetadataDocumentSupported(@Nullable Boolean clientIdMetadataDocumentSupported) {
+            this.clientIdMetadataDocumentSupported = clientIdMetadataDocumentSupported;
+            return this;
+        }
+
+        /**
          *
          * @return a {@link DefaultOpenIdProviderMetadata} instance.
          */
@@ -1511,6 +1552,7 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
             metadata.setRequestObjectEncryptionAlgValuesSupported(requestObjectEncryptionAlgValuesSupported);
             metadata.setRequestObjectEncryptionEncValuesSupported(requestObjectEncryptionEncValuesSupported);
             metadata.setCheckSessionIframe(checkSessionIframe);
+            metadata.setClientIdMetadataDocumentSupported(clientIdMetadataDocumentSupported);
             return metadata;
         }
     }
