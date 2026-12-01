@@ -1,5 +1,9 @@
 package io.micronaut.security.oauth2.client.metadata;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
@@ -17,6 +21,7 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.filter.ClientFilterChain;
 import io.micronaut.http.filter.HttpClientFilter;
+import io.micronaut.http.uri.UriBuilder;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterEach;
@@ -25,9 +30,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.reactivestreams.Publisher;
+import org.slf4j.LoggerFactory;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIServerName;
@@ -297,14 +304,17 @@ class ClientMetadataSsrfTest {
      * Client filters of the application do not send credentials to the host, not even those of this library.
      */
     @Test
-    void doesNotSendTheHeadersOfClientFilters() {
+    void doesNotSendWhatClientFiltersAdd() {
         try (ApplicationContext ctx = run(true, true, true, Map.of("test.credentials-filter", true))) {
             ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("127.0.0.1"));
             assertEquals(List.of("accept", "connection", "host"), headerNames());
+            assertTrue(head.startsWith("GET /client-metadata HTTP/1.1\r\n"), head);
 
             // control: the filter does apply to other requests, which keep their headers
             ctx.getBean(HttpClient.class).toBlocking().retrieve(url("127.0.0.1"));
             assertTrue(headerNames().containsAll(List.of("authorization", "cookie", "x-api-key", "x-legacy-token")), head);
+            String requestLine = head.lines().findFirst().orElseThrow();
+            assertTrue(requestLine.contains("api_key=fixture") && requestLine.contains("legacy_key=fixture"), head);
         }
     }
 
@@ -386,6 +396,51 @@ class ClientMetadataSsrfTest {
             assertTrue(writer.join(Duration.ofSeconds(10)), "The connection must be closed");
             assertTrue(sent.get() < 16L * 1024 * 1024, "sent " + sent.get());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"application/json,text/html", "text/html,application/json", "application/json,application/json"})
+    void rejectsMoreThanOneContentType(String first, String second) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String clientId = "http://127.0.0.1:" + server.getAddress().getPort() + "/client-metadata";
+        byte[] body = ("{\"client_id\":\"" + clientId + "\"}").getBytes(StandardCharsets.UTF_8);
+        server.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", first);
+            exchange.getResponseHeaders().add("Content-Type", second);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try (ApplicationContext ctx = run(true)) {
+            assertEquals(Reason.UNSUPPORTED_CONTENT_TYPE, assertRejected(ctx, clientId).getReason());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void warnsAboutInsecureSettings() {
+        assertEquals(List.of(), warnings(false, false, false, false));
+        String prefix = "Protections of the client metadata requests against server-side request forgery are switched off: ";
+        assertEquals(List.of(prefix + "allow-http=true, allow-custom-ports=false, allow-loopback=false"), warnings(true, false, false, false));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=true, allow-loopback=false"), warnings(false, true, false, false));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=false, allow-loopback=true"), warnings(false, false, true, false));
+        assertEquals(List.of("The client metadata requests trust all certificates, because the default HTTP client does"), warnings(false, false, false, true));
+    }
+
+    private List<String> warnings(boolean http, boolean ports, boolean loopback, boolean trustAll) {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try (ApplicationContext ctx = run(http, ports, loopback, Map.of("micronaut.http.client.ssl.insecure-trust-all-certificates", trustAll))) {
+            ctx.getBean(ReactiveClientMetadataHttpClient.class);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().filter(event -> event.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
     }
 
     @Test
@@ -489,6 +544,7 @@ class ClientMetadataSsrfTest {
     static class CredentialsFilter {
         @RequestFilter
         void filter(MutableHttpRequest<?> request) {
+            request.getParameters().add("api_key", "fixture");
             request.bearerAuth("token-fixture-not-a-secret").header("Cookie", "a=b").header("X-API-Key", "fixture");
         }
     }
@@ -502,6 +558,7 @@ class ClientMetadataSsrfTest {
     static class LegacyCredentialsFilter implements HttpClientFilter {
         @Override
         public Publisher<? extends HttpResponse<?>> doFilter(MutableHttpRequest<?> request, ClientFilterChain chain) {
+            request.uri(UriBuilder.of(request.getUri()).queryParam("legacy_key", "fixture").build());
             return chain.proceed(request.header("X-Legacy-Token", "token-fixture-not-a-secret"));
         }
     }

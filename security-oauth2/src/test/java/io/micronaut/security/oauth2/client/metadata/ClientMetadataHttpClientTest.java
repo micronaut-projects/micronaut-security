@@ -122,19 +122,8 @@ class ClientMetadataHttpClientTest {
         assertEquals(Reason.MISSING_CLIENT_ID, e.getReason());
     }
 
-    /**
-     * A numeric client_id is read as its string form, which cannot be equal to a URL.
-     */
-    @Test
-    void rejectsNumericClientId(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "numeric-client-id")).block());
-        assertEquals(Reason.CLIENT_ID_MISMATCH, e.getReason());
-        assertEquals("123", e.getDocumentClientId());
-    }
-
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "array", "wrong-type", "null"})
+    @ValueSource(strings = {"malformed", "array", "wrong-type", "null", "numeric-client-id", "array-client-id", "boolean-client-id", "object-client-id", "nested"})
     void signalsUnreadableDocument(String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
@@ -378,6 +367,10 @@ class ClientMetadataHttpClientTest {
                 case "missing-client-id" -> HttpResponse.ok(CLAUDE_CODE_JSON.replace("\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",", ""));
                 case "empty-object" -> HttpResponse.ok("{}");
                 case "numeric-client-id" -> HttpResponse.ok("{\"client_id\":123}");
+                case "array-client-id" -> HttpResponse.ok("{\"client_id\":[\"" + embeddedServer.getURL() + BODY_PATH + variant + "\"]}");
+                case "boolean-client-id" -> HttpResponse.ok("{\"client_id\":true}");
+                case "object-client-id" -> HttpResponse.ok("{\"client_id\":{}}");
+                case "nested" -> HttpResponse.ok("{\"client_id\":\"" + embeddedServer.getURL() + BODY_PATH + variant + "\",\"x\":" + "[".repeat(30_000) + "]".repeat(30_000) + "}");
                 case "malformed" -> HttpResponse.ok("{\"client_id\": [");
                 case "array" -> HttpResponse.ok("[" + CLAUDE_CODE_JSON + "]");
                 case "wrong-type" -> HttpResponse.ok("{\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",\"redirect_uris\":{\"uri\":\"http://localhost/callback\"}}");

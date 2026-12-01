@@ -34,13 +34,17 @@ import io.micronaut.http.client.exceptions.ContentLengthExceededException;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.netty.DefaultHttpClient;
+import io.micronaut.http.ssl.AbstractClientSslConfiguration;
 import io.micronaut.json.JsonMapper;
+import io.micronaut.json.tree.JsonNode;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.io.IOException;
@@ -59,6 +63,9 @@ import java.util.concurrent.TimeoutException;
  * <p>The client connects only to addresses vetted by {@link ClientMetadataAddressResolverGroup}. Only the Netty HTTP client
  * uses it, and only for direct TCP connections. The bean fails to be created with another HTTP client, or with a proxy,
  * which would resolve the host itself. HTTP/3, which does not use the resolver, is switched off.</p>
+ *
+ * <p>This relies on how the Netty HTTP client of Micronaut Core connects, which no API of Micronaut Core promises. It was
+ * verified with Micronaut Core 5.2.26, and the tests run with the version this project is built with.</p>
  *
  * <p>The client identifier, and so the host, usually comes from an unauthenticated request, while a client metadata
  * document is a few kilobytes. The copy caps the settings below, keeping a stricter value of the default configuration:</p>
@@ -103,6 +110,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      */
     static final Duration CONNECTION_POOL_IDLE_TIMEOUT = Duration.ofSeconds(5);
 
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
     private static final int REDIRECTION_MIN = 300;
     private static final int REDIRECTION_MAX = 399;
 
@@ -127,6 +135,17 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
         this.configuration = configuration;
         this.jsonMapper = jsonMapper;
+        warnAboutInsecureSettings(configuration, clientConfiguration);
+    }
+
+    private static void warnAboutInsecureSettings(ClientMetadataHttpClientConfiguration configuration, HttpClientConfiguration clientConfiguration) {
+        if (configuration.isAllowHttp() || configuration.isAllowCustomPorts() || configuration.isAllowLoopback()) {
+            LOG.warn("Protections of the client metadata requests against server-side request forgery are switched off: allow-http={}, allow-custom-ports={}, allow-loopback={}",
+                configuration.isAllowHttp(), configuration.isAllowCustomPorts(), configuration.isAllowLoopback());
+        }
+        if (clientConfiguration.getSslConfiguration() instanceof AbstractClientSslConfiguration ssl && ssl.isInsecureTrustAllCertificates()) {
+            LOG.warn("The client metadata requests trust all certificates, because the default HTTP client does");
+        }
     }
 
     private static HttpClient createGuardedClient(BeanContext beanContext, HttpClientConfiguration clientConfiguration) {
@@ -197,7 +216,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
 
     private static MutableHttpRequest<?> request(String clientId) {
         MutableHttpRequest<?> request = HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE);
-        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, Boolean.TRUE);
+        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, request.getUri());
         return request;
     }
 
@@ -255,16 +274,22 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (body == null) {
             throw new InvalidClientMetadataException(Reason.NO_DOCUMENT, "The client identifier URL returned no client metadata document");
         }
-        ClientMetadata metadata;
+        return parse(body);
+    }
+
+    private ClientMetadata parse(byte[] body) {
         try {
-            metadata = jsonMapper.readValue(body, ClientMetadata.class);
+            if (ClientMetadataTypes.areValid(jsonMapper.readValue(body, JsonNode.class))) {
+                // not from the tree, which could narrow the numbers of the JWK Set
+                ClientMetadata metadata = jsonMapper.readValue(body, ClientMetadata.class);
+                if (metadata != null) {
+                    return metadata;
+                }
+            }
         } catch (IOException | RuntimeException e) {
             throw unreadable(e);
         }
-        if (metadata == null) {
-            throw unreadable(null);
-        }
-        return metadata;
+        throw unreadable(null);
     }
 
     private static InvalidClientMetadataException unreadable(@Nullable Throwable cause) {
@@ -272,10 +297,11 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     private static boolean isJson(HttpResponse<?> response) {
-        String header = response.getHeaders().get(HttpHeaders.CONTENT_TYPE);
-        if (header == null) {
+        List<String> headers = response.getHeaders().getAll(HttpHeaders.CONTENT_TYPE);
+        if (headers.size() != 1) {
             return false;
         }
+        String header = headers.getFirst();
         int parameters = header.indexOf(';');
         String type = (parameters < 0 ? header : header.substring(0, parameters)).strip().toLowerCase(Locale.ENGLISH);
         return type.equals(MediaType.APPLICATION_JSON)

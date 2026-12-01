@@ -24,13 +24,15 @@ import io.micronaut.http.annotation.ClientFilter;
 import io.micronaut.http.annotation.Filter;
 import io.micronaut.http.annotation.RequestFilter;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Removes the headers which the client filters of the application, such as token propagation, added to the request for a
- * client metadata document, which is sent to a host an unauthenticated user chose. It ignores every other request.
+ * Undoes what the client filters of the application, such as token propagation, did to the request for a client metadata
+ * document, which is sent to a host an unauthenticated user chose: it restores the URL, which was validated, and removes
+ * the headers they added. It ignores every other request.
  *
  * @since 5.6.0
  */
@@ -40,7 +42,7 @@ import java.util.TreeSet;
 final class ClientMetadataRequestFilter implements Ordered {
 
     /**
-     * The attribute of the requests for a client metadata document.
+     * The attribute of the requests for a client metadata document. Its value is the validated URL.
      */
     static final String ATTRIBUTE = ClientMetadataRequestFilter.class.getName();
 
@@ -57,7 +59,9 @@ final class ClientMetadataRequestFilter implements Ordered {
      */
     @RequestFilter
     void filter(MutableHttpRequest<?> request) {
-        if (request.getAttribute(ATTRIBUTE).isPresent()) {
+        URI url = request.getAttribute(ATTRIBUTE, URI.class).orElse(null);
+        if (url != null) {
+            request.uri(url);
             for (String name : List.copyOf(request.getHeaders().names())) {
                 if (!ALLOWED_HEADERS.contains(name)) {
                     request.getHeaders().remove(name);

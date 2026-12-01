@@ -36,6 +36,7 @@ import org.reactivestreams.Publisher;
  *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed.</li>
  *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json}.</li>
+ *     <li>The properties of the document have the JSON type they are defined with.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
  *     <li>The document is at most 64 KiB. Compressed responses are not decompressed.</li>
  *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,
@@ -56,7 +57,9 @@ import org.reactivestreams.Publisher;
  *     protect the availability of this client against slow hosts and name servers.</li>
  *     <li>Internal services which have a public address, such as those only a firewall protects.</li>
  *     <li>The settings of the default HTTP client, which also apply to these requests, such as a TLS client certificate.
- *     Its client filters run too; headers they add are removed, unless they also run with the highest precedence.</li>
+ *     Its client filters run too. The headers they add and their changes to the URL are undone, except by a filter which
+ *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to trust all
+ *     certificates, or to log requests and responses, apply too.</li>
  *     <li>Rejecting documents whose {@code token_endpoint_auth_method} is based on a shared secret
  *     ({@code client_secret_basic}, {@code client_secret_post} or {@code client_secret_jwt}), or that contain a
  *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are

@@ -4,10 +4,13 @@ import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.core.type.Argument;
 import io.micronaut.json.JsonMapper;
+import io.micronaut.json.tree.JsonNode;
 import io.micronaut.serde.SerdeIntrospections;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.skyscreamer.jsonassert.JSONAssert;
 
 import java.io.IOException;
@@ -17,7 +20,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @MicronautTest(startApplication = false)
 class ClientMetadataTest {
@@ -174,6 +179,47 @@ class ClientMetadataTest {
             }
             """;
         JSONAssert.assertEquals(expected, jsonMapper.writeValueAsString(metadata), true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"client_id", "token_endpoint_auth_method", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
+        "policy_uri", "jwks_uri", "software_id", "software_version"})
+    void stringPropertiesMustBeStrings(String property, JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, property, List.of("\"text\"", "null"), List.of("1", "true", "[\"text\"]", "{}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"redirect_uris", "grant_types", "response_types", "contacts"})
+    void arrayPropertiesMustBeArraysOfStrings(String property, JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, property, List.of("[]", "[\"a\",\"b\"]", "null"), List.of("\"text\"", "1", "{}", "[1]", "[\"a\",null]", "[\"a\",[\"b\"]]"));
+    }
+
+    @Test
+    void jwksMustBeAnObject(JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, "jwks", List.of("{}", "{\"keys\":[]}", "null"), List.of("\"text\"", "1", "[]"));
+    }
+
+    /**
+     * Every property is checked, also one added later.
+     */
+    @Test
+    void everyPropertyIsChecked(JsonMapper jsonMapper) throws IOException {
+        for (Map.Entry<String, JsonNode> entry : jsonMapper.readValue(ALL_PROPERTIES_JSON, JsonNode.class).entries()) {
+            assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + entry.getKey() + "\":1}", JsonNode.class)), entry.getKey());
+        }
+        assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue(ALL_PROPERTIES_JSON, JsonNode.class)));
+        assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"extension\":1}", JsonNode.class)));
+        assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("[]", JsonNode.class)));
+        assertFalse(ClientMetadataTypes.areValid(null));
+    }
+
+    private static void assertTypes(JsonMapper jsonMapper, String property, List<String> valid, List<String> invalid) throws IOException {
+        for (String value : valid) {
+            assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + property + "\":" + value + "}", JsonNode.class)), value);
+        }
+        for (String value : invalid) {
+            assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + property + "\":" + value + "}", JsonNode.class)), value);
+        }
     }
 
     @Test

@@ -107,7 +107,7 @@ public final class InvalidClientMetadataException extends RuntimeException {
         TOO_LARGE,
 
         /**
-         * The content type of the response is neither {@code application/json} nor {@code application/*+json}.
+         * The response does not have exactly one content type, or it is neither {@code application/json} nor {@code application/*+json}.
          */
         UNSUPPORTED_CONTENT_TYPE,
 
@@ -117,7 +117,8 @@ public final class InvalidClientMetadataException extends RuntimeException {
         NO_DOCUMENT,
 
         /**
-         * The client metadata document is not a valid JSON document.
+         * The client metadata document is not a valid JSON document, or a property does not have the type it is defined
+         * with.
          */
         UNREADABLE_DOCUMENT,
 

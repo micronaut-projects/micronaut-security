@@ -20,6 +20,8 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.client.HttpClient;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.net.URI;
@@ -49,6 +51,9 @@ final class RecyclingHttpClient implements AutoCloseable {
      */
     static final int MAX_REQUESTS = 64;
 
+    private static final Logger LOG = LoggerFactory.getLogger(RecyclingHttpClient.class);
+
+    private final RateLimitedWarning tooManyRequests = new RateLimitedWarning(LOG, "Too many requests for client metadata documents are in flight");
     private final Supplier<HttpClient> factory;
     private final Semaphore permits = new Semaphore(MAX_REQUESTS);
     private Generation current;
@@ -69,6 +74,7 @@ final class RecyclingHttpClient implements AutoCloseable {
     Mono<HttpResponse<byte[]>> exchange(MutableHttpRequest<?> request) {
         return Mono.defer(() -> {
             if (!permits.tryAcquire()) {
+                tooManyRequests.log();
                 return Mono.empty();
             }
             Generation generation = null;

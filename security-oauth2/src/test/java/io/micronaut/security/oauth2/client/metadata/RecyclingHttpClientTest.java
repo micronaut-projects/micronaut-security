@@ -1,9 +1,13 @@
 package io.micronaut.security.oauth2.client.metadata;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.client.HttpClient;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -102,7 +106,19 @@ class RecyclingHttpClientTest {
             requests.add(exchange("h.test").subscribe());
         }
         response = Mono.just(HttpResponse.ok());
-        assertFalse(exchange("h.test").blockOptional().isPresent());
+        Logger logger = (Logger) LoggerFactory.getLogger(RecyclingHttpClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            for (int i = 0; i < 5; i++) {
+                assertFalse(exchange("h.test").blockOptional().isPresent());
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertEquals(List.of("Too many requests for client metadata documents are in flight"),
+            appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
         requests.getFirst().dispose();
         assertTrue(exchange("h.test").blockOptional().isPresent());
     }
