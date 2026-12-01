@@ -32,6 +32,10 @@ import org.reactivestreams.Publisher;
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
  * </ul>
  *
+ * <p>It also limits the cost of a fetch: a response larger than 64 KiB is rejected, the connect and read timeouts are at
+ * most 3 seconds, the request timeout at most 5 seconds, and idle connections are closed after at most 5 seconds. A
+ * stricter setting of the default HTTP client configuration is kept.</p>
+ *
  * <p>It leaves these to the caller:</p>
  * <ul>
  *     <li>Requiring the {@code https} scheme. Plain {@code http} is accepted.</li>
@@ -43,7 +47,9 @@ import org.reactivestreams.Publisher;
  *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are
  *     ignored.</li>
  *     <li>Validating the {@code redirect_uris} and the other metadata values.</li>
- *     <li>Response size and timeouts, which come from the default HTTP client configuration.</li>
+ *     <li>Isolation from slow name resolution. Host names are resolved by the default resolver of the HTTP client, which
+ *     blocks a thread of the default event loop group, shared with the HTTP server, while it waits for the DNS
+ *     server of the host.</li>
  *     <li>Caching the document.</li>
  * </ul>
  *

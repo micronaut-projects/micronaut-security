@@ -12,6 +12,7 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.PathVariable;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.exceptions.ContentLengthExceededException;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.runtime.server.EmbeddedServer;
@@ -134,6 +135,15 @@ class ClientMetadataHttpClientTest {
         HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
         assertEquals(HttpStatus.OK, e.getStatus());
+    }
+
+    /**
+     * A client metadata document is a few kilobytes. A larger response is not read.
+     */
+    @Test
+    void signalsDocumentLargerThan64KiB(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        assertThrows(ContentLengthExceededException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "oversized")).block());
     }
 
     @Test
@@ -320,6 +330,7 @@ class ClientMetadataHttpClientTest {
                 case "malformed" -> HttpResponse.ok("{\"client_id\": [");
                 case "array" -> HttpResponse.ok("[" + CLAUDE_CODE_JSON + "]");
                 case "wrong-type" -> HttpResponse.ok("{\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",\"redirect_uris\":{\"uri\":\"http://localhost/callback\"}}");
+                case "oversized" -> HttpResponse.ok(CLAUDE_CODE_JSON.replace("\"client_name\":\"Claude Code\"", "\"client_name\":\"" + "x".repeat(65 * 1024) + "\""));
                 case "html" -> HttpResponse.ok("<html><body>Client metadata</body></html>").contentType(MediaType.TEXT_HTML_TYPE);
                 default -> HttpResponse.notFound();
             };

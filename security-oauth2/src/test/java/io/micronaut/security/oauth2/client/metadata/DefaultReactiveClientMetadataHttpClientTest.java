@@ -5,7 +5,9 @@ import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.http.client.DefaultHttpClientConfiguration;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.netty.DefaultHttpClient;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
@@ -102,23 +104,86 @@ class DefaultReactiveClientMetadataHttpClientTest {
         );
     }
 
+    @Test
+    void capsTheLimitsOfTheDefaultConfiguration() {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+
+        assertFalse(configuration.isFollowRedirects());
+        assertEquals(64 * 1024, configuration.getMaxContentLength());
+        assertEquals(Optional.of(Duration.ofSeconds(3)), configuration.getConnectTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(3)), configuration.getReadTimeout());
+        assertEquals(Duration.ofSeconds(5), configuration.getRequestTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(5)), configuration.getConnectionPoolIdleTimeout());
+
+        // the default configuration is not modified
+        assertEquals(HttpClientConfiguration.DEFAULT_MAX_CONTENT_LENGTH, defaultConfiguration.getMaxContentLength());
+        assertEquals(Optional.of(Duration.ofSeconds(HttpClientConfiguration.DEFAULT_READ_TIMEOUT_SECONDS)), defaultConfiguration.getReadTimeout());
+        assertTrue(defaultConfiguration.getConnectTimeout().isEmpty());
+        assertNull(defaultConfiguration.getRequestTimeout());
+        assertTrue(defaultConfiguration.getConnectionPoolIdleTimeout().isEmpty());
+    }
+
+    @Test
+    void keepsStricterLimitsOfTheDefaultConfiguration() {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        defaultConfiguration.setMaxContentLength(1024);
+        defaultConfiguration.setConnectTimeout(Duration.ofMillis(500));
+        defaultConfiguration.setReadTimeout(Duration.ofSeconds(1));
+        defaultConfiguration.setRequestTimeout(Duration.ofSeconds(2));
+        defaultConfiguration.setConnectionPoolIdleTimeout(Duration.ofSeconds(1));
+
+        HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+
+        assertEquals(1024, configuration.getMaxContentLength());
+        assertEquals(Optional.of(Duration.ofMillis(500)), configuration.getConnectTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(1)), configuration.getReadTimeout());
+        assertEquals(Duration.ofSeconds(2), configuration.getRequestTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(1)), configuration.getConnectionPoolIdleTimeout());
+    }
+
+    @Test
+    void capsLooserOrDisabledLimitsOfTheDefaultConfiguration() {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        defaultConfiguration.setMaxContentLength(-1);
+        defaultConfiguration.setConnectTimeout(Duration.ZERO);
+        defaultConfiguration.setReadTimeout(Duration.ofSeconds(-1));
+        defaultConfiguration.setRequestTimeout(Duration.ofMinutes(1));
+        defaultConfiguration.setConnectionPoolIdleTimeout(Duration.ofMinutes(1));
+
+        HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+
+        assertEquals(64 * 1024, configuration.getMaxContentLength());
+        assertEquals(Optional.of(Duration.ofSeconds(3)), configuration.getConnectTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(3)), configuration.getReadTimeout());
+        assertEquals(Duration.ofSeconds(5), configuration.getRequestTimeout());
+        assertEquals(Optional.of(Duration.ofSeconds(5)), configuration.getConnectionPoolIdleTimeout());
+    }
+
     /**
-     * The HTTP client is created from the default client configuration, never follows redirects, and is closed with
-     * the application context.
+     * The HTTP client is created from a capped copy of the default client configuration, never follows redirects, and
+     * is closed when the bean is destroyed.
      */
     @Test
     void createsNonRedirectingClientFromDefaultConfigurationAndClosesIt() {
         Map<String, Object> config = Map.of(
             "spec.name", "DefaultReactiveClientMetadataHttpClientTestWiring",
-            "micronaut.http.client.read-timeout", "7s");
+            "micronaut.http.client.read-timeout", "7s",
+            "micronaut.http.client.max-content-length", "1KB");
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             CreatedClients createdClients = ctx.getBean(CreatedClients.class);
             int before = createdClients.clients.size();
             assertInstanceOf(DefaultReactiveClientMetadataHttpClient.class, ctx.getBean(ReactiveClientMetadataHttpClient.class));
             assertEquals(before + 1, createdClients.clients.size());
             DefaultHttpClient client = assertInstanceOf(DefaultHttpClient.class, createdClients.clients.getLast());
-            assertEquals(Optional.of(Duration.ofSeconds(7)), client.getConfiguration().getReadTimeout());
+            // a stricter setting of the default configuration is kept, a looser one is capped
+            assertEquals(1024, client.getConfiguration().getMaxContentLength());
+            assertEquals(Optional.of(Duration.ofSeconds(3)), client.getConfiguration().getReadTimeout());
             assertFalse(client.getConfiguration().isFollowRedirects());
+            // the shared default configuration is not modified
+            HttpClientConfiguration defaultConfiguration = ctx.getBean(HttpClientConfiguration.class);
+            assertEquals(Optional.of(Duration.ofSeconds(7)), defaultConfiguration.getReadTimeout());
+            assertTrue(defaultConfiguration.isFollowRedirects());
             assertTrue(client.isRunning());
 
             // destroy the bean while the context, and the event loop the client shares, keep running

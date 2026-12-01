@@ -35,11 +35,22 @@ import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Duration;
 
 /**
  * Default implementation of {@link ReactiveClientMetadataHttpClient}, which sends a GET request to the client identifier URL.
- * It uses a single {@link HttpClient}, created from the default {@link HttpClientConfiguration}, which never follows redirects.
- * The client is closed when the bean is destroyed.
+ * It uses a single {@link HttpClient}, created from a copy of the default {@link HttpClientConfiguration}, which never
+ * follows redirects. The client is closed when the bean is destroyed.
+ *
+ * <p>The client identifier, and so the host, usually comes from an unauthenticated request, while a client metadata
+ * document is a few kilobytes. The copy caps the settings below, keeping a stricter value of the default configuration:</p>
+ * <ul>
+ *     <li>maximum content length: {@value #MAX_CONTENT_LENGTH} bytes</li>
+ *     <li>connect timeout: {@link #CONNECT_TIMEOUT}</li>
+ *     <li>read timeout: {@link #READ_TIMEOUT}</li>
+ *     <li>request timeout, including a body sent slowly: {@link #REQUEST_TIMEOUT}</li>
+ *     <li>connection pool idle timeout, so that keep-alive connections to many hosts are closed: {@link #CONNECTION_POOL_IDLE_TIMEOUT}</li>
+ * </ul>
  *
  * @since 5.6.0
  */
@@ -49,16 +60,65 @@ import java.net.URISyntaxException;
 @Requires(beans = HttpClientConfiguration.class)
 final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMetadataHttpClient {
 
+    /**
+     * Maximum content length of a client metadata document, in bytes.
+     */
+    static final int MAX_CONTENT_LENGTH = 64 * 1024;
+
+    /**
+     * Maximum connect timeout.
+     */
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+
+    /**
+     * Maximum read timeout.
+     */
+    static final Duration READ_TIMEOUT = Duration.ofSeconds(3);
+
+    /**
+     * Maximum request timeout.
+     */
+    static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+
+    /**
+     * Maximum connection pool idle timeout.
+     */
+    static final Duration CONNECTION_POOL_IDLE_TIMEOUT = Duration.ofSeconds(5);
+
     private final HttpClient httpClient;
 
     /**
      * @param beanContext The bean context used to create the HTTP client.
-     * @param defaultClientConfiguration The default client configuration. Its settings are copied, but the client created
-     *                                   from it never follows redirects.
+     * @param defaultClientConfiguration The default client configuration. Its settings are copied and capped, and the
+     *                                   client created from it never follows redirects. It is not modified.
      */
     DefaultReactiveClientMetadataHttpClient(BeanContext beanContext,
                                             HttpClientConfiguration defaultClientConfiguration) {
-        this.httpClient = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), new NoRedirectHttpClientConfiguration(defaultClientConfiguration));
+        this.httpClient = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration(defaultClientConfiguration));
+    }
+
+    /**
+     * @param defaultClientConfiguration The default client configuration
+     * @return A copy of the default client configuration, which never follows redirects and whose limits are capped
+     */
+    static HttpClientConfiguration clientConfiguration(HttpClientConfiguration defaultClientConfiguration) {
+        HttpClientConfiguration configuration = new NoRedirectHttpClientConfiguration(defaultClientConfiguration);
+        int maxContentLength = configuration.getMaxContentLength();
+        configuration.setMaxContentLength(maxContentLength > 0 && maxContentLength < MAX_CONTENT_LENGTH ? maxContentLength : MAX_CONTENT_LENGTH);
+        configuration.setConnectTimeout(atMost(configuration.getConnectTimeout().orElse(null), CONNECT_TIMEOUT));
+        configuration.setReadTimeout(atMost(configuration.getReadTimeout().orElse(null), READ_TIMEOUT));
+        configuration.setRequestTimeout(atMost(configuration.getRequestTimeout(), REQUEST_TIMEOUT));
+        configuration.setConnectionPoolIdleTimeout(atMost(configuration.getConnectionPoolIdleTimeout().orElse(null), CONNECTION_POOL_IDLE_TIMEOUT));
+        return configuration;
+    }
+
+    /**
+     * @param configured The configured duration. A missing, zero or negative duration, which may disable the timeout, is not kept.
+     * @param cap The maximum duration
+     * @return The configured duration if it is positive and shorter than the cap, the cap otherwise
+     */
+    private static Duration atMost(@Nullable Duration configured, Duration cap) {
+        return configured != null && configured.isPositive() && configured.compareTo(cap) < 0 ? configured : cap;
     }
 
     @Override
