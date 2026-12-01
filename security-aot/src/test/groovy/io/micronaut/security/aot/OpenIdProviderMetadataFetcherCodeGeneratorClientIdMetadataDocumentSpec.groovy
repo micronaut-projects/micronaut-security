@@ -12,6 +12,7 @@ import io.micronaut.http.annotation.Get
 import io.micronaut.runtime.server.EmbeddedServer
 import io.micronaut.security.annotation.Secured
 import io.micronaut.security.rules.SecurityRule
+import jakarta.inject.Singleton
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 
@@ -44,9 +45,9 @@ class OpenIdProviderMetadataFetcherCodeGeneratorClientIdMetadataDocumentSpec ext
         return new OpenIdProviderMetadataFetcherCodeGenerator()
     }
 
-    void "generated metadata keeps client_id_metadata_document_supported"() {
-        expect:
-        embeddedServer.applicationContext.containsBean(ClientIdMetadataDocumentOpenIdConfigurationController)
+    void "generated metadata keeps client_id_metadata_document_supported #supported"(boolean supported) {
+        given: 'the stub authorization server publishes the value; the AOT context only fetches it in generate()'
+        embeddedServer.applicationContext.getBean(ClientIdMetadataDocumentSupportedValue).supported = supported
 
         when:
         generate()
@@ -100,23 +101,38 @@ public class AotOpenIdProviderMetadataFetcherCimd {
     builder.subjectTypesSupported(subjectTypesSupported);
     builder.tokenEndpoint("https://auth.example.com/token");
     builder.claimsParameterSupported(false);
-    builder.clientIdMetadataDocumentSupported(false);
+    builder.clientIdMetadataDocumentSupported(${supported});
     return builder.build();
   }
 }"""
                 compiles()
             }
         }
+
+        where:
+        supported << [true, false]
+    }
+
+    @Requires(property = 'spec.name', value = 'OpenIdProviderMetadataFetcherCodeGeneratorClientIdMetadataDocumentSpec')
+    @Singleton
+    static class ClientIdMetadataDocumentSupportedValue {
+        boolean supported
     }
 
     @Requires(property = 'spec.name', value = 'OpenIdProviderMetadataFetcherCodeGeneratorClientIdMetadataDocumentSpec')
     @Controller
     static class ClientIdMetadataDocumentOpenIdConfigurationController {
 
+        private final ClientIdMetadataDocumentSupportedValue value
+
+        ClientIdMetadataDocumentOpenIdConfigurationController(ClientIdMetadataDocumentSupportedValue value) {
+            this.value = value
+        }
+
         @Get("/.well-known/openid-configuration")
         @Secured(SecurityRule.IS_ANONYMOUS)
         String index() {
-            '{"authorization_endpoint":"https://auth.example.com/authorize","id_token_signing_alg_values_supported":["RS256"],"issuer":"https://auth.example.com","jwks_uri":"https://auth.example.com/keys","response_types_supported":["code"],"subject_types_supported":["public"],"token_endpoint":"https://auth.example.com/token","client_id_metadata_document_supported":false}'
+            '{"authorization_endpoint":"https://auth.example.com/authorize","id_token_signing_alg_values_supported":["RS256"],"issuer":"https://auth.example.com","jwks_uri":"https://auth.example.com/keys","response_types_supported":["code"],"subject_types_supported":["public"],"token_endpoint":"https://auth.example.com/token","client_id_metadata_document_supported":' + value.supported + '}'
         }
     }
 }

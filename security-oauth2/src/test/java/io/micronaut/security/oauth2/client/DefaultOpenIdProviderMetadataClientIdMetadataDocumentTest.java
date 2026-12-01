@@ -41,6 +41,13 @@ class DefaultOpenIdProviderMetadataClientIdMetadataDocumentTest {
     }
 
     @Test
+    void deserializesExplicitNullAsNull(JsonMapper jsonMapper) throws IOException {
+        DefaultOpenIdProviderMetadata metadata = read(jsonMapper, "{\"issuer\":\"https://as.example.com\",\"" + KEY + "\":null}");
+
+        assertNull(metadata.getClientIdMetadataDocumentSupported());
+    }
+
+    @Test
     void serializesWithSnakeCaseKey(JsonMapper jsonMapper) throws IOException {
         DefaultOpenIdProviderMetadata metadata = builder().clientIdMetadataDocumentSupported(Boolean.TRUE).build();
 
