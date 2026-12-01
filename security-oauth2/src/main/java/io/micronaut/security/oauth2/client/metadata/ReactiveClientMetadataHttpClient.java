@@ -41,7 +41,10 @@ import org.reactivestreams.Publisher;
  *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,
  *     and idle connections are closed after at most 5 seconds. A stricter setting of the default HTTP client
  *     configuration is kept.</li>
- *     <li>DNS lookups run on a bounded pool of threads, not on the event loop.</li>
+ *     <li>At most 64 fetches are in flight. DNS lookups run on 16 threads, not on the event loop, and at most 64 wait for
+ *     one. A lookup is not interrupted when its fetch times out: a name server which does not answer holds a thread for
+ *     as long as the resolver of the operating system waits, often 10 to 30 seconds, so that one or two such fetches
+ *     per second make every other one fail. The number of connection pools the HTTP client keeps is bounded.</li>
  * </ul>
  *
  * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
@@ -49,10 +52,11 @@ import org.reactivestreams.Publisher;
  *
  * <p>It leaves these to the caller:</p>
  * <ul>
- *     <li>Restricting the hosts, for example to a list of allowed domains, and limiting the rate of fetches.</li>
+ *     <li>Restricting the hosts, for example to a list of allowed domains, and limiting the rate of fetches, also to
+ *     protect the availability of this client against slow hosts and name servers.</li>
  *     <li>Internal services which have a public address, such as those only a firewall protects.</li>
- *     <li>The settings and filters of the default HTTP client, which also apply to these requests: do not send
- *     credentials or a TLS client certificate to every host.</li>
+ *     <li>The settings of the default HTTP client, which also apply to these requests, such as a TLS client certificate.
+ *     Its client filters run too; headers they add are removed, unless they also run with the highest precedence.</li>
  *     <li>Rejecting documents whose {@code token_endpoint_auth_method} is based on a shared secret
  *     ({@code client_secret_basic}, {@code client_secret_post} or {@code client_secret_jwt}), or that contain a
  *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are
@@ -77,9 +81,7 @@ public interface ReactiveClientMetadataHttpClient {
      * @return A publisher that emits the client metadata, whose {@link ClientMetadata#clientId()} is equal to
      * {@code clientId}. It never completes without emitting. It signals an {@link InvalidClientMetadataException}
      * if the client identifier is not allowed, the document cannot be fetched or read, or its {@code client_id} is
-     * missing or not equal to the client identifier; see {@link InvalidClientMetadataException#getReason()}. It signals
-     * an {@link io.micronaut.http.client.exceptions.HttpClientException} if the response has an error status or is too
-     * large.
+     * missing or not equal to the client identifier; see {@link InvalidClientMetadataException#getReason()}.
      */
     @SingleResult
     Publisher<ClientMetadata> clientMetadata(String clientId);

@@ -43,7 +43,6 @@ public interface ClientMetadataHttpClient {
      * @throws InvalidClientMetadataException If the client identifier is not allowed, the document cannot be fetched or
      * read, or its {@code client_id} is missing or not equal to the client identifier; see
      * {@link InvalidClientMetadataException#getReason()}.
-     * @throws io.micronaut.http.client.exceptions.HttpClientException If the response has an error status or is too large.
      */
     @Blocking
     ClientMetadata clientMetadata(String clientId);

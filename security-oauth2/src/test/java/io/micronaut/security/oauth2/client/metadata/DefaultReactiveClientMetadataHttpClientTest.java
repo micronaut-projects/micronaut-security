@@ -245,7 +245,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
         try (ApplicationContext ctx = ApplicationContext.run(config)) {
             CreatedClients createdClients = ctx.getBean(CreatedClients.class);
             int before = createdClients.clients.size();
-            assertInstanceOf(DefaultReactiveClientMetadataHttpClient.class, ctx.getBean(ReactiveClientMetadataHttpClient.class));
+            ReactiveClientMetadataHttpClient bean = assertInstanceOf(DefaultReactiveClientMetadataHttpClient.class, ctx.getBean(ReactiveClientMetadataHttpClient.class));
             assertEquals(before + 1, createdClients.clients.size());
             DefaultHttpClient client = assertInstanceOf(DefaultHttpClient.class, createdClients.clients.getLast());
             // a stricter setting of the default configuration is kept, a looser one is capped
@@ -261,6 +261,12 @@ class DefaultReactiveClientMetadataHttpClientTest {
             // destroy the bean while the context, and the event loop the client shares, keep running
             ctx.destroyBean(ReactiveClientMetadataHttpClient.class);
             assertFalse(client.isRunning(), "The HTTP client must be closed when the bean is destroyed");
+            // never completes empty, not even without a client
+            InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+                () -> Mono.from(bean.clientMetadata("https://example.org/client-metadata")).block());
+            assertEquals(InvalidClientMetadataException.Reason.UNREACHABLE, e.getReason());
+            assertEquals("The client metadata document cannot be fetched", e.getMessage());
+            assertEquals(before + 1, createdClients.clients.size());
         }
     }
 

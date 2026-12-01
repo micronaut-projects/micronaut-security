@@ -1,6 +1,10 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.security.oauth2.client.metadata.ClientMetadataAddressResolverGroup.UnavailableHostException;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.netty.resolver.AddressResolver;
 import io.netty.util.concurrent.DefaultEventExecutor;
 import io.netty.util.concurrent.Future;
@@ -9,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+
+import org.slf4j.LoggerFactory;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -146,7 +152,19 @@ class ClientMetadataAddressResolverGroupTest {
         for (int i = 0; i < ClientMetadataAddressResolverGroup.LOOKUP_QUEUE; i++) {
             queued.add(resolver.resolve(HOST));
         }
-        assertUnavailable(resolver.resolve(HOST));
+        Logger logger = (Logger) LoggerFactory.getLogger(ClientMetadataAddressResolverGroup.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            for (int i = 0; i < 10; i++) {
+                assertUnavailable(resolver.resolve(HOST));
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+        // the warning is not logged for every rejected lookup
+        assertEquals(1, appender.list.stream().filter(event -> event.getLevel() == Level.WARN).count());
         assertFalse(queued.getLast().isDone());
 
         release.countDown();

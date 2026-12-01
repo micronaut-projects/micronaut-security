@@ -25,6 +25,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
+import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.HttpVersionSelection;
@@ -51,8 +52,9 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * Default implementation of {@link ReactiveClientMetadataHttpClient}, which sends a GET request to the client identifier URL.
- * It uses a single {@link HttpClient}, created from a copy of the default {@link HttpClientConfiguration}, which never
- * follows redirects. The client is closed when the bean is destroyed.
+ * It uses an {@link HttpClient} of its own, created from a copy of the default {@link HttpClientConfiguration}, which
+ * never follows redirects. {@link RecyclingHttpClient} replaces it after a number of hosts. It is closed when the bean is
+ * destroyed.
  *
  * <p>The client connects only to addresses vetted by {@link ClientMetadataAddressResolverGroup}. Only the Netty HTTP client
  * uses it, and only for direct TCP connections. The bean fails to be created with another HTTP client, or with a proxy,
@@ -104,7 +106,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     private static final int REDIRECTION_MIN = 300;
     private static final int REDIRECTION_MAX = 399;
 
-    private final HttpClient httpClient;
+    private final RecyclingHttpClient httpClient;
     private final JsonMapper jsonMapper;
     private final ClientMetadataHttpClientConfiguration configuration;
     private final Duration deadline;
@@ -121,7 +123,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
                                             ClientMetadataHttpClientConfiguration configuration,
                                             JsonMapper jsonMapper) {
         HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration);
-        this.httpClient = createGuardedClient(beanContext, clientConfiguration);
+        this.httpClient = new RecyclingHttpClient(() -> createGuardedClient(beanContext, clientConfiguration));
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
         this.configuration = configuration;
         this.jsonMapper = jsonMapper;
@@ -177,7 +179,8 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (invalidUrlMessage != null) {
             return Mono.error(new InvalidClientMetadataException(Reason.INVALID_CLIENT_ID_URL, invalidUrlMessage));
         }
-        return Mono.defer(() -> Mono.from(httpClient.exchange(HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE), byte[].class)))
+        return Mono.defer(() -> httpClient.exchange(request(clientId)))
+            .switchIfEmpty(Mono.error(() -> unreachable(null)))
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
             .flatMap(response -> Mono.fromCallable(() -> readDocument(response)))
@@ -185,11 +188,17 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     /**
-     * Closes the HTTP client this bean created.
+     * Closes the HTTP clients this bean created.
      */
     @PreDestroy
     void close() {
         httpClient.close();
+    }
+
+    private static MutableHttpRequest<?> request(String clientId) {
+        MutableHttpRequest<?> request = HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE);
+        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, Boolean.TRUE);
+        return request;
     }
 
     private static Mono<ClientMetadata> checkClientId(String clientId, ClientMetadata metadata) {
@@ -206,16 +215,26 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     private static Throwable mapError(Throwable e) {
-        if (e instanceof TimeoutException || isTransportError(e)) {
-            return new InvalidClientMetadataException(Reason.UNREACHABLE, "The client metadata document cannot be fetched", null, e);
+        if (e instanceof HttpClientResponseException responseException) {
+            // not the cause: its message and body are chosen by the host
+            return unexpectedStatus(responseException.code());
+        }
+        if (e instanceof ContentLengthExceededException) {
+            return new InvalidClientMetadataException(Reason.TOO_LARGE, "The client metadata document is too large");
+        }
+        if (e instanceof TimeoutException || e instanceof HttpClientException) {
+            return unreachable(e);
         }
         return e;
     }
 
-    private static boolean isTransportError(Throwable e) {
-        return e instanceof HttpClientException
-            && !(e instanceof HttpClientResponseException)
-            && !(e instanceof ContentLengthExceededException);
+    private static InvalidClientMetadataException unreachable(@Nullable Throwable cause) {
+        return new InvalidClientMetadataException(Reason.UNREACHABLE, "The client metadata document cannot be fetched", null, cause);
+    }
+
+    private static InvalidClientMetadataException unexpectedStatus(int status) {
+        return new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS,
+            "The client identifier URL responded with the status " + status + "; the status must be 200");
     }
 
     private ClientMetadata readDocument(HttpResponse<byte[]> response) {
@@ -226,8 +245,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
                     + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself");
         }
         if (status != HttpStatus.OK.getCode()) {
-            throw new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS,
-                "The client identifier URL responded with the status " + status + "; the status must be 200");
+            throw unexpectedStatus(status);
         }
         if (!isJson(response)) {
             throw new InvalidClientMetadataException(Reason.UNSUPPORTED_CONTENT_TYPE,

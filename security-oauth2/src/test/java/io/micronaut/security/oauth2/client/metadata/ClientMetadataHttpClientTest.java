@@ -13,8 +13,6 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.PathVariable;
 import io.micronaut.http.client.HttpClient;
-import io.micronaut.http.client.exceptions.ContentLengthExceededException;
-import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
@@ -60,6 +58,7 @@ class ClientMetadataHttpClientTest {
     private static final String STATUS_PATH = "/oauth/status/";
     private static final String BODY_PATH = "/oauth/body/";
     private static final String CONTENT_TYPE_PATH = "/oauth/content-type/";
+    private static final String FORGED_PATH = "/oauth/forged-error";
     private static final String EMPTY_BODY_PATH = "/oauth/empty-client-metadata";
     private static final String EVENT_LOOP_PATH = "/oauth/event-loop";
 
@@ -184,8 +183,10 @@ class ClientMetadataHttpClientTest {
      */
     @Test
     void signalsDocumentLargerThan64KiB(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        assertThrows(ContentLengthExceededException.class,
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "oversized")).block());
+        assertEquals(Reason.TOO_LARGE, e.getReason());
+        assertEquals("The client metadata document is too large", e.getMessage());
     }
 
     @Test
@@ -202,9 +203,9 @@ class ClientMetadataHttpClientTest {
             () -> client.clientMetadata("https://example.org/"));
         assertEquals(Reason.INVALID_CLIENT_ID_URL, invalidUrl.getReason());
 
-        HttpClientResponseException serverError = assertThrows(HttpClientResponseException.class,
+        InvalidClientMetadataException serverError = assertThrows(InvalidClientMetadataException.class,
             () -> client.clientMetadata(server.getURL() + STATUS_PATH + "500"));
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, serverError.getStatus());
+        assertEquals(Reason.UNEXPECTED_STATUS, serverError.getReason());
     }
 
     /**
@@ -238,9 +239,23 @@ class ClientMetadataHttpClientTest {
     @ParameterizedTest
     @ValueSource(ints = {400, 404, 500})
     void signalsErrorStatus(int status, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
-            () -> Mono.from(client.clientMetadata(server.getURL() + STATUS_PATH + status)).block());
-        assertEquals(status, e.getStatus().getCode());
+        assertUnexpectedStatus(status, STATUS_PATH + status, server, client);
+    }
+
+    /**
+     * The body of an error response, which the HTTP client uses as the message of its exception, is not exposed.
+     */
+    @Test
+    void doesNotExposeTheBodyOfAnErrorResponse(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        assertUnexpectedStatus(500, FORGED_PATH, server, client);
+    }
+
+    private static void assertUnexpectedStatus(int status, String path, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + path)).block());
+        assertEquals(Reason.UNEXPECTED_STATUS, e.getReason());
+        assertEquals("The client identifier URL responded with the status " + status + "; the status must be 200", e.getMessage());
+        assertNull(e.getCause());
     }
 
     @Test
@@ -406,6 +421,12 @@ class ClientMetadataHttpClientTest {
             String value = new String(HexFormat.of().parseHex(hex.substring(1)), StandardCharsets.UTF_8);
             return HttpResponse.ok(withClientId(embeddedServer.getURL() + CONTENT_TYPE_PATH + hex).getBytes(StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_TYPE, value);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(FORGED_PATH)
+        HttpResponse<?> forged() {
+            return HttpResponse.serverError("{\"message\":\"evil\\r\\n2026-12-01 ERROR forged line\"}").contentType(MediaType.APPLICATION_JSON_TYPE);
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Signalled when the client metadata document of a client identifier cannot be used. The message never contains the
- * client identifier, an address, or values read from the document, so it is safe to log. The cause may contain them.
+ * client identifier, an address, or values read from the document, so it is safe to log. The cause may contain them, and
+ * text chosen by the host, with line breaks.
  *
  * <p>Answer an unauthenticated user with a generic error. Do not echo the reason, the message or the cause: they tell the
  * user what the server found at a URL the user chose.</p>
@@ -90,15 +91,20 @@ public final class InvalidClientMetadataException extends RuntimeException {
 
         /**
          * The document cannot be fetched: the host does not exist, has an address which is not allowed, or cannot be
-         * connected to, or the request timed out. These are not told apart, so that the reason does not reveal which
+         * connected to, the request timed out, or too many requests are in flight. These are not told apart, so that the reason does not reveal which
          * internal hosts exist.
          */
         UNREACHABLE,
 
         /**
-         * The client identifier URL responded with a successful status other than 200.
+         * The client identifier URL responded with a status which is neither 200 nor a redirect.
          */
         UNEXPECTED_STATUS,
+
+        /**
+         * The client metadata document is too large.
+         */
+        TOO_LARGE,
 
         /**
          * The content type of the response is neither {@code application/json} nor {@code application/*+json}.

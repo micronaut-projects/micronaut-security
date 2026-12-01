@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 /**
@@ -77,7 +78,9 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
 
     private static final Logger LOG = LoggerFactory.getLogger(ClientMetadataAddressResolverGroup.class);
     private static final long KEEP_ALIVE_SECONDS = 60;
+    private static final long WARNING_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
 
+    private final AtomicLong lastWarning = new AtomicLong();
     private final HostLookup hostLookup;
     private final boolean allowLoopback;
     private final long maxQueueNanos;
@@ -124,6 +127,17 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
     }
 
     /**
+     * Unauthenticated users cause the warning, so it is logged at most once per interval.
+     */
+    private void warnTooManyLookups() {
+        long now = System.nanoTime();
+        long last = lastWarning.get();
+        if ((last == 0 || now - last >= WARNING_INTERVAL_NANOS) && lastWarning.compareAndSet(last, now)) {
+            LOG.warn("Too many lookups of client metadata document hosts are in progress");
+        }
+    }
+
+    /**
      * The only failure of the resolver. It does not tell a host which does not exist from one with a forbidden address,
      * and names neither the host nor the address.
      */
@@ -166,7 +180,7 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
                     }
                 });
             } catch (RejectedExecutionException _) {
-                LOG.warn("Too many lookups of client metadata document hosts are in progress");
+                warnTooManyLookups();
                 promise.tryFailure(new UnavailableHostException());
             }
         }

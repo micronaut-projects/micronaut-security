@@ -6,9 +6,17 @@ import com.sun.net.httpserver.HttpsServer;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.event.BeanCreatedEvent;
+import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.http.MutableHttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.annotation.ClientFilter;
+import io.micronaut.http.annotation.Filter;
+import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
-import io.micronaut.http.client.exceptions.ContentLengthExceededException;
+import io.micronaut.http.filter.ClientFilterChain;
+import io.micronaut.http.filter.HttpClientFilter;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +26,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import org.reactivestreams.Publisher;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIServerName;
@@ -65,6 +75,7 @@ class ClientMetadataSsrfTest {
 
     private final AtomicInteger connections = new AtomicInteger();
     private ServerSocket target;
+    private volatile String head = "";
 
     @BeforeEach
     void startTarget() throws IOException {
@@ -82,7 +93,8 @@ class ClientMetadataSsrfTest {
             while (!server.isClosed()) {
                 try (Socket socket = server.accept()) {
                     connections.incrementAndGet();
-                    String host = readHost(socket.getInputStream());
+                    head = readHead(socket.getInputStream());
+                    String host = host(head);
                     byte[] body = ("{\"client_id\":\"http://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
                     socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
                         + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
@@ -95,13 +107,17 @@ class ClientMetadataSsrfTest {
         return server;
     }
 
-    private static String readHost(InputStream in) throws IOException {
+    private static String readHead(InputStream in) throws IOException {
         StringBuilder head = new StringBuilder();
         int c;
         while (!head.toString().endsWith("\r\n\r\n") && (c = in.read()) != -1) {
             head.append((char) c);
         }
-        return head.toString().lines().filter(line -> line.toLowerCase().startsWith("host:")).map(line -> line.substring(5).strip()).findFirst().orElse("");
+        return head.toString();
+    }
+
+    private static String host(String head) {
+        return head.lines().filter(line -> line.toLowerCase().startsWith("host:")).map(line -> line.substring(5).strip()).findFirst().orElse("");
     }
 
     private ApplicationContext run(boolean http, boolean ports, boolean loopback, Map<String, Object> other) {
@@ -253,6 +269,49 @@ class ClientMetadataSsrfTest {
         }
     }
 
+    /**
+     * The HTTP client keeps a connection pool per host until it is closed, so it is replaced.
+     */
+    @Test
+    void replacesTheHttpClientAfterANumberOfHosts() {
+        try (ApplicationContext ctx = run(false)) {
+            CreatedClients created = ctx.getBean(CreatedClients.class);
+            ctx.getBean(ClientMetadataHttpClient.class);
+            int before = created.clients.size();
+            int hosts = RecyclingHttpClient.MAX_HOSTS * 4;
+            for (int i = 0; i < hosts; i++) {
+                assertUnreachable(ctx, "http://10.0." + (i >> 8) + "." + (i & 0xFF) + "/client-metadata");
+            }
+            assertEquals(before + 3, created.clients.size());
+            List<HttpClient> own = created.clients.subList(before - 1, created.clients.size());
+            assertEquals(1, own.stream().filter(HttpClient::isRunning).count());
+            assertTrue(own.getLast().isRunning());
+
+            // a client which replaced another is guarded too, and still works for a host it knows
+            assertUnreachable(ctx, url("127.0.0.1"));
+            assertEquals(0, connections.get());
+        }
+    }
+
+    /**
+     * Client filters of the application do not send credentials to the host, not even those of this library.
+     */
+    @Test
+    void doesNotSendTheHeadersOfClientFilters() {
+        try (ApplicationContext ctx = run(true, true, true, Map.of("test.credentials-filter", true))) {
+            ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("127.0.0.1"));
+            assertEquals(List.of("accept", "connection", "host"), headerNames());
+
+            // control: the filter does apply to other requests, which keep their headers
+            ctx.getBean(HttpClient.class).toBlocking().retrieve(url("127.0.0.1"));
+            assertTrue(headerNames().containsAll(List.of("authorization", "cookie", "x-api-key", "x-legacy-token")), head);
+        }
+    }
+
+    private List<String> headerNames() {
+        return head.lines().skip(1).filter(line -> line.contains(":")).map(line -> line.substring(0, line.indexOf(':')).toLowerCase()).sorted().toList();
+    }
+
     @Test
     void theDefaultsRejectHttpAndCustomPortsBeforeAnyLookup() {
         try (ApplicationContext ctx = run(false, false, true, Map.of())) {
@@ -311,7 +370,7 @@ class ClientMetadataSsrfTest {
         try (ServerSocket endless = new ServerSocket(0, 1, InetAddress.ofLiteral("127.0.0.1")); ApplicationContext ctx = run(true)) {
             Thread writer = Thread.ofVirtual().start(() -> {
                 try (Socket socket = endless.accept()) {
-                    readHost(socket.getInputStream());
+                    readHead(socket.getInputStream());
                     OutputStream out = socket.getOutputStream();
                     out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n".getBytes(StandardCharsets.UTF_8));
                     byte[] chunk = new byte[8192];
@@ -323,8 +382,7 @@ class ClientMetadataSsrfTest {
                     // the client closed the connection
                 }
             });
-            assertThrows(ContentLengthExceededException.class, () -> ctx.getBean(ClientMetadataHttpClient.class)
-                .clientMetadata("http://127.0.0.1:" + endless.getLocalPort() + "/client-metadata"));
+            assertEquals(Reason.TOO_LARGE, assertRejected(ctx, "http://127.0.0.1:" + endless.getLocalPort() + "/client-metadata").getReason());
             assertTrue(writer.join(Duration.ofSeconds(10)), "The connection must be closed");
             assertTrue(sent.get() < 16L * 1024 * 1024, "sent " + sent.get());
         }
@@ -410,6 +468,41 @@ class ClientMetadataSsrfTest {
             assertEquals(1, seen.size());
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Singleton
+    static class CreatedClients implements BeanCreatedEventListener<HttpClient> {
+        final List<HttpClient> clients = new CopyOnWriteArrayList<>();
+
+        @Override
+        public HttpClient onCreated(BeanCreatedEvent<HttpClient> event) {
+            clients.add(event.getBean());
+            return event.getBean();
+        }
+    }
+
+    @Requires(property = "test.credentials-filter")
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @ClientFilter("/**")
+    static class CredentialsFilter {
+        @RequestFilter
+        void filter(MutableHttpRequest<?> request) {
+            request.bearerAuth("token-fixture-not-a-secret").header("Cookie", "a=b").header("X-API-Key", "fixture");
+        }
+    }
+
+    /**
+     * Uses the same API as the client credentials filter.
+     */
+    @Requires(property = "test.credentials-filter")
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Filter(Filter.MATCH_ALL_PATTERN)
+    static class LegacyCredentialsFilter implements HttpClientFilter {
+        @Override
+        public Publisher<? extends HttpResponse<?>> doFilter(MutableHttpRequest<?> request, ClientFilterChain chain) {
+            return chain.proceed(request.header("X-Legacy-Token", "token-fixture-not-a-secret"));
         }
     }
 
