@@ -1,0 +1,108 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.security.oauth2.client.metadata;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.micronaut.core.annotation.Experimental;
+import io.micronaut.serde.annotation.Serdeable;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Client Metadata as defined in RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol.
+ * All the fields are optional.
+ *
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2">RFC 7591 Section 2. Client Metadata</a>
+ * @param redirectUris Array of redirection URI strings for use in redirect-based flows such as the authorization code and implicit flows.
+ * @param tokenEndpointAuthMethod String indicator of the requested authentication method for the token endpoint. For example {@code none}, {@code client_secret_post} or {@code client_secret_basic}. If omitted, the default is {@code client_secret_basic}.
+ * @param grantTypes Array of OAuth 2.0 grant type strings that the client can use at the token endpoint. If omitted, the default is that the client will use only the {@code authorization_code} grant type.
+ * @param responseTypes Array of the OAuth 2.0 response type strings that the client can use at the authorization endpoint. If omitted, the default is that the client will use only the {@code code} response type.
+ * @param clientName Human-readable string name of the client to be presented to the end-user during authorization.
+ * @param clientUri URL string of a web page providing information about the client.
+ * @param logoUri URL string that references a logo for the client.
+ * @param scope String containing a space-separated list of scope values that the client can use when requesting access tokens.
+ * @param contacts Array of strings representing ways to contact people responsible for this client, typically email addresses.
+ * @param tosUri URL string that points to a human-readable terms of service document for the client.
+ * @param policyUri URL string that points to a human-readable privacy policy document.
+ * @param jwksUri URL string referencing the client's JSON Web Key (JWK) Set document, which contains the client's public keys. It must not be present together with {@code jwks}.
+ * @param jwks Client's JSON Web Key Set document value, which contains the client's public keys. It must not be present together with {@code jwks_uri}.
+ * @param softwareId A unique identifier string assigned by the client developer or software publisher used by registration endpoints to identify the client software to be dynamically registered.
+ * @param softwareVersion A version identifier string for the client software identified by {@code software_id}.
+ * @since 5.6.0
+ */
+@Serdeable
+@Experimental
+public record ClientMetadata(
+    @JsonProperty("redirect_uris")
+    @Nullable
+    List<String> redirectUris,
+
+    @JsonProperty("token_endpoint_auth_method")
+    @Nullable
+    String tokenEndpointAuthMethod,
+
+    @JsonProperty("grant_types")
+    @Nullable
+    List<String> grantTypes,
+
+    @JsonProperty("response_types")
+    @Nullable
+    List<String> responseTypes,
+
+    @JsonProperty("client_name")
+    @Nullable
+    String clientName,
+
+    @JsonProperty("client_uri")
+    @Nullable
+    String clientUri,
+
+    @JsonProperty("logo_uri")
+    @Nullable
+    String logoUri,
+
+    @Nullable
+    String scope,
+
+    @Nullable
+    List<String> contacts,
+
+    @JsonProperty("tos_uri")
+    @Nullable
+    String tosUri,
+
+    @JsonProperty("policy_uri")
+    @Nullable
+    String policyUri,
+
+    @JsonProperty("jwks_uri")
+    @Nullable
+    String jwksUri,
+
+    @Nullable
+    Map<String, Object> jwks,
+
+    @JsonProperty("software_id")
+    @Nullable
+    String softwareId,
+
+    @JsonProperty("software_version")
+    @Nullable
+    String softwareVersion
+) {
+}
