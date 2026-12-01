@@ -24,16 +24,22 @@ class AuthenticationModeLocaleTest {
     private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
 
     private Locale defaultLocale;
+    private Locale defaultDisplayLocale;
+    private Locale defaultFormatLocale;
 
     @BeforeEach
     void useTurkishLocale() {
         defaultLocale = Locale.getDefault();
+        defaultDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+        defaultFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
         Locale.setDefault(TURKISH);
     }
 
     @AfterEach
     void restoreLocale() {
         Locale.setDefault(defaultLocale);
+        Locale.setDefault(Locale.Category.DISPLAY, defaultDisplayLocale);
+        Locale.setDefault(Locale.Category.FORMAT, defaultFormatLocale);
     }
 
     @Test
@@ -42,6 +48,11 @@ class AuthenticationModeLocaleTest {
         assertEquals("cookie", AuthenticationMode.COOKIE.toString());
         assertEquals("idtoken", AuthenticationMode.IDTOKEN.toString());
         assertEquals("session", AuthenticationMode.SESSION.toString());
+    }
+
+    @Test
+    void failureMessageDoesNotDependOnTheDefaultLocale() {
+        assertEquals("User Disabled", new AuthenticationFailed(AuthenticationFailureReason.USER_DISABLED).getMessage().orElseThrow());
     }
 
     @ParameterizedTest
