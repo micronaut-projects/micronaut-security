@@ -360,11 +360,12 @@ public interface OpenIdProviderMetadata extends Named {
     String getEndSessionEndpoint();
 
     /**
-     * client_id_metadata_document_supported.
-     * OPTIONAL
+     * client_id_metadata_document_supported: whether the authorization server supports retrieving client metadata from a client_id URL.
+     * OPTIONAL.
      * <p>
-     * Defined by the OAuth Client ID Metadata Document draft (draft-ietf-oauth-client-id-metadata-document),
+     * Defined in Section 8 of the OAuth Client ID Metadata Document draft (draft-ietf-oauth-client-id-metadata-document-03),
      * which is not yet an RFC. The draft states no default value, so an omitted value is {@code null}, not {@code false}.
+     * Test it with {@code Boolean.TRUE.equals(metadata.getClientIdMetadataDocumentSupported())} rather than unboxing it.
      *
      * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
      * @return Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if the value was omitted.

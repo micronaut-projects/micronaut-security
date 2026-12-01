@@ -622,8 +622,8 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
     }
 
     /**
-     * Sets client_id_metadata_document_supported, defined by the OAuth Client ID Metadata Document draft
-     * (draft-ietf-oauth-client-id-metadata-document), which is not yet an RFC.
+     * Sets client_id_metadata_document_supported, defined in Section 8 of the OAuth Client ID Metadata Document draft
+     * (draft-ietf-oauth-client-id-metadata-document-03), which is not yet an RFC.
      *
      * @param clientIdMetadataDocumentSupported Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if omitted.
      * @since 5.6.0
@@ -1492,8 +1492,8 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         }
 
         /**
-         * Sets client_id_metadata_document_supported, defined by the OAuth Client ID Metadata Document draft
-         * (draft-ietf-oauth-client-id-metadata-document), which is not yet an RFC.
+         * Sets client_id_metadata_document_supported, defined in Section 8 of the OAuth Client ID Metadata Document draft
+         * (draft-ietf-oauth-client-id-metadata-document-03), which is not yet an RFC.
          *
          * @param clientIdMetadataDocumentSupported Boolean value specifying whether the authorization server supports retrieving client metadata from a client_id URL, or {@code null} if omitted.
          * @return The Builder

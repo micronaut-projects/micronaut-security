@@ -17,6 +17,8 @@ import spock.lang.Shared
 
 /**
  * Spock is used because micronaut-aot's {@link AbstractSourceGeneratorSpec} harness is Spock-only.
+ * The absent case is covered by {@link OpenIdProviderMetadataFetcherCodeGeneratorSpec}: its fixture omits the key
+ * and its expected source, matched exactly, contains no {@code clientIdMetadataDocumentSupported} call.
  */
 class OpenIdProviderMetadataFetcherCodeGeneratorClientIdMetadataDocumentSpec extends AbstractSourceGeneratorSpec {
 
