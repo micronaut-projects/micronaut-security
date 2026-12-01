@@ -1,0 +1,453 @@
+package io.micronaut.security.oauth2.client.metadata;
+
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Replaces;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.exceptions.ContentLengthExceededException;
+import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
+import jakarta.inject.Singleton;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SNIServerName;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.ExtendedSSLSession;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import java.util.zip.GZIPOutputStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Server-side request forgery tests of the default clients, against sockets which count the connections they accept.
+ */
+@Timeout(60)
+class ClientMetadataSsrfTest {
+
+    private static final String PREFIX = "micronaut.security.oauth2.client-metadata.";
+    private static final String PASSWORD = "changeit-fixture-not-a-secret";
+
+    private final AtomicInteger connections = new AtomicInteger();
+    private ServerSocket target;
+
+    @BeforeEach
+    void startTarget() throws IOException {
+        target = listen(InetAddress.ofLiteral("127.0.0.1"));
+    }
+
+    @AfterEach
+    void stopTarget() throws IOException {
+        target.close();
+    }
+
+    private ServerSocket listen(InetAddress address) throws IOException {
+        ServerSocket server = new ServerSocket(0, 50, address);
+        Thread.ofVirtual().start(() -> {
+            while (!server.isClosed()) {
+                try (Socket socket = server.accept()) {
+                    connections.incrementAndGet();
+                    String host = readHost(socket.getInputStream());
+                    byte[] body = ("{\"client_id\":\"http://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
+                    socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                        + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                    socket.getOutputStream().write(body);
+                } catch (IOException _) {
+                    // closed
+                }
+            }
+        });
+        return server;
+    }
+
+    private static String readHost(InputStream in) throws IOException {
+        StringBuilder head = new StringBuilder();
+        int c;
+        while (!head.toString().endsWith("\r\n\r\n") && (c = in.read()) != -1) {
+            head.append((char) c);
+        }
+        return head.toString().lines().filter(line -> line.toLowerCase().startsWith("host:")).map(line -> line.substring(5).strip()).findFirst().orElse("");
+    }
+
+    private ApplicationContext run(boolean http, boolean ports, boolean loopback, Map<String, Object> other) {
+        Map<String, Object> config = new HashMap<>(other);
+        config.put("spec.name", "ClientMetadataSsrfTest");
+        config.put(PREFIX + "allow-http", http);
+        config.put(PREFIX + "allow-custom-ports", ports);
+        config.put(PREFIX + "allow-loopback", loopback);
+        config.putIfAbsent("micronaut.http.client.connect-timeout", "500ms");
+        return ApplicationContext.run(config);
+    }
+
+    private ApplicationContext run(boolean loopback) {
+        return run(true, true, loopback, Map.of());
+    }
+
+    private static InvalidClientMetadataException assertRejected(ApplicationContext ctx, String clientId) {
+        return assertThrows(InvalidClientMetadataException.class, () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId));
+    }
+
+    private static void assertUnreachable(ApplicationContext ctx, String clientId) {
+        InvalidClientMetadataException e = assertRejected(ctx, clientId);
+        assertEquals(Reason.UNREACHABLE, e.getReason());
+        assertEquals("The client metadata document cannot be fetched", e.getMessage());
+    }
+
+    private String url(String host) {
+        return "http://" + host + ":" + target.getLocalPort() + "/client-metadata";
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "2130706433", "localhost", "localhost.", "LOCALHOST", "0.0.0.0", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[::127.0.0.1]", "127.0.0.2", "[::]"})
+    void doesNotConnectToLoopbackWhateverTheNotation(String host) {
+        try (ApplicationContext ctx = run(false)) {
+            assertUnreachable(ctx, url(host));
+            assertEquals(0, connections.get());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"127.1", "0x7f.0.0.1", "127.0.0.1.", "0x7f000001", "017700000001"})
+    void doesNotConnectToLoopbackWithNotationsWhichAreNotHosts(String host) {
+        try (ApplicationContext ctx = run(false)) {
+            assertRejected(ctx, url(host));
+            assertEquals(0, connections.get());
+        }
+    }
+
+    @Test
+    void doesNotConnectToIpv6Loopback() throws IOException {
+        try (ServerSocket ipv6 = listen(InetAddress.ofLiteral("::1")); ApplicationContext ctx = run(false)) {
+            assertUnreachable(ctx, "http://[::1]:" + ipv6.getLocalPort() + "/client-metadata");
+            assertEquals(0, connections.get());
+        }
+    }
+
+    /**
+     * Positive control: the same request connects when loopback is allowed.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "client.test"})
+    void connectsWithTheOptOut(String host) {
+        try (ApplicationContext ctx = run(true)) {
+            ctx.getBean(FakeHostLookup.class).answer("client.test", "127.0.0.1");
+            assertEquals(url(host), ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url(host)).clientId());
+            assertEquals(1, connections.get());
+        }
+    }
+
+    @Test
+    void doesNotConnectIfOneOfTheAddressesIsForbidden() {
+        try (ApplicationContext ctx = run(false)) {
+            FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
+            lookup.answer("client.test", "127.0.0.1", "192.0.2.1");
+            lookup.answer("client.test", "192.0.2.1", "127.0.0.1");
+            assertUnreachable(ctx, url("client.test"));
+            assertUnreachable(ctx, url("client.test"));
+            assertEquals(0, connections.get());
+        }
+    }
+
+    /**
+     * The name server answers a public address, then loopback. The only lookup of a request is the vetted one.
+     */
+    @Test
+    void dnsRebindingDoesNotReachLoopback() {
+        try (ApplicationContext ctx = run(false)) {
+            FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
+            lookup.answer("client.test", "192.0.2.1"); // TEST-NET-1, where nothing answers
+            lookup.answer("client.test", "127.0.0.1");
+            assertUnreachable(ctx, url("client.test"));
+            assertEquals(List.of("client.test"), lookup.lookups);
+            assertEquals(0, connections.get());
+
+            assertUnreachable(ctx, url("client.test"));
+            assertEquals(List.of("client.test", "client.test"), lookup.lookups);
+            assertEquals(0, connections.get());
+        }
+    }
+
+    /**
+     * The connection is made to the address of the vetted lookup: were there a second one, it would go elsewhere.
+     */
+    @Test
+    void connectsToTheVettedAddress() {
+        try (ApplicationContext ctx = run(true)) {
+            FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
+            lookup.answer("client.test", "127.0.0.1");
+            lookup.answer("client.test", "192.0.2.1");
+            ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("client.test"));
+            assertEquals(List.of("client.test"), lookup.lookups);
+            assertEquals(1, connections.get());
+        }
+    }
+
+    @Test
+    void aForbiddenHostCannotBeToldFromOneWhichDoesNotExist() {
+        try (ApplicationContext ctx = run(false)) {
+            ctx.getBean(FakeHostLookup.class).answer("internal.test", "10.1.2.3");
+            assertEquals(describe(assertRejected(ctx, url("missing.test"))).replace("missing.test", "host"),
+                describe(assertRejected(ctx, url("internal.test"))).replace("internal.test", "host"));
+            assertTrue(Stream.of(describe(assertRejected(ctx, url("internal.test")))).noneMatch(text -> text.contains("10.1.2.3")));
+        }
+    }
+
+    private static String describe(Throwable e) {
+        StringBuilder description = new StringBuilder();
+        if (e instanceof InvalidClientMetadataException invalid) {
+            description.append(invalid.getReason());
+        }
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            description.append('|').append(t);
+        }
+        return description.toString();
+    }
+
+    @Test
+    void otherClientsAreNotGuarded() {
+        try (ApplicationContext ctx = run(false)) {
+            assertUnreachable(ctx, url("127.0.0.1"));
+            assertEquals(0, connections.get());
+            FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
+            lookup.lookups.clear();
+            HttpClient client = ctx.getBean(HttpClient.class);
+            assertTrue(client.toBlocking().retrieve(url("127.0.0.1")).contains("client_id"));
+            assertEquals(1, connections.get());
+            assertTrue(lookup.lookups.isEmpty());
+            assertNull(ctx.getBean(HttpClientConfiguration.class).getAddressResolverGroupName());
+        }
+    }
+
+    @Test
+    void theDefaultsRejectHttpAndCustomPortsBeforeAnyLookup() {
+        try (ApplicationContext ctx = run(false, false, true, Map.of())) {
+            assertEquals(Reason.INVALID_CLIENT_ID_URL, assertRejected(ctx, url("127.0.0.1")).getReason());
+            assertEquals(Reason.INVALID_CLIENT_ID_URL, assertRejected(ctx, url("127.0.0.1").replace("http:", "https:")).getReason());
+            assertEquals(Reason.INVALID_CLIENT_ID_URL, assertRejected(ctx, "http://127.0.0.1/client-metadata").getReason());
+            assertTrue(ctx.getBean(FakeHostLookup.class).lookups.isEmpty());
+            assertEquals(0, connections.get());
+        }
+    }
+
+    @Test
+    void theDeadlineCoversTheLookup() {
+        try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.http.client.request-timeout", "400ms"))) {
+            ctx.getBean(FakeHostLookup.class).slow = true;
+            long start = System.nanoTime();
+            assertUnreachable(ctx, url("client.test"));
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(4)) < 0);
+            assertEquals(0, connections.get());
+        }
+    }
+
+    @Test
+    void theDeadlineCoversABodySentSlowly() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(command -> Thread.ofVirtual().start(command));
+        server.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                for (int i = 0; i < 200; i++) {
+                    out.write(' ');
+                    out.flush();
+                    Thread.sleep(50);
+                }
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.http.client.request-timeout", "600ms"))) {
+            long start = System.nanoTime();
+            assertUnreachable(ctx, "http://127.0.0.1:" + server.getAddress().getPort() + "/client-metadata");
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(5)) < 0);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * The client stops reading an endless body: the server cannot send much more than the limit and the socket buffers.
+     */
+    @Test
+    void stopsReadingPastTheLimit() throws Exception {
+        AtomicLong sent = new AtomicLong();
+        try (ServerSocket endless = new ServerSocket(0, 1, InetAddress.ofLiteral("127.0.0.1")); ApplicationContext ctx = run(true)) {
+            Thread writer = Thread.ofVirtual().start(() -> {
+                try (Socket socket = endless.accept()) {
+                    readHost(socket.getInputStream());
+                    OutputStream out = socket.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+                    byte[] chunk = new byte[8192];
+                    while (sent.get() < 1024L * 1024 * 1024) {
+                        out.write(chunk);
+                        sent.addAndGet(chunk.length);
+                    }
+                } catch (IOException _) {
+                    // the client closed the connection
+                }
+            });
+            assertThrows(ContentLengthExceededException.class, () -> ctx.getBean(ClientMetadataHttpClient.class)
+                .clientMetadata("http://127.0.0.1:" + endless.getLocalPort() + "/client-metadata"));
+            assertTrue(writer.join(Duration.ofSeconds(10)), "The connection must be closed");
+            assertTrue(sent.get() < 16L * 1024 * 1024, "sent " + sent.get());
+        }
+    }
+
+    @Test
+    void doesNotDecompress() throws IOException {
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+            gzip.write(new byte[10 * 1024 * 1024]);
+        }
+        AtomicReference<String> acceptEncoding = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            acceptEncoding.set(exchange.getRequestHeaders().getFirst("Accept-Encoding"));
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+            exchange.sendResponseHeaders(200, compressed.size());
+            try (OutputStream out = exchange.getResponseBody()) {
+                compressed.writeTo(out);
+            }
+        });
+        server.start();
+        try (ApplicationContext ctx = run(true)) {
+            assertEquals(Reason.UNREADABLE_DOCUMENT, assertRejected(ctx, "http://127.0.0.1:" + server.getAddress().getPort() + "/client-metadata").getReason());
+            assertNull(acceptEncoding.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * The connection goes to the vetted address, with the host of the client identifier in SNI and in the Host header, and
+     * the certificate is verified for that host.
+     */
+    @Test
+    void tlsUsesTheHostOfTheClientIdentifier(@TempDir Path dir) throws Exception {
+        Path keyStore = dir.resolve("server.p12");
+        assertEquals(0, new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+            "-genkeypair", "-alias", "test", "-keyalg", "EC", "-dname", "CN=client.test", "-ext", "san=dns:client.test",
+            "-storetype", "PKCS12", "-keystore", keyStore.toString(), "-storepass", PASSWORD).inheritIO().start().waitFor());
+        KeyStore keys = KeyStore.getInstance(keyStore.toFile(), PASSWORD.toCharArray());
+        KeyStore trust = KeyStore.getInstance("PKCS12");
+        trust.load(null, null);
+        trust.setCertificateEntry("test", keys.getCertificate("test"));
+        Path trustStore = dir.resolve("trust.p12");
+        try (OutputStream out = Files.newOutputStream(trustStore)) {
+            trust.store(out, PASSWORD.toCharArray());
+        }
+        KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagers.init(keys, PASSWORD.toCharArray());
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagers.getKeyManagers(), null, null);
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+        server.createContext("/", exchange -> {
+            String host = exchange.getRequestHeaders().getFirst("Host");
+            List<SNIServerName> sni = ((ExtendedSSLSession) ((com.sun.net.httpserver.HttpsExchange) exchange).getSSLSession()).getRequestedServerNames();
+            seen.add(host + " " + (sni.isEmpty() ? "" : new String(sni.getFirst().getEncoded(), StandardCharsets.US_ASCII)));
+            byte[] body = ("{\"client_id\":\"https://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+        try (ApplicationContext ctx = run(false, true, true, Map.of(
+            "micronaut.http.client.ssl.trust-store.path", "file:" + trustStore,
+            "micronaut.http.client.ssl.trust-store.type", "PKCS12",
+            "micronaut.http.client.ssl.trust-store.password", PASSWORD))) {
+            FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
+            lookup.answer("client.test", "127.0.0.1");
+            lookup.answer("other.test", "127.0.0.1");
+            String clientId = "https://client.test:" + port + "/client-metadata";
+            assertEquals(clientId, ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId).clientId());
+            assertEquals(List.of("client.test:" + port + " client.test"), seen);
+
+            // the certificate is not valid for this host
+            assertUnreachable(ctx, "https://other.test:" + port + "/client-metadata");
+            assertEquals(1, seen.size());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Answers the configured addresses in order, the last one forever. Anything else goes to the JDK.
+     */
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Replaces(DefaultHostLookup.class)
+    @Singleton
+    static class FakeHostLookup implements HostLookup {
+        final List<String> lookups = new CopyOnWriteArrayList<>();
+        volatile boolean slow;
+        private final Map<String, Deque<List<InetAddress>>> answers = new HashMap<>();
+
+        synchronized void answer(String host, String... addresses) {
+            answers.computeIfAbsent(host, k -> new ArrayDeque<>()).add(Stream.of(addresses).map(InetAddress::ofLiteral).toList());
+        }
+
+        @Override
+        public List<InetAddress> lookup(String host) throws UnknownHostException {
+            lookups.add(host);
+            if (slow) {
+                try {
+                    Thread.sleep(8_000);
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            synchronized (this) {
+                Deque<List<InetAddress>> configured = answers.get(host);
+                if (configured != null) {
+                    return configured.size() > 1 ? configured.poll() : configured.peek();
+                }
+            }
+            if (host.endsWith(".test")) {
+                throw new UnknownHostException(host);
+            }
+            return new DefaultHostLookup().lookup(host);
+        }
+    }
+}

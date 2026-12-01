@@ -17,14 +17,23 @@ package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.async.annotation.SingleResult;
-import io.micronaut.core.util.StringUtils;
+import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.HttpVersionSelection;
 import io.micronaut.http.client.LoadBalancer;
+import io.micronaut.http.client.exceptions.ContentLengthExceededException;
+import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.http.client.netty.DefaultHttpClient;
+import io.micronaut.json.JsonMapper;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
@@ -33,14 +42,21 @@ import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
-import java.net.URI;
-import java.net.URISyntaxException;
+import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Default implementation of {@link ReactiveClientMetadataHttpClient}, which sends a GET request to the client identifier URL.
  * It uses a single {@link HttpClient}, created from a copy of the default {@link HttpClientConfiguration}, which never
  * follows redirects. The client is closed when the bean is destroyed.
+ *
+ * <p>The client connects only to addresses vetted by {@link ClientMetadataAddressResolverGroup}. Only the Netty HTTP client
+ * uses it, and only for direct TCP connections. The bean fails to be created with another HTTP client, or with a proxy,
+ * which would resolve the host itself. HTTP/3, which does not use the resolver, is switched off.</p>
  *
  * <p>The client identifier, and so the host, usually comes from an unauthenticated request, while a client metadata
  * document is a few kilobytes. The copy caps the settings below, keeping a stricter value of the default configuration:</p>
@@ -56,8 +72,8 @@ import java.time.Duration;
  */
 @Singleton
 @Internal
-@Requires(classes = HttpClient.class)
-@Requires(beans = HttpClientConfiguration.class)
+@Requires(classes = {HttpClient.class, DefaultHttpClient.class})
+@Requires(beans = {HttpClientConfiguration.class, JsonMapper.class})
 final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMetadataHttpClient {
 
     /**
@@ -85,16 +101,42 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      */
     static final Duration CONNECTION_POOL_IDLE_TIMEOUT = Duration.ofSeconds(5);
 
+    private static final int REDIRECTION_MIN = 300;
+    private static final int REDIRECTION_MAX = 399;
+
     private final HttpClient httpClient;
+    private final JsonMapper jsonMapper;
+    private final ClientMetadataHttpClientConfiguration configuration;
+    private final Duration deadline;
 
     /**
      * @param beanContext The bean context used to create the HTTP client.
      * @param defaultClientConfiguration The default client configuration. Its settings are copied and capped, and the
      *                                   client created from it never follows redirects. It is not modified.
+     * @param configuration The client metadata configuration.
+     * @param jsonMapper Reads the document.
      */
     DefaultReactiveClientMetadataHttpClient(BeanContext beanContext,
-                                            HttpClientConfiguration defaultClientConfiguration) {
-        this.httpClient = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration(defaultClientConfiguration));
+                                            HttpClientConfiguration defaultClientConfiguration,
+                                            ClientMetadataHttpClientConfiguration configuration,
+                                            JsonMapper jsonMapper) {
+        HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration);
+        this.httpClient = createGuardedClient(beanContext, clientConfiguration);
+        this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
+        this.configuration = configuration;
+        this.jsonMapper = jsonMapper;
+    }
+
+    private static HttpClient createGuardedClient(BeanContext beanContext, HttpClientConfiguration clientConfiguration) {
+        if (clientConfiguration.getProxyAddress().isPresent() || clientConfiguration.getProxySelector().isPresent()) {
+            throw new ConfigurationException("Client metadata documents cannot be fetched through an HTTP proxy, which would resolve the host of the client identifier itself");
+        }
+        HttpClient client = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration);
+        if (client instanceof DefaultHttpClient nettyClient && nettyClient.getConfiguration() == clientConfiguration) {
+            return client;
+        }
+        client.close();
+        throw new ConfigurationException("Client metadata documents can only be fetched with the Netty HTTP client (micronaut-http-client)");
     }
 
     /**
@@ -109,6 +151,13 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         configuration.setReadTimeout(atMost(configuration.getReadTimeout().orElse(null), READ_TIMEOUT));
         configuration.setRequestTimeout(atMost(configuration.getRequestTimeout(), REQUEST_TIMEOUT));
         configuration.setConnectionPoolIdleTimeout(atMost(configuration.getConnectionPoolIdleTimeout().orElse(null), CONNECTION_POOL_IDLE_TIMEOUT));
+        configuration.setAddressResolverGroupName(ClientMetadataAddressResolverGroup.NAME);
+        // HTTP/3 does not use the resolver group
+        configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.HTTP_1);
+        configuration.setAlpnModes(List.of(HttpVersionSelection.ALPN_HTTP_1));
+        // a compressed document could exceed the maximum content length once decompressed
+        configuration.setDecompressionEnabled(false);
+        configuration.setExceptionOnErrorStatus(true);
         return configuration;
     }
 
@@ -124,15 +173,14 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     @Override
     @SingleResult
     public Publisher<ClientMetadata> clientMetadata(String clientId) {
-        String invalidUrlMessage = validateClientMetadataDocumentUrl(clientId);
+        String invalidUrlMessage = ClientIdUrl.validate(clientId, configuration);
         if (invalidUrlMessage != null) {
             return Mono.error(new InvalidClientMetadataException(Reason.INVALID_CLIENT_ID_URL, invalidUrlMessage));
         }
-        return Mono.from(httpClient.retrieve(HttpRequest.GET(clientId), ClientMetadata.class))
-            .onErrorMap(DefaultReactiveClientMetadataHttpClient::isRedirect, e -> new InvalidClientMetadataException(Reason.REDIRECT,
-                "The client identifier URL responded with a redirect (" + ((HttpClientResponseException) e).getStatus().getCode()
-                    + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself",
-                null, e))
+        return Mono.defer(() -> Mono.from(httpClient.exchange(HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE), byte[].class)))
+            .timeout(deadline)
+            .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
+            .flatMap(response -> Mono.fromCallable(() -> readDocument(response)))
             .flatMap(metadata -> checkClientId(clientId, metadata));
     }
 
@@ -157,59 +205,62 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         return Mono.just(metadata);
     }
 
-    private static boolean isRedirect(Throwable e) {
-        return e instanceof HttpClientResponseException responseException
-            && responseException.getStatus().getCode() >= 300
-            && responseException.getStatus().getCode() < 400;
+    private static Throwable mapError(Throwable e) {
+        if (e instanceof TimeoutException || isTransportError(e)) {
+            return new InvalidClientMetadataException(Reason.UNREACHABLE, "The client metadata document cannot be fetched", null, e);
+        }
+        return e;
     }
 
-    /**
-     * @param clientId The client identifier
-     * @return A message saying why the client identifier is not a valid client metadata document URL, or {@code null}
-     * if it is an absolute HTTP or HTTPS URL with a host and a path, without user information, fragment or dot path
-     * segments.
-     */
-    static @Nullable String validateClientMetadataDocumentUrl(@Nullable String clientId) {
-        if (StringUtils.isEmpty(clientId)) {
-            return "The client identifier is empty; it must be the URL of the client metadata document";
+    private static boolean isTransportError(Throwable e) {
+        return e instanceof HttpClientException
+            && !(e instanceof HttpClientResponseException)
+            && !(e instanceof ContentLengthExceededException);
+    }
+
+    private ClientMetadata readDocument(HttpResponse<byte[]> response) {
+        int status = response.code();
+        if (status >= REDIRECTION_MIN && status <= REDIRECTION_MAX) {
+            throw new InvalidClientMetadataException(Reason.REDIRECT,
+                "The client identifier URL responded with a redirect (" + status
+                    + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself");
         }
-        URI uri;
+        if (status != HttpStatus.OK.getCode()) {
+            throw new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS,
+                "The client identifier URL responded with the status " + status + "; the status must be 200");
+        }
+        if (!isJson(response)) {
+            throw new InvalidClientMetadataException(Reason.UNSUPPORTED_CONTENT_TYPE,
+                "The content type of the client metadata document must be application/json or application/*+json");
+        }
+        byte @Nullable [] body = response.body();
+        if (body == null) {
+            throw new InvalidClientMetadataException(Reason.NO_DOCUMENT, "The client identifier URL returned no client metadata document");
+        }
+        ClientMetadata metadata;
         try {
-            uri = new URI(clientId);
-        } catch (URISyntaxException e) {
-            return "The client identifier is not a valid URL; it must be the URL of the client metadata document";
+            metadata = jsonMapper.readValue(body, ClientMetadata.class);
+        } catch (IOException | RuntimeException e) {
+            throw unreadable(e);
         }
-        if (!isHttpScheme(uri.getScheme())) {
-            return "The client identifier must be an absolute http or https URL";
+        if (metadata == null) {
+            throw unreadable(null);
         }
-        if (StringUtils.isEmpty(uri.getHost())) {
-            return "The client identifier URL has no host";
-        }
-        if (uri.getRawUserInfo() != null) {
-            return "The client identifier URL must not contain user information";
-        }
-        if (uri.getRawFragment() != null) {
-            return "The client identifier URL must not contain a fragment";
-        }
-        if (StringUtils.isEmpty(uri.getPath()) || uri.getPath().equals("/")) {
-            return "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
-        }
-        if (hasDotSegment(uri.getPath())) {
-            return "The client identifier URL must not contain '.' or '..' path segments";
-        }
-        return null;
+        return metadata;
     }
 
-    private static boolean isHttpScheme(@Nullable String scheme) {
-        return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
+    private static InvalidClientMetadataException unreadable(@Nullable Throwable cause) {
+        return new InvalidClientMetadataException(Reason.UNREADABLE_DOCUMENT, "The client metadata document is not a valid JSON document", null, cause);
     }
 
-    private static boolean hasDotSegment(String path) {
-        for (String segment : path.split("/", -1)) {
-            if (segment.equals(".") || segment.equals("..")) {
-                return true;
-            }
+    private static boolean isJson(HttpResponse<?> response) {
+        String header = response.getHeaders().get(HttpHeaders.CONTENT_TYPE);
+        if (header == null) {
+            return false;
         }
-        return false;
+        int parameters = header.indexOf(';');
+        String type = (parameters < 0 ? header : header.substring(0, parameters)).strip().toLowerCase(Locale.ENGLISH);
+        return type.equals(MediaType.APPLICATION_JSON)
+            || type.startsWith("application/") && type.endsWith("+json");
     }
 }

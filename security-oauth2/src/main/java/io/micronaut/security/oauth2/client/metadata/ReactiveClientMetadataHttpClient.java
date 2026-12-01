@@ -17,40 +17,50 @@ package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.async.annotation.SingleResult;
-import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
 
 /**
  * Reactive HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client, as described by the
  * OAuth Client ID Metadata Document draft.
  *
- * <p>The default implementation enforces these requirements of the draft:</p>
+ * <p>The client identifier usually comes from an unauthenticated request. The default implementation, which requires the
+ * Netty HTTP client, enforces:</p>
  * <ul>
- *     <li>The client identifier is an absolute URL with a host and a path, without user information, fragment, or
- *     {@code .} and {@code ..} path segments.</li>
+ *     <li>The client identifier is an absolute {@code https} URL with a host and a path, without user information,
+ *     fragment, query, or {@code .} and {@code ..} path segments, with the default port, and of at most 512
+ *     characters.</li>
+ *     <li>No address of the host is loopback, private, link-local, shared, multicast, reserved, or otherwise not public,
+ *     also when an IPv6 address embeds it. The connection is made to the address that was checked, so a second DNS answer
+ *     cannot replace it. TLS still verifies the host name.</li>
+ *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
+ *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed.</li>
+ *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json}.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
+ *     <li>The document is at most 64 KiB. Compressed responses are not decompressed.</li>
+ *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,
+ *     and idle connections are closed after at most 5 seconds. A stricter setting of the default HTTP client
+ *     configuration is kept.</li>
+ *     <li>DNS lookups run on a bounded pool of threads, not on the event loop.</li>
  * </ul>
  *
- * <p>It also limits the cost of a fetch: a response larger than 64 KiB is rejected, the connect and read timeouts are at
- * most 3 seconds, the request timeout at most 5 seconds, and idle connections are closed after at most 5 seconds. A
- * stricter setting of the default HTTP client configuration is kept.</p>
+ * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
+ * local development.</p>
  *
  * <p>It leaves these to the caller:</p>
  * <ul>
- *     <li>Requiring the {@code https} scheme. Plain {@code http} is accepted.</li>
- *     <li>Protection against server-side request forgery. The client identifier usually comes from an unauthenticated
- *     request, and any host is fetched, including loopback, private and link-local addresses. Validate the client
- *     identifier, for example against a list of allowed hosts, before calling this client.</li>
+ *     <li>Restricting the hosts, for example to a list of allowed domains, and limiting the rate of fetches.</li>
+ *     <li>Internal services which have a public address, such as those only a firewall protects.</li>
+ *     <li>The settings and filters of the default HTTP client, which also apply to these requests: do not send
+ *     credentials or a TLS client certificate to every host.</li>
  *     <li>Rejecting documents whose {@code token_endpoint_auth_method} is based on a shared secret
  *     ({@code client_secret_basic}, {@code client_secret_post} or {@code client_secret_jwt}), or that contain a
  *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are
  *     ignored.</li>
- *     <li>Validating the {@code redirect_uris} and the other metadata values.</li>
- *     <li>Isolation from slow name resolution. Host names are resolved by the default resolver of the HTTP client, which
- *     blocks a thread of the default event loop group, shared with the HTTP server, while it waits for the DNS
- *     server of the host.</li>
+ *     <li>Validating the {@code redirect_uris} and the other metadata values. Their URLs, such as {@code logo_uri} and
+ *     {@code jwks_uri}, are not fetched or checked.</li>
  *     <li>Caching the document.</li>
+ *     <li>Not echoing the details of an {@link InvalidClientMetadataException} to unauthenticated users.</li>
  * </ul>
  *
  * @see ClientMetadataHttpClient
@@ -63,18 +73,14 @@ public interface ReactiveClientMetadataHttpClient {
     /**
      * Fetches the client metadata document published at the client identifier URL.
      *
-     * @param clientId The client identifier, which is the URL of the client metadata document. The default
-     *                 implementation fetches any {@code http} or {@code https} host, including loopback and internal
-     *                 addresses: validate a client identifier that comes from an untrusted request before calling it.
+     * @param clientId The client identifier, which is the URL of the client metadata document.
      * @return A publisher that emits the client metadata, whose {@link ClientMetadata#clientId()} is equal to
      * {@code clientId}. It never completes without emitting. It signals an {@link InvalidClientMetadataException}
-     * if the client identifier is not a valid client metadata document URL, the URL responds with a redirect, or the
-     * document's {@code client_id} is missing or not equal to the client identifier; see
-     * {@link InvalidClientMetadataException#getReason()}. It signals an
-     * {@link io.micronaut.http.client.exceptions.HttpClientException} if the request fails, the response has an error
-     * status, or the response has no body or cannot be read.
+     * if the client identifier is not allowed, the document cannot be fetched or read, or its {@code client_id} is
+     * missing or not equal to the client identifier; see {@link InvalidClientMetadataException#getReason()}. It signals
+     * an {@link io.micronaut.http.client.exceptions.HttpClientException} if the response has an error status or is too
+     * large.
      */
     @SingleResult
-    @NonNull
-    Publisher<ClientMetadata> clientMetadata(@NonNull String clientId);
+    Publisher<ClientMetadata> clientMetadata(String clientId);
 }

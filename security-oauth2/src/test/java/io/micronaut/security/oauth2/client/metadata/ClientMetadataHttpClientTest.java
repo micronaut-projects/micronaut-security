@@ -4,6 +4,7 @@ import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.NonBlocking;
 import io.micronaut.core.io.socket.SocketUtils;
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
@@ -13,7 +14,6 @@ import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.PathVariable;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.ContentLengthExceededException;
-import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.annotation.Secured;
@@ -28,6 +28,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,7 +37,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -44,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * metadata documents from the embedded server.
  */
 @Property(name = "spec.name", value = "ClientMetadataHttpClientTest")
+@Property(name = "micronaut.security.oauth2.client-metadata.allow-http", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.oauth2.client-metadata.allow-custom-ports", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.oauth2.client-metadata.allow-loopback", value = StringUtils.TRUE)
 @MicronautTest
 class ClientMetadataHttpClientTest {
 
@@ -55,6 +59,7 @@ class ClientMetadataHttpClientTest {
     private static final String REDIRECT_TARGET_PATH = "/oauth/redirect-target";
     private static final String STATUS_PATH = "/oauth/status/";
     private static final String BODY_PATH = "/oauth/body/";
+    private static final String CONTENT_TYPE_PATH = "/oauth/content-type/";
     private static final String EMPTY_BODY_PATH = "/oauth/empty-client-metadata";
     private static final String EVENT_LOOP_PATH = "/oauth/event-loop";
 
@@ -130,11 +135,48 @@ class ClientMetadataHttpClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "array", "wrong-type", "html"})
+    @ValueSource(strings = {"malformed", "array", "wrong-type", "null"})
     void signalsUnreadableDocument(String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
-        assertEquals(HttpStatus.OK, e.getStatus());
+        assertEquals(Reason.UNREADABLE_DOCUMENT, e.getReason());
+        assertEquals("The client metadata document is not a valid JSON document", e.getMessage());
+    }
+
+    @Test
+    void rejectsEmptyDocument(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "empty")).block());
+        assertEquals(Reason.NO_DOCUMENT, e.getReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"text/html", "text/plain", "application/json-seq", "application/xml", "text/vnd.x+json", "application/x-json", "nonsense", ""})
+    void rejectsContentTypesWhichAreNotJson(String contentType, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(contentTypeClientId(server, contentType))).block());
+        assertEquals(Reason.UNSUPPORTED_CONTENT_TYPE, e.getReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "application/json; charset=utf-8", "Application/JSON", "application/client-metadata+json"})
+    void acceptsJsonContentTypes(String contentType, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        String clientId = contentTypeClientId(server, contentType);
+        ClientMetadata metadata = Mono.from(client.clientMetadata(clientId)).block();
+        assertEquals(clientId, metadata.clientId());
+    }
+
+    private static String contentTypeClientId(EmbeddedServer server, String contentType) {
+        return server.getURL() + CONTENT_TYPE_PATH + "x" + HexFormat.of().formatHex(contentType.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {201, 202, 203, 206})
+    void rejectsSuccessfulStatusOtherThan200(int status, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + STATUS_PATH + status)).block());
+        assertEquals(Reason.UNEXPECTED_STATUS, e.getReason());
+        assertEquals("The client identifier URL responded with the status " + status + "; the status must be 200", e.getMessage());
     }
 
     /**
@@ -183,8 +225,6 @@ class ClientMetadataHttpClientTest {
             () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECT_PATH + status)).block());
         assertEquals(Reason.REDIRECT, e.getReason());
         assertEquals("The client identifier URL responded with a redirect (" + status + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself", e.getMessage());
-        HttpClientResponseException cause = assertInstanceOf(HttpClientResponseException.class, e.getCause());
-        assertEquals(status, cause.getStatus().getCode());
         assertEquals(0, counter.redirectTargetRequests.get(), "The redirect target must not be requested");
     }
 
@@ -205,21 +245,17 @@ class ClientMetadataHttpClientTest {
 
     @Test
     void signalsConnectionFailure(ReactiveClientMetadataHttpClient client) {
-        HttpClientException e = assertThrows(HttpClientException.class,
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata("http://localhost:" + SocketUtils.findAvailableTcpPort() + METADATA_PATH)).block());
-        assertFalse(e instanceof HttpClientResponseException);
+        assertEquals(Reason.UNREACHABLE, e.getReason());
+        assertEquals("The client metadata document cannot be fetched", e.getMessage());
     }
 
-    /**
-     * A response without a body never yields client metadata. The HTTP client currently signals an error for it.
-     */
     @Test
-    void signalsEmptyResponse(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
-        RuntimeException e = assertThrows(RuntimeException.class,
+    void rejectsNoContent(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + EMPTY_BODY_PATH)).block());
-        if (e instanceof HttpClientResponseException responseException) {
-            assertEquals(HttpStatus.NO_CONTENT, responseException.getStatus());
-        }
+        assertEquals(Reason.UNEXPECTED_STATUS, e.getReason());
     }
 
     @ParameterizedTest
@@ -232,7 +268,7 @@ class ClientMetadataHttpClientTest {
     }
 
     static Stream<Arguments> invalidClientIdentifiers() {
-        return DefaultReactiveClientMetadataHttpClientTest.invalidClientIdentifiers();
+        return DefaultReactiveClientMetadataHttpClientTest.invalidClientIdentifiersWithOptOuts();
     }
 
     @Test
@@ -331,7 +367,8 @@ class ClientMetadataHttpClientTest {
                 case "array" -> HttpResponse.ok("[" + CLAUDE_CODE_JSON + "]");
                 case "wrong-type" -> HttpResponse.ok("{\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",\"redirect_uris\":{\"uri\":\"http://localhost/callback\"}}");
                 case "oversized" -> HttpResponse.ok(CLAUDE_CODE_JSON.replace("\"client_name\":\"Claude Code\"", "\"client_name\":\"" + "x".repeat(65 * 1024) + "\""));
-                case "html" -> HttpResponse.ok("<html><body>Client metadata</body></html>").contentType(MediaType.TEXT_HTML_TYPE);
+                case "null" -> HttpResponse.ok("null");
+                case "empty" -> HttpResponse.ok("");
                 default -> HttpResponse.notFound();
             };
         }
@@ -358,7 +395,17 @@ class ClientMetadataHttpClientTest {
         @Secured(SecurityRule.IS_ANONYMOUS)
         @Get(STATUS_PATH + "{status}")
         HttpResponse<?> status(@PathVariable int status) {
-            return HttpResponse.status(HttpStatus.valueOf(status));
+            // a valid document, so that only the status can be the reason to reject it
+            return HttpResponse.status(HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_JSON_TYPE)
+                .body(withClientId(embeddedServer.getURL() + STATUS_PATH + status));
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(CONTENT_TYPE_PATH + "{hex}")
+        HttpResponse<?> contentType(@PathVariable String hex) {
+            String value = new String(HexFormat.of().parseHex(hex.substring(1)), StandardCharsets.UTF_8);
+            return HttpResponse.ok(withClientId(embeddedServer.getURL() + CONTENT_TYPE_PATH + hex).getBytes(StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_TYPE, value);
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

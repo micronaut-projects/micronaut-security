@@ -1,6 +1,12 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanContext;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.client.HttpVersionSelection;
+import io.micronaut.http.client.LoadBalancer;
+import io.micronaut.json.JsonMapper;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
@@ -19,6 +25,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -31,23 +39,30 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests of the client identifier validation, and tests of how the default clients are wired.
  */
 class DefaultReactiveClientMetadataHttpClientTest {
 
+    private static final String PORT = "The client identifier URL has a port which is not allowed";
+
     @ParameterizedTest
     @ValueSource(strings = {
         "https://example.org/client-metadata.json",
         "https://example.org/a/b.json",
-        "https://example.org:8443/client-metadata",
-        "https://example.org/client-metadata?version=1",
         "HTTPS://example.org/client-metadata",
-        "Http://example.org/client-metadata",
-        "http://localhost:8080/client-metadata",
-        "http://[::1]/client-metadata",
+        "https://[2606:4700::1111]/client-metadata",
+        "https://example.org:443/client-metadata",
         "https://example.org/.well-known/client-metadata",
         "https://example.org/a..b",
         "https://example.org/...",
@@ -55,27 +70,80 @@ class DefaultReactiveClientMetadataHttpClientTest {
         "https://example.org/client-metadata/"
     })
     void acceptsClientMetadataDocumentUrls(String clientId) {
-        assertNull(DefaultReactiveClientMetadataHttpClient.validateClientMetadataDocumentUrl(clientId));
+        assertNull(validate(clientId, false, false));
+        assertNull(validate(clientId, true, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://example.org/client-metadata", "Http://example.org/client-metadata", "http://example.org:80/client-metadata"})
+    void acceptsHttpOnlyWhenAllowed(String clientId) {
+        assertNull(validate(clientId, true, false));
+        assertEquals("The client identifier must be an absolute https URL", validate(clientId, false, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.org:8443/client-metadata", "https://example.org:80/client-metadata", "https://example.org:1/client-metadata",
+        "https://example.org:65535/client-metadata", "https://example.org:22/client-metadata"})
+    void acceptsCustomPortsOnlyWhenAllowed(String clientId) {
+        assertNull(validate(clientId, false, true));
+        assertEquals(PORT, validate(clientId, true, false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.org:0/client-metadata", "https://example.org:65536/client-metadata", "https://example.org:99999/client-metadata"})
+    void neverAcceptsInvalidPorts(String clientId) {
+        assertEquals(PORT, validate(clientId, false, true));
+    }
+
+    @Test
+    void theHttpPortIsNotTheDefaultPortOfHttps() {
+        assertEquals(PORT, validate("http://example.org:443/client-metadata", true, false));
+    }
+
+    private static String validate(String clientId, boolean allowHttp, boolean allowCustomPorts) {
+        return ClientIdUrl.validate(clientId, configuration(allowHttp, allowCustomPorts, false));
+    }
+
+    static ClientMetadataHttpClientConfiguration configuration(boolean allowHttp, boolean allowCustomPorts, boolean allowLoopback) {
+        ClientMetadataHttpClientConfigurationProperties configuration = new ClientMetadataHttpClientConfigurationProperties();
+        configuration.setAllowHttp(allowHttp);
+        configuration.setAllowCustomPorts(allowCustomPorts);
+        configuration.setAllowLoopback(allowLoopback);
+        return configuration;
     }
 
     @ParameterizedTest
     @MethodSource("invalidClientIdentifiers")
     void rejectsClientIdentifiersWhichAreNotClientMetadataDocumentUrls(String clientId, String expectedMessage) {
-        assertEquals(expectedMessage, DefaultReactiveClientMetadataHttpClient.validateClientMetadataDocumentUrl(clientId));
+        assertEquals(expectedMessage, validate(clientId, false, false));
+    }
+
+    @Test
+    void acceptsTheMaximumLength() {
+        assertNull(validate("https://example.org/" + "a".repeat(492), false, false));
     }
 
     @ParameterizedTest
     @NullSource
     void rejectsNullClientIdentifier(String clientId) {
         assertEquals("The client identifier is empty; it must be the URL of the client metadata document",
-            DefaultReactiveClientMetadataHttpClient.validateClientMetadataDocumentUrl(clientId));
+            validate(clientId, false, false));
     }
 
     static Stream<Arguments> invalidClientIdentifiers() {
+        return invalidClientIdentifiers("The client identifier must be an absolute https URL");
+    }
+
+    static Stream<Arguments> invalidClientIdentifiersWithOptOuts() {
+        return invalidClientIdentifiers("The client identifier must be an absolute http or https URL");
+    }
+
+    private static Stream<Arguments> invalidClientIdentifiers(String notHttp) {
         String notUrl = "The client identifier is not a valid URL; it must be the URL of the client metadata document";
-        String notHttp = "The client identifier must be an absolute http or https URL";
         String noHost = "The client identifier URL has no host";
         String noPath = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
+        String query = "The client identifier URL must not contain a query";
+        String tooLong = "The client identifier must not be longer than 512 characters";
         String dotSegment = "The client identifier URL must not contain '.' or '..' path segments";
         return Stream.of(
             Arguments.of("", "The client identifier is empty; it must be the URL of the client metadata document"),
@@ -94,6 +162,10 @@ class DefaultReactiveClientMetadataHttpClientTest {
             Arguments.of("https://example.org", noPath),
             Arguments.of("https://example.org/", noPath),
             Arguments.of("https://example.org?version=1", noPath),
+            Arguments.of("https://example.org/client-metadata?version=1", query),
+            Arguments.of("https://example.org/client-metadata?", query),
+            Arguments.of("https://example.org/" + "a".repeat(493), tooLong),
+            Arguments.of(" ".repeat(513), tooLong),
             Arguments.of("https://example.org/./client-metadata", dotSegment),
             Arguments.of("https://example.org/oauth/../client-metadata", dotSegment),
             Arguments.of("https://example.org/oauth/%2e%2e/client-metadata", dotSegment),
@@ -190,6 +262,114 @@ class DefaultReactiveClientMetadataHttpClientTest {
             ctx.destroyBean(ReactiveClientMetadataHttpClient.class);
             assertFalse(client.isRunning(), "The HTTP client must be closed when the bean is destroyed");
         }
+    }
+
+    @Test
+    void everyOptOutIsOffByDefaultAndBindsToItsOwnProperty() {
+        try (ApplicationContext ctx = ApplicationContext.run()) {
+            assertOptOuts(ctx, false, false, false);
+        }
+        String prefix = "micronaut.security.oauth2.client-metadata.";
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(prefix + "allow-http", true))) {
+            assertOptOuts(ctx, true, false, false);
+        }
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(prefix + "allow-custom-ports", true))) {
+            assertOptOuts(ctx, false, true, false);
+        }
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(prefix + "allow-loopback", true))) {
+            assertOptOuts(ctx, false, false, true);
+        }
+    }
+
+    private static void assertOptOuts(ApplicationContext ctx, boolean http, boolean customPorts, boolean loopback) {
+        ClientMetadataHttpClientConfiguration configuration = ctx.getBean(ClientMetadataHttpClientConfiguration.class);
+        assertEquals(http, configuration.isAllowHttp());
+        assertEquals(customPorts, configuration.isAllowCustomPorts());
+        assertEquals(loopback, configuration.isAllowLoopback());
+    }
+
+    @Test
+    void usesTheGuardedResolverWhateverTheDefaultConfigurationUses() {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        defaultConfiguration.setAddressResolverGroupName("other");
+        defaultConfiguration.setAlpnModes(List.of("h3"));
+        defaultConfiguration.setExceptionOnErrorStatus(false);
+        defaultConfiguration.setPlaintextMode(HttpVersionSelection.PlaintextMode.H2C);
+        assertTrue(HttpVersionSelection.forClientConfiguration(defaultConfiguration).isHttp3());
+
+        HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+
+        assertEquals(ClientMetadataAddressResolverGroup.NAME, configuration.getAddressResolverGroupName());
+        assertFalse(HttpVersionSelection.forClientConfiguration(configuration).isHttp3());
+        assertEquals(List.of("http/1.1"), configuration.getAlpnModes());
+        assertEquals(HttpVersionSelection.PlaintextMode.HTTP_1, configuration.getPlaintextMode());
+        assertFalse(configuration.isDecompressionEnabled());
+        assertTrue(configuration.isExceptionOnErrorStatus());
+        // the default configuration is not modified
+        assertEquals("other", defaultConfiguration.getAddressResolverGroupName());
+        assertEquals(List.of("h3"), defaultConfiguration.getAlpnModes());
+        assertTrue(defaultConfiguration.isDecompressionEnabled());
+    }
+
+    @Test
+    void failsClosedWithAnHttpClientWhichDoesNotUseTheResolver() {
+        BeanContext beanContext = mock(BeanContext.class);
+        HttpClient client = mock(HttpClient.class);
+        when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenReturn(client);
+
+        assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
+            new DefaultHttpClientConfiguration(), configuration(false, false, false), mock(JsonMapper.class)));
+        verify(client).close();
+        verify(client, never()).exchange(any(HttpRequest.class), eq(byte[].class));
+    }
+
+    @Test
+    void failsClosedWithANettyClientWhichHasAnotherConfiguration() {
+        BeanContext beanContext = mock(BeanContext.class);
+        DefaultHttpClient client = DefaultHttpClient.builder().build();
+        when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenReturn(client);
+
+        assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
+            new DefaultHttpClientConfiguration(), configuration(false, false, false), mock(JsonMapper.class)));
+        assertFalse(client.isRunning());
+    }
+
+    /**
+     * The overall deadline does not depend on the timeouts of the HTTP client.
+     */
+    @Test
+    void theDeadlineDoesNotDependOnTheHttpClient() {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        defaultConfiguration.setRequestTimeout(Duration.ofMillis(100));
+        BeanContext beanContext = mock(BeanContext.class);
+        when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenAnswer(invocation -> {
+            DefaultHttpClient client = mock(DefaultHttpClient.class);
+            when(client.getConfiguration()).thenReturn(invocation.getArgument(2));
+            when(client.exchange(any(HttpRequest.class), eq(byte[].class))).thenReturn(Mono.never());
+            return client;
+        });
+        ReactiveClientMetadataHttpClient client = new DefaultReactiveClientMetadataHttpClient(beanContext,
+            defaultConfiguration, configuration(false, false, false), mock(JsonMapper.class));
+
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata("https://example.org/client-metadata")).block(Duration.ofSeconds(10)));
+        assertEquals(InvalidClientMetadataException.Reason.UNREACHABLE, e.getReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void failsClosedWithAProxy(boolean selector) {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        if (selector) {
+            defaultConfiguration.setProxySelector(ProxySelector.of(new InetSocketAddress("localhost", 3128)));
+        } else {
+            defaultConfiguration.setProxyAddress(new InetSocketAddress("localhost", 3128));
+        }
+        BeanContext beanContext = mock(BeanContext.class);
+        ConfigurationException e = assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
+            defaultConfiguration, configuration(false, false, false), mock(JsonMapper.class)));
+        assertTrue(e.getMessage().contains("proxy"));
+        verifyNoInteractions(beanContext);
     }
 
     @Test

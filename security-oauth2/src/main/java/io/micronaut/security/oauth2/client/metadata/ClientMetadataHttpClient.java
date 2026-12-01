@@ -17,7 +17,6 @@ package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.core.annotation.Blocking;
 import io.micronaut.core.annotation.Experimental;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Blocking HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client, as described by the
@@ -39,17 +38,13 @@ public interface ClientMetadataHttpClient {
     /**
      * Fetches the client metadata document published at the client identifier URL.
      *
-     * @param clientId The client identifier, which is the URL of the client metadata document. The default
-     *                 implementation fetches any {@code http} or {@code https} host, including loopback and internal
-     *                 addresses: validate a client identifier that comes from an untrusted request before calling it.
+     * @param clientId The client identifier, which is the URL of the client metadata document.
      * @return The client metadata. Its {@link ClientMetadata#clientId()} is equal to {@code clientId}.
-     * @throws InvalidClientMetadataException If the client identifier is not a valid client metadata document URL, the
-     * URL responds with a redirect, no document is returned, or the document's {@code client_id} is missing or not equal
-     * to the client identifier; see {@link InvalidClientMetadataException#getReason()}.
-     * @throws io.micronaut.http.client.exceptions.HttpClientException If the request fails, the response has an error
-     * status, or the response has no body or cannot be read.
+     * @throws InvalidClientMetadataException If the client identifier is not allowed, the document cannot be fetched or
+     * read, or its {@code client_id} is missing or not equal to the client identifier; see
+     * {@link InvalidClientMetadataException#getReason()}.
+     * @throws io.micronaut.http.client.exceptions.HttpClientException If the response has an error status or is too large.
      */
     @Blocking
-    @NonNull
-    ClientMetadata clientMetadata(@NonNull String clientId);
+    ClientMetadata clientMetadata(String clientId);
 }

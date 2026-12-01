@@ -16,12 +16,14 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.core.annotation.Experimental;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Signalled when the client metadata document of a client identifier cannot be used. The message never contains the
- * client identifier or values read from the document, so it is safe to log.
+ * client identifier, an address, or values read from the document, so it is safe to log. The cause may contain them.
+ *
+ * <p>Answer an unauthenticated user with a generic error. Do not echo the reason, the message or the cause: they tell the
+ * user what the server found at a URL the user chose.</p>
  *
  * @see ReactiveClientMetadataHttpClient
  * @since 5.6.0
@@ -37,7 +39,7 @@ public final class InvalidClientMetadataException extends RuntimeException {
      * @param reason Why the client metadata document cannot be used.
      * @param message The detail message.
      */
-    public InvalidClientMetadataException(@NonNull Reason reason, @NonNull String message) {
+    public InvalidClientMetadataException(Reason reason, String message) {
         this(reason, message, null, null);
     }
 
@@ -47,8 +49,8 @@ public final class InvalidClientMetadataException extends RuntimeException {
      * @param documentClientId The {@code client_id} of the document, if one was read.
      * @param cause The cause.
      */
-    public InvalidClientMetadataException(@NonNull Reason reason,
-                                          @NonNull String message,
+    public InvalidClientMetadataException(Reason reason,
+                                          String message,
                                           @Nullable String documentClientId,
                                           @Nullable Throwable cause) {
         super(message, cause);
@@ -59,7 +61,6 @@ public final class InvalidClientMetadataException extends RuntimeException {
     /**
      * @return Why the client metadata document cannot be used.
      */
-    @NonNull
     public Reason getReason() {
         return reason;
     }
@@ -88,11 +89,31 @@ public final class InvalidClientMetadataException extends RuntimeException {
         REDIRECT,
 
         /**
-         * No client metadata document was returned: the {@link ReactiveClientMetadataHttpClient} completed without
-         * emitting. The default implementation signals an
-         * {@link io.micronaut.http.client.exceptions.HttpClientException} for a response without a body instead.
+         * The document cannot be fetched: the host does not exist, has an address which is not allowed, or cannot be
+         * connected to, or the request timed out. These are not told apart, so that the reason does not reveal which
+         * internal hosts exist.
+         */
+        UNREACHABLE,
+
+        /**
+         * The client identifier URL responded with a successful status other than 200.
+         */
+        UNEXPECTED_STATUS,
+
+        /**
+         * The content type of the response is neither {@code application/json} nor {@code application/*+json}.
+         */
+        UNSUPPORTED_CONTENT_TYPE,
+
+        /**
+         * No client metadata document was returned.
          */
         NO_DOCUMENT,
+
+        /**
+         * The client metadata document is not a valid JSON document.
+         */
+        UNREADABLE_DOCUMENT,
 
         /**
          * The client metadata document has no {@code client_id}.
