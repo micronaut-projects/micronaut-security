@@ -15,23 +15,51 @@
  */
 package io.micronaut.security.oauth2.client.metadata;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.async.annotation.SingleResult;
+import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
 
 /**
- * Reactive HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client.
+ * Reactive HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client, as described by the
+ * OAuth Client ID Metadata Document draft.
+ *
+ * <p>The default implementation enforces these requirements of the draft:</p>
+ * <ul>
+ *     <li>The client identifier is an absolute URL with a host and a path, without user information, fragment, or
+ *     {@code .} and {@code ..} path segments.</li>
+ *     <li>Redirects are not followed.</li>
+ *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
+ * </ul>
+ *
+ * <p>It leaves these to the caller:</p>
+ * <ul>
+ *     <li>Requiring the {@code https} scheme. Plain {@code http} is accepted.</li>
+ *     <li>Protection against server-side request forgery. The client identifier usually comes from an unauthenticated
+ *     request, and any host is fetched, including loopback, private and link-local addresses. Validate the client
+ *     identifier, for example against a list of allowed hosts, before calling this client.</li>
+ *     <li>Response size and timeouts, which come from the default HTTP client configuration.</li>
+ *     <li>Caching the document.</li>
+ * </ul>
  *
  * @see ClientMetadataHttpClient
+ * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
  * @since 5.6.0
  */
+@Experimental
 public interface ReactiveClientMetadataHttpClient {
 
     /**
      * Fetches the client metadata document published at the client identifier URL.
      *
      * @param clientId The client identifier, which is the URL of the client metadata document.
-     * @return A publisher that emits the client metadata.
+     * @return A publisher that emits the client metadata, whose {@link ClientMetadata#clientId()} is equal to
+     * {@code clientId}. It signals an {@link IllegalArgumentException} if the client identifier is not a valid client
+     * metadata document URL, an {@link IllegalStateException} if the document's {@code client_id} is not equal to the
+     * client identifier, and an {@link io.micronaut.http.client.exceptions.HttpClientException} if the request fails or
+     * the response cannot be read.
      */
     @SingleResult
-    Publisher<ClientMetadata> clientMetadata(String clientId);
+    @NonNull
+    Publisher<ClientMetadata> clientMetadata(@NonNull String clientId);
 }

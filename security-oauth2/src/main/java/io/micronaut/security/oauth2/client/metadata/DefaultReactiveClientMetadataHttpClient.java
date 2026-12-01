@@ -61,10 +61,13 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     @Override
     @SingleResult
     public Publisher<ClientMetadata> clientMetadata(String clientId) {
-        if (!isHttpUrl(clientId)) {
-            return Mono.error(new IllegalArgumentException("client identifier " + clientId + " is not an absolute HTTP or HTTPS URL"));
+        if (!isClientMetadataDocumentUrl(clientId)) {
+            return Mono.error(new IllegalArgumentException("The client identifier is not a valid client metadata document URL"));
         }
-        return httpClient.retrieve(HttpRequest.GET(clientId), ClientMetadata.class);
+        return Mono.from(httpClient.retrieve(HttpRequest.GET(clientId), ClientMetadata.class))
+            .flatMap(metadata -> clientId.equals(metadata.clientId())
+                ? Mono.just(metadata)
+                : Mono.error(new IllegalStateException("The client_id of the client metadata document is not equal to the URL it was fetched from")));
     }
 
     /**
@@ -75,16 +78,40 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         httpClient.close();
     }
 
-    private static boolean isHttpUrl(String clientId) {
+    /**
+     * @param clientId The client identifier
+     * @return Whether the client identifier is an absolute HTTP or HTTPS URL with a host and a path, without user
+     * information, fragment or dot path segments.
+     */
+    private static boolean isClientMetadataDocumentUrl(String clientId) {
         if (StringUtils.isEmpty(clientId)) {
             return false;
         }
         try {
             URI uri = new URI(clientId);
-            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-                && StringUtils.hasText(uri.getHost());
+            return isHttpScheme(uri.getScheme())
+                && StringUtils.hasText(uri.getHost())
+                && uri.getRawUserInfo() == null
+                && uri.getRawFragment() == null
+                && hasPathWithoutDotSegments(uri.getPath());
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    private static boolean isHttpScheme(String scheme) {
+        return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
+    }
+
+    private static boolean hasPathWithoutDotSegments(String path) {
+        if (StringUtils.isEmpty(path) || path.equals("/")) {
+            return false;
+        }
+        for (String segment : path.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) {
+                return false;
+            }
+        }
+        return true;
     }
 }

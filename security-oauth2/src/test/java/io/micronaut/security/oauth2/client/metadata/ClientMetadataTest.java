@@ -29,6 +29,7 @@ class ClientMetadataTest {
     )));
 
     private static final ClientMetadata ALL_PROPERTIES = new ClientMetadata(
+        "https://client.example.org/client-metadata.json",
         List.of("https://client.example.org/callback", "https://client.example.org/callback2"),
         "client_secret_basic",
         List.of("authorization_code", "refresh_token"),
@@ -47,6 +48,7 @@ class ClientMetadataTest {
 
     private static final String ALL_PROPERTIES_JSON = """
         {
+          "client_id": "https://client.example.org/client-metadata.json",
           "redirect_uris": [
             "https://client.example.org/callback",
             "https://client.example.org/callback2"],
@@ -77,6 +79,7 @@ class ClientMetadataTest {
         BeanIntrospection<ClientMetadata> introspection = assertDoesNotThrow(() -> BeanIntrospection.getIntrospection(ClientMetadata.class));
 
         assertEquals(List.of(
+            "clientId",
             "redirectUris",
             "tokenEndpointAuthMethod",
             "grantTypes",
@@ -95,6 +98,7 @@ class ClientMetadataTest {
         ), introspection.getBeanProperties().stream().map(BeanProperty::getName).toList());
 
         ClientMetadata metadata = introspection.instantiate(
+            ALL_PROPERTIES.clientId(),
             ALL_PROPERTIES.redirectUris(),
             ALL_PROPERTIES.tokenEndpointAuthMethod(),
             ALL_PROPERTIES.grantTypes(),
@@ -129,6 +133,7 @@ class ClientMetadataTest {
     @Test
     void serializationOmitsAbsentProperties(JsonMapper jsonMapper) throws IOException, JSONException {
         ClientMetadata metadata = new ClientMetadata(
+            null,
             List.of("https://client.example.org/callback"),
             null, null, null,
             "My Example Client",
@@ -163,6 +168,7 @@ class ClientMetadataTest {
 
         assertEquals(List.of("https://client.example.org/callback"), metadata.redirectUris());
         assertEquals("My Example Client", metadata.clientName());
+        assertNull(metadata.clientId());
         assertNull(metadata.tokenEndpointAuthMethod());
         assertNull(metadata.grantTypes());
         assertNull(metadata.responseTypes());

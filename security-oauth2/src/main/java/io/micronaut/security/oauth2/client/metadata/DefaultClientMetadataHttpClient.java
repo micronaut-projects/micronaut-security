@@ -40,6 +40,8 @@ final class DefaultClientMetadataHttpClient implements ClientMetadataHttpClient 
 
     @Override
     public ClientMetadata clientMetadata(String clientId) {
-        return Mono.from(delegate.clientMetadata(clientId)).block();
+        return Mono.from(delegate.clientMetadata(clientId))
+            .switchIfEmpty(Mono.error(() -> new IllegalStateException("No client metadata document was returned")))
+            .block();
     }
 }

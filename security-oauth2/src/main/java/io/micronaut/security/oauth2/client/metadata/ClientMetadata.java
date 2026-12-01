@@ -24,10 +24,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Client Metadata as defined in RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol.
+ * Client Metadata as defined in RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol, plus the {@code client_id}
+ * property that a client metadata document published at the client identifier URL contains.
  * All the fields are optional.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2">RFC 7591 Section 2. Client Metadata</a>
+ * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
+ * @param clientId The client identifier. In a client metadata document it is the URL the document is published at, as defined by the OAuth Client ID Metadata Document draft. It is not one of the RFC 7591 Section 2 fields.
  * @param redirectUris Array of redirection URI strings for use in redirect-based flows such as the authorization code and implicit flows.
  * @param tokenEndpointAuthMethod String indicator of the requested authentication method for the token endpoint. For example {@code none}, {@code client_secret_post} or {@code client_secret_basic}. If omitted, the default is {@code client_secret_basic}.
  * @param grantTypes Array of OAuth 2.0 grant type strings that the client can use at the token endpoint. If omitted, the default is that the client will use only the {@code authorization_code} grant type.
@@ -48,6 +51,10 @@ import java.util.Map;
 @Serdeable
 @Experimental
 public record ClientMetadata(
+    @JsonProperty("client_id")
+    @Nullable
+    String clientId,
+
     @JsonProperty("redirect_uris")
     @Nullable
     List<String> redirectUris,
