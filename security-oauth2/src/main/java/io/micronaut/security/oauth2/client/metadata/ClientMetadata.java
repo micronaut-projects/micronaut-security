@@ -18,7 +18,6 @@ package io.micronaut.security.oauth2.client.metadata;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.serde.annotation.Serdeable;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -27,7 +26,7 @@ import java.util.Map;
 /**
  * Client Metadata as defined in RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol, plus the {@code client_id}
  * property that a client metadata document published at the client identifier URL contains.
- * All the fields are optional.
+ * All the fields are optional. The elements of the arrays and the values of the JWK Set may be {@code null}, as they may be in the JSON document.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2">RFC 7591 Section 2. Client Metadata</a>
  * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
@@ -58,7 +57,7 @@ public record ClientMetadata(
 
     @JsonProperty("redirect_uris")
     @Nullable
-    List<String> redirectUris,
+    List<@Nullable String> redirectUris,
 
     @JsonProperty("token_endpoint_auth_method")
     @Nullable
@@ -66,11 +65,11 @@ public record ClientMetadata(
 
     @JsonProperty("grant_types")
     @Nullable
-    List<String> grantTypes,
+    List<@Nullable String> grantTypes,
 
     @JsonProperty("response_types")
     @Nullable
-    List<String> responseTypes,
+    List<@Nullable String> responseTypes,
 
     @JsonProperty("client_name")
     @Nullable
@@ -88,7 +87,7 @@ public record ClientMetadata(
     String scope,
 
     @Nullable
-    List<String> contacts,
+    List<@Nullable String> contacts,
 
     @JsonProperty("tos_uri")
     @Nullable
@@ -103,7 +102,7 @@ public record ClientMetadata(
     String jwksUri,
 
     @Nullable
-    Map<String, Object> jwks,
+    Map<String, @Nullable Object> jwks,
 
     @JsonProperty("software_id")
     @Nullable
@@ -118,7 +117,6 @@ public record ClientMetadata(
      *
      * @return A builder instance.
      */
-    @NonNull
     public static Builder builder() {
         return new Builder();
     }
@@ -128,19 +126,19 @@ public record ClientMetadata(
      */
     public static final class Builder {
         private @Nullable String clientId;
-        private @Nullable List<String> redirectUris;
+        private @Nullable List<@Nullable String> redirectUris;
         private @Nullable String tokenEndpointAuthMethod;
-        private @Nullable List<String> grantTypes;
-        private @Nullable List<String> responseTypes;
+        private @Nullable List<@Nullable String> grantTypes;
+        private @Nullable List<@Nullable String> responseTypes;
         private @Nullable String clientName;
         private @Nullable String clientUri;
         private @Nullable String logoUri;
         private @Nullable String scope;
-        private @Nullable List<String> contacts;
+        private @Nullable List<@Nullable String> contacts;
         private @Nullable String tosUri;
         private @Nullable String policyUri;
         private @Nullable String jwksUri;
-        private @Nullable Map<String, Object> jwks;
+        private @Nullable Map<String, @Nullable Object> jwks;
         private @Nullable String softwareId;
         private @Nullable String softwareVersion;
 
@@ -151,7 +149,6 @@ public record ClientMetadata(
          * @param clientId See {@link ClientMetadata#clientId()}.
          * @return The builder
          */
-        @NonNull
         public Builder clientId(@Nullable String clientId) {
             this.clientId = clientId;
             return this;
@@ -161,8 +158,7 @@ public record ClientMetadata(
          * @param redirectUris See {@link ClientMetadata#redirectUris()}.
          * @return The builder
          */
-        @NonNull
-        public Builder redirectUris(@Nullable List<String> redirectUris) {
+        public Builder redirectUris(@Nullable List<@Nullable String> redirectUris) {
             this.redirectUris = redirectUris;
             return this;
         }
@@ -171,7 +167,6 @@ public record ClientMetadata(
          * @param tokenEndpointAuthMethod See {@link ClientMetadata#tokenEndpointAuthMethod()}.
          * @return The builder
          */
-        @NonNull
         public Builder tokenEndpointAuthMethod(@Nullable String tokenEndpointAuthMethod) {
             this.tokenEndpointAuthMethod = tokenEndpointAuthMethod;
             return this;
@@ -181,8 +176,7 @@ public record ClientMetadata(
          * @param grantTypes See {@link ClientMetadata#grantTypes()}.
          * @return The builder
          */
-        @NonNull
-        public Builder grantTypes(@Nullable List<String> grantTypes) {
+        public Builder grantTypes(@Nullable List<@Nullable String> grantTypes) {
             this.grantTypes = grantTypes;
             return this;
         }
@@ -191,8 +185,7 @@ public record ClientMetadata(
          * @param responseTypes See {@link ClientMetadata#responseTypes()}.
          * @return The builder
          */
-        @NonNull
-        public Builder responseTypes(@Nullable List<String> responseTypes) {
+        public Builder responseTypes(@Nullable List<@Nullable String> responseTypes) {
             this.responseTypes = responseTypes;
             return this;
         }
@@ -201,7 +194,6 @@ public record ClientMetadata(
          * @param clientName See {@link ClientMetadata#clientName()}.
          * @return The builder
          */
-        @NonNull
         public Builder clientName(@Nullable String clientName) {
             this.clientName = clientName;
             return this;
@@ -211,7 +203,6 @@ public record ClientMetadata(
          * @param clientUri See {@link ClientMetadata#clientUri()}.
          * @return The builder
          */
-        @NonNull
         public Builder clientUri(@Nullable String clientUri) {
             this.clientUri = clientUri;
             return this;
@@ -221,7 +212,6 @@ public record ClientMetadata(
          * @param logoUri See {@link ClientMetadata#logoUri()}.
          * @return The builder
          */
-        @NonNull
         public Builder logoUri(@Nullable String logoUri) {
             this.logoUri = logoUri;
             return this;
@@ -231,7 +221,6 @@ public record ClientMetadata(
          * @param scope See {@link ClientMetadata#scope()}.
          * @return The builder
          */
-        @NonNull
         public Builder scope(@Nullable String scope) {
             this.scope = scope;
             return this;
@@ -241,8 +230,7 @@ public record ClientMetadata(
          * @param contacts See {@link ClientMetadata#contacts()}.
          * @return The builder
          */
-        @NonNull
-        public Builder contacts(@Nullable List<String> contacts) {
+        public Builder contacts(@Nullable List<@Nullable String> contacts) {
             this.contacts = contacts;
             return this;
         }
@@ -251,7 +239,6 @@ public record ClientMetadata(
          * @param tosUri See {@link ClientMetadata#tosUri()}.
          * @return The builder
          */
-        @NonNull
         public Builder tosUri(@Nullable String tosUri) {
             this.tosUri = tosUri;
             return this;
@@ -261,7 +248,6 @@ public record ClientMetadata(
          * @param policyUri See {@link ClientMetadata#policyUri()}.
          * @return The builder
          */
-        @NonNull
         public Builder policyUri(@Nullable String policyUri) {
             this.policyUri = policyUri;
             return this;
@@ -271,7 +257,6 @@ public record ClientMetadata(
          * @param jwksUri See {@link ClientMetadata#jwksUri()}.
          * @return The builder
          */
-        @NonNull
         public Builder jwksUri(@Nullable String jwksUri) {
             this.jwksUri = jwksUri;
             return this;
@@ -281,8 +266,7 @@ public record ClientMetadata(
          * @param jwks See {@link ClientMetadata#jwks()}.
          * @return The builder
          */
-        @NonNull
-        public Builder jwks(@Nullable Map<String, Object> jwks) {
+        public Builder jwks(@Nullable Map<String, @Nullable Object> jwks) {
             this.jwks = jwks;
             return this;
         }
@@ -291,7 +275,6 @@ public record ClientMetadata(
          * @param softwareId See {@link ClientMetadata#softwareId()}.
          * @return The builder
          */
-        @NonNull
         public Builder softwareId(@Nullable String softwareId) {
             this.softwareId = softwareId;
             return this;
@@ -301,7 +284,6 @@ public record ClientMetadata(
          * @param softwareVersion See {@link ClientMetadata#softwareVersion()}.
          * @return The builder
          */
-        @NonNull
         public Builder softwareVersion(@Nullable String softwareVersion) {
             this.softwareVersion = softwareVersion;
             return this;
@@ -310,7 +292,6 @@ public record ClientMetadata(
         /**
          * @return The client metadata
          */
-        @NonNull
         public ClientMetadata build() {
             return new ClientMetadata(
                 clientId,

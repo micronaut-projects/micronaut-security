@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -173,6 +174,13 @@ class ClientMetadataTest {
             }
             """;
         JSONAssert.assertEquals(expected, jsonMapper.writeValueAsString(metadata), true);
+    }
+
+    @Test
+    void nullElementsAreKept(JsonMapper jsonMapper) throws IOException {
+        ClientMetadata metadata = jsonMapper.readValue("{\"redirect_uris\":[null],\"jwks\":{\"keys\":null}}", ClientMetadata.class);
+        assertEquals(Collections.singletonList(null), metadata.redirectUris());
+        assertEquals(Collections.singletonMap("keys", null), metadata.jwks());
     }
 
     @Test

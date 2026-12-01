@@ -18,4 +18,7 @@
  *
  * @since 5.6.0
  */
+@NullMarked
 package io.micronaut.security.oauth2.client.metadata;
+
+import org.jspecify.annotations.NullMarked;
