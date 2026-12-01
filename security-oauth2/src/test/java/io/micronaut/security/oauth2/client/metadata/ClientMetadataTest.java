@@ -210,7 +210,6 @@ class ClientMetadataTest {
         assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue(ALL_PROPERTIES_JSON, JsonNode.class)));
         assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"extension\":1}", JsonNode.class)));
         assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("[]", JsonNode.class)));
-        assertFalse(ClientMetadataTypes.areValid(null));
     }
 
     private static void assertTypes(JsonMapper jsonMapper, String property, List<String> valid, List<String> invalid) throws IOException {

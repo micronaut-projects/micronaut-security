@@ -32,7 +32,8 @@ final class ClientMetadataTypes {
 
     private static final List<String> STRINGS = List.of("client_id", "token_endpoint_auth_method", "client_name", "client_uri",
         "logo_uri", "scope", "tos_uri", "policy_uri", "jwks_uri", "software_id", "software_version");
-    private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts");
+    private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts",
+        "token_endpoint_auth_methods_supported");
     private static final String JWKS = "jwks";
 
     private ClientMetadataTypes() {
@@ -43,8 +44,8 @@ final class ClientMetadataTypes {
      * @return Whether the document is an object whose known properties have the type they are defined with, or are
      * {@code null}
      */
-    static boolean areValid(@Nullable JsonNode document) {
-        return document != null && document.isObject()
+    static boolean areValid(JsonNode document) {
+        return document.isObject()
             && STRINGS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringOrNull)
             && STRING_ARRAYS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringArrayOrNull)
             && isObjectOrNull(document.get(JWKS));

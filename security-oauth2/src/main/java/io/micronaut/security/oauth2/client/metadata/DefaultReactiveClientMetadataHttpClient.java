@@ -203,7 +203,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
             .flatMap(response -> Mono.fromCallable(() -> readDocument(response)))
-            .flatMap(metadata -> checkClientId(clientId, metadata));
+            .flatMap(document -> Mono.fromCallable(() -> validate(clientId, document)));
     }
 
     /**
@@ -220,17 +220,25 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         return request;
     }
 
-    private static Mono<ClientMetadata> checkClientId(String clientId, ClientMetadata metadata) {
+    /**
+     * The client identifier is checked first: only its own document says something about the client.
+     */
+    private static ClientMetadata validate(String clientId, Document document) {
+        ClientMetadata metadata = document.metadata();
         if (metadata.clientId() == null) {
-            return Mono.error(new InvalidClientMetadataException(Reason.MISSING_CLIENT_ID,
-                "The client metadata document has no client_id; it must be equal to the URL the document is published at"));
+            throw new InvalidClientMetadataException(Reason.MISSING_CLIENT_ID,
+                "The client metadata document has no client_id; it must be equal to the URL the document is published at");
         }
         if (!clientId.equals(metadata.clientId())) {
-            return Mono.error(new InvalidClientMetadataException(Reason.CLIENT_ID_MISMATCH,
+            throw new InvalidClientMetadataException(Reason.CLIENT_ID_MISMATCH,
                 "The client_id of the client metadata document is not exactly equal to the URL it was fetched from (simple string comparison)",
-                metadata.clientId(), null));
+                metadata.clientId(), null);
         }
-        return Mono.just(metadata);
+        if (SharedSecrets.isPresent(document.json()) || SharedSecrets.isPresent(metadata)) {
+            throw new InvalidClientMetadataException(Reason.SHARED_SECRET,
+                "The client metadata document must not contain a shared secret, a symmetric key, or an authentication method based on a shared secret");
+        }
+        return metadata;
     }
 
     private static Throwable mapError(Throwable e) {
@@ -256,7 +264,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             "The client identifier URL responded with the status " + status + "; the status must be 200");
     }
 
-    private ClientMetadata readDocument(HttpResponse<byte[]> response) {
+    private Document readDocument(HttpResponse<byte[]> response) {
         int status = response.code();
         if (status >= REDIRECTION_MIN && status <= REDIRECTION_MAX) {
             throw new InvalidClientMetadataException(Reason.REDIRECT,
@@ -277,23 +285,20 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         return parse(body);
     }
 
-    private ClientMetadata parse(byte[] body) {
+    private Document parse(byte[] body) {
         try {
-            if (ClientMetadataTypes.areValid(jsonMapper.readValue(body, JsonNode.class))) {
+            JsonNode json = jsonMapper.readValue(body, JsonNode.class);
+            if (json != null && ClientMetadataTypes.areValid(json)) {
                 // not from the tree, which could narrow the numbers of the JWK Set
                 ClientMetadata metadata = jsonMapper.readValue(body, ClientMetadata.class);
                 if (metadata != null) {
-                    return metadata;
+                    return new Document(json, metadata);
                 }
             }
-        } catch (IOException | RuntimeException e) {
-            throw unreadable(e);
+        } catch (IOException | RuntimeException _) {
+            // not the cause: its message can contain text of the document, such as a secret
         }
-        throw unreadable(null);
-    }
-
-    private static InvalidClientMetadataException unreadable(@Nullable Throwable cause) {
-        return new InvalidClientMetadataException(Reason.UNREADABLE_DOCUMENT, "The client metadata document is not a valid JSON document", null, cause);
+        throw new InvalidClientMetadataException(Reason.UNREADABLE_DOCUMENT, "The client metadata document is not a valid JSON document");
     }
 
     private static boolean isJson(HttpResponse<?> response) {
@@ -306,5 +311,12 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         String type = (parameters < 0 ? header : header.substring(0, parameters)).strip().toLowerCase(Locale.ENGLISH);
         return type.equals(MediaType.APPLICATION_JSON)
             || type.startsWith("application/") && type.endsWith("+json");
+    }
+
+    /**
+     * @param json The document
+     * @param metadata The metadata read from the document
+     */
+    private record Document(JsonNode json, ClientMetadata metadata) {
     }
 }

@@ -57,6 +57,7 @@ class ClientMetadataHttpClientTest {
     private static final String REDIRECT_TARGET_PATH = "/oauth/redirect-target";
     private static final String STATUS_PATH = "/oauth/status/";
     private static final String BODY_PATH = "/oauth/body/";
+    private static final String DOCUMENT_PATH = "/d/";
     private static final String CONTENT_TYPE_PATH = "/oauth/content-type/";
     private static final String FORGED_PATH = "/oauth/forged-error";
     private static final String EMPTY_BODY_PATH = "/oauth/empty-client-metadata";
@@ -123,12 +124,14 @@ class ClientMetadataHttpClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "array", "wrong-type", "null", "numeric-client-id", "array-client-id", "boolean-client-id", "object-client-id", "nested"})
+    @ValueSource(strings = {"malformed", "array", "wrong-type", "null", "numeric-client-id", "array-client-id", "boolean-client-id", "object-client-id", "nested", "unquoted-secret"})
     void signalsUnreadableDocument(String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
         assertEquals(Reason.UNREADABLE_DOCUMENT, e.getReason());
         assertEquals("The client metadata document is not a valid JSON document", e.getMessage());
+        // a cause could contain text of the document
+        assertNull(e.getCause());
     }
 
     @Test
@@ -176,6 +179,57 @@ class ClientMetadataHttpClientTest {
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + "oversized")).block());
         assertEquals(Reason.TOO_LARGE, e.getReason());
         assertEquals("The client metadata document is too large", e.getMessage());
+    }
+
+    @ParameterizedTest
+    @MethodSource("documentsWithSharedSecrets")
+    void rejectsSharedSecrets(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        assertSharedSecret(assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()));
+        assertSharedSecret(assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)));
+    }
+
+    static List<String> documentsWithSharedSecrets() {
+        return SharedSecretsTest.FORBIDDEN;
+    }
+
+    private static void assertSharedSecret(InvalidClientMetadataException e) {
+        assertEquals(Reason.SHARED_SECRET, e.getReason());
+        assertEquals("The client metadata document must not contain a shared secret, a symmetric key, or an authentication method based on a shared secret", e.getMessage());
+        assertNull(e.getCause());
+        assertNull(e.getDocumentClientId());
+    }
+
+    @ParameterizedTest
+    @MethodSource("documentsWithoutSharedSecrets")
+    void acceptsDocumentsWithoutSharedSecrets(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
+        assertEquals(clientId, blockingClient.clientMetadata(clientId).clientId());
+    }
+
+    static List<String> documentsWithoutSharedSecrets() {
+        return SharedSecretsTest.ALLOWED;
+    }
+
+    /**
+     * A document with another client_id says nothing about the client, and one with wrong types is not read.
+     */
+    @Test
+    void checksSharedSecretsAfterTheTypesAndTheClientId(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        assertReason(Reason.CLIENT_ID_MISMATCH, "mismatch-and-secret", server, client);
+        assertReason(Reason.MISSING_CLIENT_ID, "missing-and-secret", server, client);
+        assertReason(Reason.UNREADABLE_DOCUMENT, "wrong-type-and-secret", server, client);
+    }
+
+    private static void assertReason(Reason reason, String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
+        assertEquals(reason, e.getReason());
+    }
+
+    private static String documentClientId(EmbeddedServer server, String properties) {
+        return server.getURL() + DOCUMENT_PATH + "x" + HexFormat.of().formatHex(properties.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -371,6 +425,10 @@ class ClientMetadataHttpClientTest {
                 case "boolean-client-id" -> HttpResponse.ok("{\"client_id\":true}");
                 case "object-client-id" -> HttpResponse.ok("{\"client_id\":{}}");
                 case "nested" -> HttpResponse.ok("{\"client_id\":\"" + embeddedServer.getURL() + BODY_PATH + variant + "\",\"x\":" + "[".repeat(30_000) + "]".repeat(30_000) + "}");
+                case "mismatch-and-secret" -> HttpResponse.ok("{\"client_id\":\"https://example.org/other\",\"client_secret\":\"fixture\"}");
+                case "missing-and-secret" -> HttpResponse.ok("{\"client_secret\":\"fixture\"}");
+                case "wrong-type-and-secret" -> HttpResponse.ok("{\"client_id\":1,\"client_secret\":\"fixture\"}");
+                case "unquoted-secret" -> HttpResponse.ok("{\"client_secret\":fixture}");
                 case "malformed" -> HttpResponse.ok("{\"client_id\": [");
                 case "array" -> HttpResponse.ok("[" + CLAUDE_CODE_JSON + "]");
                 case "wrong-type" -> HttpResponse.ok("{\"client_id\":\"" + CLAUDE_CODE_CLIENT_ID + "\",\"redirect_uris\":{\"uri\":\"http://localhost/callback\"}}");
@@ -406,6 +464,13 @@ class ClientMetadataHttpClientTest {
             // a valid document, so that only the status can be the reason to reject it
             return HttpResponse.status(HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_JSON_TYPE)
                 .body(withClientId(embeddedServer.getURL() + STATUS_PATH + status));
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(value = DOCUMENT_PATH + "{hex}", produces = MediaType.APPLICATION_JSON)
+        String document(@PathVariable String hex) {
+            String properties = new String(HexFormat.of().parseHex(hex.substring(1)), StandardCharsets.UTF_8);
+            return "{\"client_id\":\"" + embeddedServer.getURL() + DOCUMENT_PATH + hex + "\"" + (properties.isEmpty() ? "" : "," + properties) + "}";
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

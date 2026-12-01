@@ -130,6 +130,12 @@ public final class InvalidClientMetadataException extends RuntimeException {
         /**
          * The {@code client_id} of the client metadata document is not equal to the URL it was fetched from.
          */
-        CLIENT_ID_MISMATCH
+        CLIENT_ID_MISMATCH,
+
+        /**
+         * The client metadata document contains a shared secret ({@code client_secret} or
+         * {@code client_secret_expires_at}), a symmetric key, or an authentication method based on a shared secret.
+         */
+        SHARED_SECRET
     }
 }

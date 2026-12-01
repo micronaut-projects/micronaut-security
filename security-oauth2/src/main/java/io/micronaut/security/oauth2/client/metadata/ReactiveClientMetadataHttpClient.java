@@ -38,6 +38,11 @@ import org.reactivestreams.Publisher;
  *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json}.</li>
  *     <li>The properties of the document have the JSON type they are defined with.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
+ *     <li>The document contains no shared secret, as Section 4.1 of the draft requires: no {@code client_secret} or
+ *     {@code client_secret_expires_at}, whatever their value, no symmetric ({@code oct}) key in {@code jwks}, and neither
+ *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
+ *     shared secret ({@code client_secret_basic}, {@code client_secret_post}, {@code client_secret_jwt}, or any other
+ *     which starts with {@code client_secret_}). Methods are case-sensitive, and other unknown methods are accepted.</li>
  *     <li>The document is at most 64 KiB. Compressed responses are not decompressed.</li>
  *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,
  *     and idle connections are closed after at most 5 seconds. A stricter setting of the default HTTP client
@@ -60,10 +65,11 @@ import org.reactivestreams.Publisher;
  *     Its client filters run too. The headers they add and their changes to the URL are undone, except by a filter which
  *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to trust all
  *     certificates, or to log requests and responses, apply too.</li>
- *     <li>Rejecting documents whose {@code token_endpoint_auth_method} is based on a shared secret
- *     ({@code client_secret_basic}, {@code client_secret_post} or {@code client_secret_jwt}), or that contain a
- *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are
- *     ignored.</li>
+ *     <li>The authentication method. A document without {@code token_endpoint_auth_method} must not be read as
+ *     {@code client_secret_basic}, the default of RFC 7591: Section 5 of the draft requires {@code none}, unless it has
+ *     {@code token_endpoint_auth_methods_supported}, which {@link ClientMetadata} does not model.</li>
+ *     <li>Private keys in {@code jwks}, a document with both {@code jwks} and {@code jwks_uri}, and the contents of a
+ *     {@code software_statement} and of the document at {@code jwks_uri}, which Section 4.1 of the draft also restricts.</li>
  *     <li>Validating the {@code redirect_uris} and the other metadata values. Their URLs, such as {@code logo_uri} and
  *     {@code jwks_uri}, are not fetched or checked.</li>
  *     <li>Caching the document.</li>
