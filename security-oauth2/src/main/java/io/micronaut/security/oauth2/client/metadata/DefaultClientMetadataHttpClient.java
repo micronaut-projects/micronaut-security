@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.oauth2.client.metadata;
 
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import jakarta.inject.Singleton;
 import reactor.core.publisher.Mono;
@@ -26,6 +27,7 @@ import reactor.core.publisher.Mono;
  */
 @Singleton
 @Internal
+@Requires(beans = ReactiveClientMetadataHttpClient.class)
 final class DefaultClientMetadataHttpClient implements ClientMetadataHttpClient {
     private final ReactiveClientMetadataHttpClient delegate;
 

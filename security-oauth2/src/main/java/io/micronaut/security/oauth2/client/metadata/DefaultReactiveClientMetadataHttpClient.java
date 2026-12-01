@@ -15,40 +15,76 @@
  */
 package io.micronaut.security.oauth2.client.metadata;
 
-import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.context.BeanContext;
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.async.annotation.SingleResult;
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.LoadBalancer;
+import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
+import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
 import org.reactivestreams.Publisher;
+import reactor.core.publisher.Mono;
 
-import java.net.MalformedURLException;
-import java.net.URL;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 /**
  * Default implementation of {@link ReactiveClientMetadataHttpClient}, which sends a GET request to the client identifier URL.
- * It keeps an {@link HttpClient} per client identifier.
+ * It uses a single {@link HttpClient}, created from the default {@link HttpClientConfiguration}, which never follows redirects.
+ * The client is closed when the bean is destroyed.
  *
  * @since 5.6.0
  */
 @Singleton
 @Internal
+@Requires(classes = HttpClient.class)
+@Requires(beans = HttpClientConfiguration.class)
 final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMetadataHttpClient {
 
-    private ConcurrentMap<String, HttpClient> clients = new ConcurrentHashMap<>();
+    private final HttpClient httpClient;
+
+    /**
+     * @param beanContext The bean context used to create the HTTP client.
+     * @param defaultClientConfiguration The default client configuration. Its settings are copied, but the client created
+     *                                   from it never follows redirects.
+     */
+    DefaultReactiveClientMetadataHttpClient(BeanContext beanContext,
+                                            HttpClientConfiguration defaultClientConfiguration) {
+        this.httpClient = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), new NoRedirectHttpClientConfiguration(defaultClientConfiguration));
+    }
 
     @Override
     @SingleResult
     public Publisher<ClientMetadata> clientMetadata(String clientId) {
-        return clients.computeIfAbsent(clientId, key -> {
-            try {
-                return HttpClient.create(new URL(key));
-            } catch (MalformedURLException e) {
-                throw new ConfigurationException("token URL " + key + " is invalid", e);
-            }
-        }).retrieve(HttpRequest.GET(clientId), ClientMetadata.class);
+        if (!isHttpUrl(clientId)) {
+            return Mono.error(new IllegalArgumentException("client identifier " + clientId + " is not an absolute HTTP or HTTPS URL"));
+        }
+        return httpClient.retrieve(HttpRequest.GET(clientId), ClientMetadata.class);
+    }
+
+    /**
+     * Closes the HTTP client this bean created.
+     */
+    @PreDestroy
+    void close() {
+        httpClient.close();
+    }
+
+    private static boolean isHttpUrl(String clientId) {
+        if (StringUtils.isEmpty(clientId)) {
+            return false;
+        }
+        try {
+            URI uri = new URI(clientId);
+            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                && StringUtils.hasText(uri.getHost());
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 }
