@@ -83,7 +83,7 @@ class ClientMetadataHttpClientConfigurationProperties implements ClientMetadataH
     }
 
     /**
-     * Whether client metadata documents are also fetched from loopback addresses. Other internal addresses stay forbidden. For tests and local development only. Default value: {@value #DEFAULT_ALLOW_LOOPBACK}.
+     * Whether client metadata documents are also fetched from loopback addresses. Other internal addresses stay forbidden. For tests and local development only: it must not be enabled in production. Default value: {@value #DEFAULT_ALLOW_LOOPBACK}.
      *
      * @param allowLoopback Whether loopback addresses are allowed
      */

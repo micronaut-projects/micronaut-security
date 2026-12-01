@@ -29,7 +29,7 @@ import io.micronaut.core.annotation.Experimental;
  * with an {@link IllegalStateException}. Use {@link ReactiveClientMetadataHttpClient} there instead.</p>
  *
  * @see ReactiveClientMetadataHttpClient
- * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
+ * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03">OAuth Client ID Metadata Document, draft 03</a>
  * @since 5.6.0
  */
 @Experimental

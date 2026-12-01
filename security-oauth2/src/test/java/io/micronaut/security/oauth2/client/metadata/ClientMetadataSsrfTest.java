@@ -19,10 +19,18 @@ import io.micronaut.http.annotation.Filter;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.netty.NettyClientCustomizer;
 import io.micronaut.http.filter.ClientFilterChain;
 import io.micronaut.http.filter.HttpClientFilter;
 import io.micronaut.http.uri.UriBuilder;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
+import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,10 +52,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -79,6 +89,11 @@ class ClientMetadataSsrfTest {
 
     private static final String PREFIX = "micronaut.security.oauth2.client-metadata.";
     private static final String PASSWORD = "changeit-fixture-not-a-secret";
+
+    /**
+     * A genuinely public address, which {@link ConnectionInterceptor} never lets a connection be made to.
+     */
+    private static final String PUBLIC = "8.8.8.8";
 
     private final AtomicInteger connections = new AtomicInteger();
     private ServerSocket target;
@@ -198,10 +213,11 @@ class ClientMetadataSsrfTest {
     void doesNotConnectIfOneOfTheAddressesIsForbidden() {
         try (ApplicationContext ctx = run(false)) {
             FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
-            lookup.answer("client.test", "127.0.0.1", "192.0.2.1");
-            lookup.answer("client.test", "192.0.2.1", "127.0.0.1");
+            lookup.answer("client.test", "127.0.0.1", PUBLIC);
+            lookup.answer("client.test", PUBLIC, "127.0.0.1");
             assertUnreachable(ctx, url("client.test"));
             assertUnreachable(ctx, url("client.test"));
+            assertEquals(List.of(), ConnectionInterceptor.of(ctx));
             assertEquals(0, connections.get());
         }
     }
@@ -213,14 +229,16 @@ class ClientMetadataSsrfTest {
     void dnsRebindingDoesNotReachLoopback() {
         try (ApplicationContext ctx = run(false)) {
             FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
-            lookup.answer("client.test", "192.0.2.1"); // TEST-NET-1, where nothing answers
+            lookup.answer("client.test", PUBLIC);
             lookup.answer("client.test", "127.0.0.1");
             assertUnreachable(ctx, url("client.test"));
             assertEquals(List.of("client.test"), lookup.lookups);
+            assertEquals(List.of(new InetSocketAddress(InetAddress.ofLiteral(PUBLIC), target.getLocalPort())), ConnectionInterceptor.of(ctx));
             assertEquals(0, connections.get());
 
             assertUnreachable(ctx, url("client.test"));
             assertEquals(List.of("client.test", "client.test"), lookup.lookups);
+            assertEquals(1, ConnectionInterceptor.of(ctx).size(), "No connection is attempted to the second answer");
             assertEquals(0, connections.get());
         }
     }
@@ -233,10 +251,23 @@ class ClientMetadataSsrfTest {
         try (ApplicationContext ctx = run(true)) {
             FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
             lookup.answer("client.test", "127.0.0.1");
-            lookup.answer("client.test", "192.0.2.1");
+            lookup.answer("client.test", PUBLIC);
             ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("client.test"));
             assertEquals(List.of("client.test"), lookup.lookups);
+            assertEquals(List.of(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), target.getLocalPort())), ConnectionInterceptor.of(ctx));
             assertEquals(1, connections.get());
+        }
+    }
+
+    /**
+     * A control for the tests above: a host with only public addresses is connected to.
+     */
+    @Test
+    void attemptsToConnectToPublicAddresses() {
+        try (ApplicationContext ctx = run(false)) {
+            ctx.getBean(FakeHostLookup.class).answer("client.test", PUBLIC);
+            assertUnreachable(ctx, url("client.test"));
+            assertEquals(List.of(new InetSocketAddress(InetAddress.ofLiteral(PUBLIC), target.getLocalPort())), ConnectionInterceptor.of(ctx));
         }
     }
 
@@ -523,6 +554,52 @@ class ClientMetadataSsrfTest {
             assertEquals(1, seen.size());
         } finally {
             server.stop(0);
+        }
+    }
+
+    /**
+     * Records the addresses sockets are asked to connect to, and lets them connect only to loopback.
+     */
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Singleton
+    static class ConnectionInterceptor implements BeanCreatedEventListener<NettyClientCustomizer.Registry>, NettyClientCustomizer {
+        final List<SocketAddress> addresses = new CopyOnWriteArrayList<>();
+
+        static List<SocketAddress> of(ApplicationContext ctx) {
+            return ctx.getBean(ConnectionInterceptor.class).addresses;
+        }
+
+        @Override
+        public NettyClientCustomizer.Registry onCreated(BeanCreatedEvent<NettyClientCustomizer.Registry> event) {
+            event.getBean().register(this);
+            return event.getBean();
+        }
+
+        /**
+         * Called right before the connection is made. The handlers of a channel are added too late to intercept it.
+         */
+        @Override
+        public NettyClientCustomizer specializeForBootstrap(Bootstrap bootstrap) {
+            ChannelHandler handler = bootstrap.config().handler();
+            bootstrap.handler(new ChannelInitializer<>() {
+                @Override
+                protected void initChannel(Channel channel) {
+                    channel.pipeline().addLast(new Interceptor(), handler);
+                }
+            });
+            return this;
+        }
+
+        private final class Interceptor extends ChannelOutboundHandlerAdapter {
+            @Override
+            public void connect(ChannelHandlerContext ctx, SocketAddress remote, SocketAddress local, ChannelPromise promise) throws Exception {
+                addresses.add(remote);
+                if (remote instanceof InetSocketAddress address && !address.isUnresolved() && address.getAddress().isLoopbackAddress()) {
+                    super.connect(ctx, remote, local, promise);
+                } else {
+                    promise.setFailure(new ConnectException("intercepted"));
+                }
+            }
         }
     }
 

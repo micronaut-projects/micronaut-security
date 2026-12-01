@@ -29,7 +29,7 @@ import java.util.Map;
  * All the fields are optional. The elements of the arrays and the values of the JWK Set may be {@code null}, as they may be in the JSON document.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2">RFC 7591 Section 2. Client Metadata</a>
- * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
+ * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03">OAuth Client ID Metadata Document, draft 03</a>
  * @param clientId The client identifier. In a client metadata document it is the URL the document is published at, as defined by the OAuth Client ID Metadata Document draft. It is not one of the RFC 7591 Section 2 fields.
  * @param redirectUris Array of redirection URI strings for use in redirect-based flows such as the authorization code and implicit flows.
  * @param tokenEndpointAuthMethod String indicator of the requested authentication method for the token endpoint. For example {@code none}, {@code private_key_jwt}, {@code client_secret_post} or {@code client_secret_basic}. RFC 7591 defaults it to {@code client_secret_basic} when omitted. That default must not be applied to a client metadata document, which must not use a method based on a shared secret: when the document has neither this property nor {@code token_endpoint_auth_methods_supported}, the method is {@code none} (Sections 4.1 and 5 of the OAuth Client ID Metadata Document draft).

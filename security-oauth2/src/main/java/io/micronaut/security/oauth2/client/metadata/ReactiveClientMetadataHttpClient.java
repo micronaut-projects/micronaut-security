@@ -28,16 +28,18 @@ import org.reactivestreams.Publisher;
  * <ul>
  *     <li>The client identifier is an absolute {@code https} URL with a host and a path, without user information,
  *     fragment, query, or {@code .} and {@code ..} path segments, with the default port, and of at most 512
- *     characters.</li>
- *     <li>No address of the host is loopback, private, link-local, shared, multicast, reserved, or otherwise not public,
- *     also when an IPv6 address embeds it. The connection is made to the address that was checked, so a second DNS answer
- *     cannot replace it. TLS still verifies the host name.</li>
+ *     characters. Section 3 of the draft requires the scheme and the path, and forbids user information, fragments and dot
+ *     segments. It allows a port, and discourages a query: rejecting them is stricter.</li>
+ *     <li>No address of the host is loopback, private, link-local, shared, multicast, reserved, or another special-use address
+ *     of RFC 6890, as Section 10.7 of the draft requires. The connection is made to the address that was checked, so a
+ *     second DNS answer cannot replace it. TLS still verifies the host name. One deviation: a NAT64 address (64:ff9b::/96)
+ *     is checked by the IPv4 address it embeds, so that IPv6-only networks with DNS64 can be used.</li>
  *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
  *     HTTP client configuration has a proxy.</li>
- *     <li>Redirects are not followed.</li>
- *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json}.</li>
+ *     <li>Redirects are not followed (Section 6).</li>
+ *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json} (Section 4).</li>
  *     <li>The properties of the document have the JSON type they are defined with.</li>
- *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison.</li>
+ *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison (Section 4).</li>
  *     <li>The document contains no shared secret, as Section 4.1 of the draft requires: no {@code client_secret} or
  *     {@code client_secret_expires_at}, whatever their value, no symmetric ({@code oct}) key in {@code jwks}, and neither
  *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
@@ -54,7 +56,7 @@ import org.reactivestreams.Publisher;
  * </ul>
  *
  * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
- * local development.</p>
+ * local development. Section 10.7 forbids to allow loopback addresses in production.</p>
  *
  * <p>It leaves these to the caller:</p>
  * <ul>
@@ -77,7 +79,7 @@ import org.reactivestreams.Publisher;
  * </ul>
  *
  * @see ClientMetadataHttpClient
- * @see <a href="https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/">OAuth Client ID Metadata Document</a>
+ * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03">OAuth Client ID Metadata Document, draft 03</a>
  * @since 5.6.0
  */
 @Experimental

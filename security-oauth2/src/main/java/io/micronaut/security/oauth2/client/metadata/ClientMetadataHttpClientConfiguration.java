@@ -43,7 +43,11 @@ public interface ClientMetadataHttpClientConfiguration {
     boolean isAllowCustomPorts();
 
     /**
+     * The draft allows it for development or testing, when the server itself runs on a loopback address. It must not be
+     * enabled in production: a client identifier could then make the server send requests to itself.
+     *
      * @return Whether hosts with a loopback address are fetched. Every other forbidden address stays forbidden.
+     * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7">OAuth Client ID Metadata Document, Section 10.7. Server Side Request Forgery (SSRF) Attacks</a>
      */
     boolean isAllowLoopback();
 }
