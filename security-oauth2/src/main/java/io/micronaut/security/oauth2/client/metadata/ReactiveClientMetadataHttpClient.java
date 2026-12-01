@@ -38,6 +38,11 @@ import org.reactivestreams.Publisher;
  *     <li>Protection against server-side request forgery. The client identifier usually comes from an unauthenticated
  *     request, and any host is fetched, including loopback, private and link-local addresses. Validate the client
  *     identifier, for example against a list of allowed hosts, before calling this client.</li>
+ *     <li>Rejecting documents whose {@code token_endpoint_auth_method} is based on a shared secret
+ *     ({@code client_secret_basic}, {@code client_secret_post} or {@code client_secret_jwt}), or that contain a
+ *     {@code client_secret}. {@link ClientMetadata} does not model {@code client_secret}, and unknown properties are
+ *     ignored.</li>
+ *     <li>Validating the {@code redirect_uris} and the other metadata values.</li>
  *     <li>Response size and timeouts, which come from the default HTTP client configuration.</li>
  *     <li>Caching the document.</li>
  * </ul>
@@ -52,12 +57,16 @@ public interface ReactiveClientMetadataHttpClient {
     /**
      * Fetches the client metadata document published at the client identifier URL.
      *
-     * @param clientId The client identifier, which is the URL of the client metadata document.
+     * @param clientId The client identifier, which is the URL of the client metadata document. The default
+     *                 implementation fetches any {@code http} or {@code https} host, including loopback and internal
+     *                 addresses: validate a client identifier that comes from an untrusted request before calling it.
      * @return A publisher that emits the client metadata, whose {@link ClientMetadata#clientId()} is equal to
-     * {@code clientId}. It signals an {@link IllegalArgumentException} if the client identifier is not a valid client
-     * metadata document URL, an {@link IllegalStateException} if the document's {@code client_id} is not equal to the
-     * client identifier, and an {@link io.micronaut.http.client.exceptions.HttpClientException} if the request fails or
-     * the response cannot be read.
+     * {@code clientId}. It never completes without emitting. It signals an {@link InvalidClientMetadataException}
+     * if the client identifier is not a valid client metadata document URL, the URL responds with a redirect, or the
+     * document's {@code client_id} is missing or not equal to the client identifier; see
+     * {@link InvalidClientMetadataException#getReason()}. It signals an
+     * {@link io.micronaut.http.client.exceptions.HttpClientException} if the request fails, the response has an error
+     * status, or the response has no body or cannot be read.
      */
     @SingleResult
     @NonNull

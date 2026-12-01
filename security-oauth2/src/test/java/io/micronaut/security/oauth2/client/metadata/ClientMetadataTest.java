@@ -118,6 +118,35 @@ class ClientMetadataTest {
     }
 
     @Test
+    void builderSetsEveryProperty() {
+        ClientMetadata built = ClientMetadata.builder()
+            .clientId(ALL_PROPERTIES.clientId())
+            .redirectUris(ALL_PROPERTIES.redirectUris())
+            .tokenEndpointAuthMethod(ALL_PROPERTIES.tokenEndpointAuthMethod())
+            .grantTypes(ALL_PROPERTIES.grantTypes())
+            .responseTypes(ALL_PROPERTIES.responseTypes())
+            .clientName(ALL_PROPERTIES.clientName())
+            .clientUri(ALL_PROPERTIES.clientUri())
+            .logoUri(ALL_PROPERTIES.logoUri())
+            .scope(ALL_PROPERTIES.scope())
+            .contacts(ALL_PROPERTIES.contacts())
+            .tosUri(ALL_PROPERTIES.tosUri())
+            .policyUri(ALL_PROPERTIES.policyUri())
+            .jwksUri(ALL_PROPERTIES.jwksUri())
+            .jwks(ALL_PROPERTIES.jwks())
+            .softwareId(ALL_PROPERTIES.softwareId())
+            .softwareVersion(ALL_PROPERTIES.softwareVersion())
+            .build();
+        assertEquals(ALL_PROPERTIES, built);
+    }
+
+    @Test
+    void builderLeavesUnsetPropertiesNull() {
+        assertEquals(new ClientMetadata(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null),
+            ClientMetadata.builder().build());
+    }
+
+    @Test
     void isSerdeable(SerdeIntrospections serdeIntrospections) {
         Argument<ClientMetadata> type = Argument.of(ClientMetadata.class);
 
@@ -132,12 +161,10 @@ class ClientMetadataTest {
 
     @Test
     void serializationOmitsAbsentProperties(JsonMapper jsonMapper) throws IOException, JSONException {
-        ClientMetadata metadata = new ClientMetadata(
-            null,
-            List.of("https://client.example.org/callback"),
-            null, null, null,
-            "My Example Client",
-            null, null, null, null, null, null, null, null, null, null);
+        ClientMetadata metadata = ClientMetadata.builder()
+            .redirectUris(List.of("https://client.example.org/callback"))
+            .clientName("My Example Client")
+            .build();
 
         String expected = """
             {

@@ -24,9 +24,12 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.LoadBalancer;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
@@ -61,13 +64,16 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     @Override
     @SingleResult
     public Publisher<ClientMetadata> clientMetadata(String clientId) {
-        if (!isClientMetadataDocumentUrl(clientId)) {
-            return Mono.error(new IllegalArgumentException("The client identifier is not a valid client metadata document URL"));
+        String invalidUrlMessage = validateClientMetadataDocumentUrl(clientId);
+        if (invalidUrlMessage != null) {
+            return Mono.error(new InvalidClientMetadataException(Reason.INVALID_CLIENT_ID_URL, invalidUrlMessage));
         }
         return Mono.from(httpClient.retrieve(HttpRequest.GET(clientId), ClientMetadata.class))
-            .flatMap(metadata -> clientId.equals(metadata.clientId())
-                ? Mono.just(metadata)
-                : Mono.error(new IllegalStateException("The client_id of the client metadata document is not equal to the URL it was fetched from")));
+            .onErrorMap(DefaultReactiveClientMetadataHttpClient::isRedirect, e -> new InvalidClientMetadataException(Reason.REDIRECT,
+                "The client identifier URL responded with a redirect (" + ((HttpClientResponseException) e).getStatus().getCode()
+                    + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself",
+                null, e))
+            .flatMap(metadata -> checkClientId(clientId, metadata));
     }
 
     /**
@@ -78,40 +84,72 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         httpClient.close();
     }
 
-    /**
-     * @param clientId The client identifier
-     * @return Whether the client identifier is an absolute HTTP or HTTPS URL with a host and a path, without user
-     * information, fragment or dot path segments.
-     */
-    private static boolean isClientMetadataDocumentUrl(String clientId) {
-        if (StringUtils.isEmpty(clientId)) {
-            return false;
+    private static Mono<ClientMetadata> checkClientId(String clientId, ClientMetadata metadata) {
+        if (metadata.clientId() == null) {
+            return Mono.error(new InvalidClientMetadataException(Reason.MISSING_CLIENT_ID,
+                "The client metadata document has no client_id; it must be equal to the URL the document is published at"));
         }
-        try {
-            URI uri = new URI(clientId);
-            return isHttpScheme(uri.getScheme())
-                && StringUtils.hasText(uri.getHost())
-                && uri.getRawUserInfo() == null
-                && uri.getRawFragment() == null
-                && hasPathWithoutDotSegments(uri.getPath());
-        } catch (URISyntaxException e) {
-            return false;
+        if (!clientId.equals(metadata.clientId())) {
+            return Mono.error(new InvalidClientMetadataException(Reason.CLIENT_ID_MISMATCH,
+                "The client_id of the client metadata document is not exactly equal to the URL it was fetched from (simple string comparison)",
+                metadata.clientId(), null));
         }
+        return Mono.just(metadata);
     }
 
-    private static boolean isHttpScheme(String scheme) {
+    private static boolean isRedirect(Throwable e) {
+        return e instanceof HttpClientResponseException responseException
+            && responseException.getStatus().getCode() >= 300
+            && responseException.getStatus().getCode() < 400;
+    }
+
+    /**
+     * @param clientId The client identifier
+     * @return A message saying why the client identifier is not a valid client metadata document URL, or {@code null}
+     * if it is an absolute HTTP or HTTPS URL with a host and a path, without user information, fragment or dot path
+     * segments.
+     */
+    private static @Nullable String validateClientMetadataDocumentUrl(String clientId) {
+        if (StringUtils.isEmpty(clientId)) {
+            return "The client identifier is empty; it must be the URL of the client metadata document";
+        }
+        URI uri;
+        try {
+            uri = new URI(clientId);
+        } catch (URISyntaxException e) {
+            return "The client identifier is not a valid URL; it must be the URL of the client metadata document";
+        }
+        if (!isHttpScheme(uri.getScheme())) {
+            return "The client identifier must be an absolute http or https URL";
+        }
+        if (StringUtils.isEmpty(uri.getHost())) {
+            return "The client identifier URL has no host";
+        }
+        if (uri.getRawUserInfo() != null) {
+            return "The client identifier URL must not contain user information";
+        }
+        if (uri.getRawFragment() != null) {
+            return "The client identifier URL must not contain a fragment";
+        }
+        if (StringUtils.isEmpty(uri.getPath()) || uri.getPath().equals("/")) {
+            return "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
+        }
+        if (hasDotSegment(uri.getPath())) {
+            return "The client identifier URL must not contain '.' or '..' path segments";
+        }
+        return null;
+    }
+
+    private static boolean isHttpScheme(@Nullable String scheme) {
         return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
     }
 
-    private static boolean hasPathWithoutDotSegments(String path) {
-        if (StringUtils.isEmpty(path) || path.equals("/")) {
-            return false;
-        }
+    private static boolean hasDotSegment(String path) {
         for (String segment : path.split("/", -1)) {
             if (segment.equals(".") || segment.equals("..")) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 }
