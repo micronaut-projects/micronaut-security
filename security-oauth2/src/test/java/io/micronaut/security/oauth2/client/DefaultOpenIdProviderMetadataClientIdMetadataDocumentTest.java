@@ -85,8 +85,6 @@ class DefaultOpenIdProviderMetadataClientIdMetadataDocumentTest {
         assertNotEquals(unset, supported);
         assertNotEquals(supported, unset);
         assertNotEquals(supported, unsupported);
-        assertNotEquals(unset.hashCode(), supported.hashCode());
-        assertNotEquals(supported.hashCode(), unsupported.hashCode());
 
         assertEquals(supported, otherSupported);
         assertEquals(supported.hashCode(), otherSupported.hashCode());

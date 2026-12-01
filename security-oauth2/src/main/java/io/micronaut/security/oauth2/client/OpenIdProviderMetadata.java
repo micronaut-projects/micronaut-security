@@ -362,6 +362,7 @@ public interface OpenIdProviderMetadata extends Named {
     /**
      * client_id_metadata_document_supported.
      * OPTIONAL
+     * <p>
      * Defined by the OAuth Client ID Metadata Document draft (draft-ietf-oauth-client-id-metadata-document),
      * which is not yet an RFC. The draft states no default value, so an omitted value is {@code null}, not {@code false}.
      *

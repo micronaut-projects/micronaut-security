@@ -614,6 +614,7 @@ public class DefaultOpenIdProviderMetadata implements OpenIdProviderMetadata {
         this.endSessionEndpoint = endSessionEndpoint;
     }
 
+    @Experimental
     @Nullable
     @Override
     public Boolean getClientIdMetadataDocumentSupported() {
