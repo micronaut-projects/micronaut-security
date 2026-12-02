@@ -1268,10 +1268,13 @@ def parse_backfill_cursor(text):
     created, _, number = (text or "").rpartition(",")
     try:
         # The same UTC form GitHub uses for created_at, so the cursor compares with the listed issues.
+        # strptime alone accepts a month or day without its leading zero, which would not sort with the rest.
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", created, re.ASCII):
+            raise ValueError(created)
         time.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         created = None
-    if not created or not number.isdigit():
+    if not created or not (number.isascii() and number.isdigit()):
         raise ValueError(f"--after must look like 2024-05-01T10:00:00Z,123, not {text!r}")
     return created, int(number)
 
@@ -1342,7 +1345,7 @@ APPROVING_PERMISSIONS = {"admin", "maintain", "write"}
 
 
 def review_rules(rules):
-    """The [review] table: the maintainers rotation, the AI reviewers whose pass every tier needs, and whether the
+    """The [review] table: the maintainers and the team asked to review, the AI reviewers whose pass every tier needs, and whether the
     review-policy check enforces the policy."""
     review = rules.get("review", {})
     maintainers = review.get("maintainers", [])
@@ -1357,9 +1360,19 @@ def review_rules(rules):
         raise ValueError("Invalid risk tier rules: [review] require_ai_pass must be true or false")
     if review.get("require_ai_pass", False) and not ai_reviewers:
         raise ValueError("Invalid risk tier rules: [review] require_ai_pass needs ai_reviewers")
+    team = review.get("team", "")
+    if not isinstance(team, str):
+        raise ValueError("Invalid risk tier rules: [review] team must be a team slug")
+    ai_checks = review.get("ai_checks", [])
+    if not isinstance(ai_checks, list) or not all(isinstance(name, str) for name in ai_checks):
+        raise ValueError("Invalid risk tier rules: [review] ai_checks must be a list of check names")
+    skip_authors = review.get("skip_authors", [])
+    if not isinstance(skip_authors, list) or not all(isinstance(login, str) for login in skip_authors):
+        raise ValueError("Invalid risk tier rules: [review] skip_authors must be a list of logins")
     return {"maintainers": [login.lower() for login in maintainers], "enforce": review.get("enforce", False),
             "ai_reviewers": [login.lower() for login in ai_reviewers],
-            "require_ai_pass": review.get("require_ai_pass", False)}
+            "require_ai_pass": review.get("require_ai_pass", False), "ai_checks": ai_checks,
+            "skip_authors": [login.lower() for login in skip_authors], "team": team}
 
 
 def parse_codeowners(text):
@@ -1401,7 +1414,7 @@ def latest_reviews(reviews, author):
 def review_verdict(tier, paths, codeowners, approvers, blockers, ai=None):
     """Whether a pull request has the reviews its tier needs, and why.
 
-    T0 needs no person: the AI first pass is enough. T1 needs one approval from a maintainer. T2 needs one approval,
+    T0 needs no person: the AI review is enough. T1 needs one approval from a maintainer. T2 needs one approval,
     and for each changed file that CODEOWNERS assigns, an approval from one of its owners. A change request from a
     maintainer blocks every tier until it is dismissed or followed by an approval. Team owners (org/team) cannot be
     resolved with the workflow's token, so any maintainer's approval covers their files.
@@ -1416,6 +1429,8 @@ def review_verdict(tier, paths, codeowners, approvers, blockers, ai=None):
     if tier is None:
         return False, ["no risk tier yet: the risk-tier check labels the pull request first"]
     if ai is not None and not ai["reviewed"]:
+        return False, [ai["reason"]]
+    if ai is not None and ai.get("blocking"):
         return False, [ai["reason"]]
     if tier == "T0":
         if ai is None:
@@ -1445,17 +1460,6 @@ def review_verdict(tier, paths, codeowners, approvers, blockers, ai=None):
     return True, reasons
 
 
-def pick_reviewer(candidates, load, number):
-    """The maintainer with the fewest open review requests; ties are broken by the pull request number, so that they
-    rotate."""
-    if not candidates:
-        return None
-    candidates = sorted(candidates)
-    lowest = min(load.get(login, 0) for login in candidates)
-    tied = [login for login in candidates if load.get(login, 0) == lowest]
-    return tied[number % len(tied)]
-
-
 def unowned_t2_files(paths, rules, codeowners):
     """Changed files in the repository's own T2 areas that CODEOWNERS gives no owner, when the repository has one."""
     repository_t2 = rules["tiers"]["T2"].get("paths", [])
@@ -1473,7 +1477,7 @@ def read_codeowners(root="."):
 
 def run_review(args):
     """The review-policy check: whether the pull request has the reviews its risk tier needs, and, when the policy is
-    enforced, a review request to the maintainers rotation if nobody has been asked yet."""
+    enforced, a review request to the [review] team once the AI review is done, if nobody has been asked yet."""
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event_file:
         event = json.load(event_file)
     number = event["pull_request"]["number"]
@@ -1497,41 +1501,44 @@ def run_review(args):
     states = latest_reviews(reviews, author)
     approvers = {login for login, state in states.items() if state == "APPROVED" and may_approve(login)}
     blockers = {login for login, state in states.items() if state == "CHANGES_REQUESTED" and may_approve(login)}
+    skipped = author in policy["skip_authors"]
     ai = None
-    if policy["require_ai_pass"] and not bot_author(pull_request.get("user"), rules):
+    if skipped:
+        pass
+    elif author in policy["ai_reviewers"]:
+        # The AI reviewer cannot review its own pull requests: its check run on the head commit gives its verdict.
+        if policy["require_ai_pass"]:
+            head = (pull_request.get("head") or {}).get("sha")
+            ai = ai_check_state(check_runs(github, head) if head else [], policy["ai_reviewers"], policy["ai_checks"],
+                                number)
+    elif policy["require_ai_pass"] and not bot_author(pull_request.get("user"), rules):
         head = (pull_request.get("head") or {}).get("sha")
         base = (pull_request.get("base") or {}).get("ref")
         ai = ai_review_state(reviews, policy["ai_reviewers"], head,
                              lambda commit: bool(base) and github.same_changes(commit, head, base))
         if not ai["reviewed"] and head:
             ai = ai_unavailable(check_runs(github, head), policy["ai_reviewers"]) or ai
-    passed, reasons = review_verdict(tier, paths, codeowners, approvers, blockers, ai)
+    if skipped and not blockers:
+        # Its changes were reviewed where they came from, such as the template pull request behind a files sync.
+        passed, reasons = True, [f"opened by {author}, whose pull requests need no review (`[review] skip_authors`)"]
+    else:
+        passed, reasons = review_verdict(tier, paths, codeowners, approvers, blockers, ai)
 
     notes = []
     requested = [user["login"] for user in pull_request.get("requested_reviewers", [])]
     teams = [team["slug"] for team in pull_request.get("requested_teams", [])]
-    if (policy["enforce"] and args.request and tier in ("T1", "T2") and not pull_request.get("draft")
-            and not requested and not teams and not approvers and not blockers):
-        candidates = [login for login in policy["maintainers"] if login != author]
-        owner = os.environ["GITHUB_REPOSITORY"].split("/")[0]
-        load = {}
-        for login in candidates:
-            try:
-                found, _ = github.request("GET", f"{github.api_url}/search/issues?q=" + urllib.parse.quote(
-                    f"is:pr is:open review-requested:{login} org:{owner}") + "&per_page=1")
-                load[login] = found.get("total_count", 0)
-            except urllib.error.URLError as error:
-                print(f"::warning::Could not count the open review requests of {login}: {error}")
-        # A maintainer whose load could not be read is only picked when nobody else's could be.
-        counted = [login for login in candidates if login in load] or candidates
-        reviewer = pick_reviewer(counted, load, number)
-        if reviewer:
-            try:
-                github.request("POST", f"pulls/{number}/requested_reviewers", {"reviewers": [reviewer]})
-                notes.append(f"Requested a review from {reviewer}, the maintainer with the fewest open review "
-                             f"requests.")
-            except urllib.error.URLError as error:
-                print(f"::warning::Could not request a review from {reviewer}: {error}")
+    # People are asked last: once the AI reviewer has had its say on the head commit without asking for changes (or no
+    # AI review is required), and only when nobody has been asked yet. GitHub asks code owners itself; the team's own
+    # auto-assignment then picks one member, never the author.
+    ai_done = ai is None or (ai["reviewed"] and ai["state"] != "CHANGES_REQUESTED" and not ai.get("blocking"))
+    if (policy["enforce"] and args.request and policy["team"] and tier in ("T1", "T2") and not skipped
+            and not pull_request.get("draft")
+            and ai_done and not requested and not teams and not approvers and not blockers):
+        try:
+            github.request("POST", f"pulls/{number}/requested_reviewers", {"team_reviewers": [policy["team"]]})
+            notes.append(f"Requested a review from the {policy['team']} team, whose auto-assignment picks one member.")
+        except urllib.error.URLError as error:
+            print(f"::warning::Could not request a review from the {policy['team']} team: {error}")
     if codeowners and tier == "T2":
         unowned = unowned_t2_files(paths, rules, codeowners)
         if unowned:
@@ -1558,14 +1565,20 @@ def run_review(args):
 AI_REVIEW_STATES = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
 
 
+# The body of the comment-only review the AI reviewer posts when it gives up on a commit.
+UNFINISHED_REVIEW = "AI review could not finish"
+
+
 def ai_review_state(reviews, ai_reviewers, head, same_changes=lambda commit: False):
     """The AI pass of a pull request: the last review by one of ``ai_reviewers`` that approves or asks for changes, or,
     when it has given none, its last comment-only review. Replies in review threads are comment-only reviews, so they
     never take back a verdict. The pass covers the head commit when the review was made on it, or when
     ``same_changes(commit)`` says that the pull request still changes the same lines, as after a merge of the base branch,
-    which the AI reviewer does not review again. Dismissed reviews do not count. Returns a dict with ``reviewed`` (it
+    which the AI reviewer does not review again. Dismissed reviews do not count. A comment-only review on the head that
+    starts with UNFINISHED_REVIEW means the reviewer gave up on it: when no verdict covers the head, the pass is then
+    unavailable, as with ai_unavailable, and a maintainer decides. Returns a dict with ``reviewed`` (it
     covers the head), ``state`` (the review's state, or None) and ``reason``."""
-    verdict = comment = None
+    verdict = comment = unfinished = None
     for review in reviews:
         login = ((review.get("user") or {}).get("login") or "").lower()
         if login not in ai_reviewers:
@@ -1574,11 +1587,19 @@ def ai_review_state(reviews, ai_reviewers, head, same_changes=lambda commit: Fal
             verdict = review
         elif review.get("state") == "COMMENTED":
             comment = review
+            if (review.get("body") or "").startswith(UNFINISHED_REVIEW):
+                unfinished = review
     last = verdict or comment
     if last is None:
         return {"reviewed": False, "state": None, "reason": "waiting for the AI reviewer's pass"}
     commit = last.get("commit_id")
-    if commit != head and not (commit and same_changes(commit)):
+    covers_head = commit == head or bool(commit and same_changes(commit))
+    if not covers_head and unfinished is not None and unfinished.get("commit_id") == head:
+        # The reviewer gave up on this head: a verdict on an earlier patch no longer applies, and a maintainer decides.
+        return {"reviewed": True, "state": None, "unavailable": True,
+                "reason": "the AI reviewer could not finish its review of this commit, so a maintainer's approval "
+                          "stands in for it"}
+    if not covers_head:
         return {"reviewed": False, "state": last["state"],
                 "reason": "waiting for the AI reviewer's pass on the latest commit; mention the AI reviewer if it "
                           "does not come"}
@@ -1602,6 +1623,43 @@ def ai_unavailable(check_runs, ai_reviewers):
     return {"reviewed": True, "state": None, "unavailable": True,
             "reason": "the AI reviewer did not review this commit" + (f" ({title})" if title else "")
                       + ", so a maintainer's approval stands in for it"}
+
+
+def ai_check_state(check_runs, ai_reviewers, names, number=None):
+    """The AI pass of a pull request that an AI reviewer opened, which it cannot review: the newest of its check runs
+    named in ``names`` on the head commit. Success approves; failure asks for changes and blocks every tier, since no
+    person's approval can stand in for the reviewer's verdict on its own work; neutral leaves it to a maintainer, as
+    ai_unavailable does. Same shape as ai_review_state, with ``blocking`` set on a failure.
+
+    A check run belongs to a commit, not to a pull request, so with ``number`` the run must name this pull request alone
+    among its ``pull_requests``: a run that also names another open pull request with the same head, such as a backport
+    of the same branch, cannot say which one it judged, and a maintainer decides instead."""
+    runs = [run for run in check_runs
+            if f"{((run.get('app') or {}).get('slug') or '').lower()}[bot]" in ai_reviewers and run.get("name") in names]
+    if not runs:
+        return {"reviewed": False, "state": None, "reason": "waiting for the AI reviewer's check on the latest commit"}
+    run = max(runs, key=lambda run: run.get("id", 0))
+    name = run.get("name")
+    if number is not None:
+        numbers = {pull.get("number") for pull in run.get("pull_requests") or []}
+        if numbers != {number}:
+            return {"reviewed": True, "state": None, "unavailable": True,
+                    "reason": f"the AI reviewer's `{name}` check is not tied to this pull request alone, so a "
+                              f"maintainer's approval stands in for it"}
+    if run.get("status") != "completed":
+        return {"reviewed": False, "state": None, "reason": f"waiting for the AI reviewer's `{name}` check"}
+    conclusion = run.get("conclusion")
+    if conclusion == "success":
+        return {"reviewed": True, "state": "APPROVED", "reason": f"approved by the AI reviewer's `{name}` check"}
+    if conclusion == "neutral":
+        return {"reviewed": True, "state": None, "unavailable": True,
+                "reason": f"the AI reviewer's `{name}` check gave no verdict, so a maintainer's approval stands in"}
+    if conclusion == "failure":
+        return {"reviewed": True, "state": "CHANGES_REQUESTED", "blocking": True,
+                "reason": f"the AI reviewer's `{name}` check failed"}
+    # Cancelled, timed out, skipped or stale: the reviewer gave no verdict on this commit, so it is still owed.
+    return {"reviewed": False, "state": None,
+            "reason": f"the AI reviewer's `{name}` check ended {conclusion or 'without a verdict'}; waiting for a new run"}
 
 
 def ai_approval(reviews, ai_reviewers, head, same_changes=lambda commit: False):
@@ -1683,9 +1741,11 @@ def t0_merge_verdict(pull_request, paths, reviews, check_runs, statuses, require
     labelled_by = (relabel_actor(events, labels, TIER_LABELS["T0"]) or "").lower()
     if labelled_by != WORKFLOW_ACTOR and (not labelled_by or labelled_by == author or not may_approve(labelled_by)):
         return "skip", f"labelled T0 by {labelled_by or 'nobody known'}, not by the risk-tier check or another maintainer"
-    if bot_author(user, rules):
+    ai_reviewers = review_rules(rules)["ai_reviewers"]
+    own = author in ai_reviewers
+    if bot_author(user, rules) and not own:
         return "skip", "opened by a bot, which merges its own updates"
-    if not has_write(author):
+    if not own and not has_write(author):
         return "skip", "the author has no write access, so a maintainer merges it"
     protected = [path for path in paths if matches_any(path, PROTECTED_PATHS)]
     if protected:
@@ -1693,8 +1753,12 @@ def t0_merge_verdict(pull_request, paths, reviews, check_runs, statuses, require
     blockers = sorted(login for login, state in latest_reviews(reviews, author).items() if state == "CHANGES_REQUESTED")
     if blockers:
         return "skip", f"changes requested by {', '.join(blockers)}"
-    approved, reason = ai_approval(reviews, review_rules(rules)["ai_reviewers"], pull_request["head"]["sha"],
-                                   same_changes)
+    if own:
+        # The AI reviewer's own pull request: its check run on the head commit is its verdict.
+        ai = ai_check_state(check_runs, ai_reviewers, review_rules(rules)["ai_checks"], pull_request.get("number"))
+        approved, reason = ai["state"] == "APPROVED", ai["reason"]
+    else:
+        approved, reason = ai_approval(reviews, ai_reviewers, pull_request["head"]["sha"], same_changes)
     if not approved:
         return "waiting", reason
     state, checks = checks_verdict(check_runs, statuses, set(required) | set(AUTOMERGE_CHECKS), AUTOMERGE_CHECKS)
@@ -2072,7 +2136,7 @@ def main(argv=None):
     review = sub.add_parser("review", help="check that the pull request of the current event has the reviews its tier "
                                            "needs")
     review.add_argument("--request", action="store_true",
-                        help="request a review from the maintainers rotation when nobody has been asked yet")
+                        help="request a review from the [review] team once the AI review is done and nobody has been asked")
     issue = sub.add_parser("issue", help="label the issue of the current GitHub Actions event with its type, and assign "
                                          "the lead maintainers to a safe issue from someone outside the maintainers")
     issue.add_argument("--dry-run", action="store_true", help="compute and report, without changing the issue")
