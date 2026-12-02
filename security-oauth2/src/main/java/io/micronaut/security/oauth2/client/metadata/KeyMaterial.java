@@ -25,7 +25,8 @@ import java.util.Set;
 
 /**
  * Checks the keys of a client metadata document, which is public: it must not contain private key material, and must not
- * have both {@code jwks} and {@code jwks_uri}. Symmetric keys are checked by {@link SharedSecrets}.
+ * have both {@code jwks} and {@code jwks_uri}. A symmetric key, of type {@code oct}, is reported by {@link SharedSecrets},
+ * which is checked first.
  *
  * <p>Both the document and the metadata read from it are checked, as a JSON reader may choose another one of the values of
  * a property which is repeated.</p>
@@ -37,10 +38,14 @@ import java.util.Set;
 final class KeyMaterial {
 
     /**
-     * The private key members of RSA keys (RFC 7518, Section 6.3.2), and of EC and OKP keys (RFC 7518, Section 6.2.2, and
-     * RFC 8037, Section 2). A key with any of them is rejected, whatever the value.
+     * The members of the IANA JSON Web Key Parameters registry whose information class is private: those of RSA keys (RFC
+     * 7518, Section 6.3.2), of EC and OKP keys (RFC 7518, Section 6.2.2, and RFC 8037, Section 2), of symmetric keys (RFC
+     * 7518, Section 6.4.1) and of AKP keys (RFC 9964, Section 3). A key with any of them is rejected, whatever its value
+     * and its type.
+     *
+     * @see <a href="https://www.iana.org/assignments/jose/jose.xhtml#web-key-parameters">JSON Web Key Parameters</a>
      */
-    private static final Set<String> PRIVATE_MEMBERS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth");
+    private static final Set<String> PRIVATE_MEMBERS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv");
     private static final String JWKS = "jwks";
     private static final String JWKS_URI = "jwks_uri";
     private static final String KEYS = "keys";

@@ -215,12 +215,14 @@ class ClientMetadataHttpClientTest {
     }
 
     private static final String PUBLIC_RSA_KEY = "{\"kty\":\"RSA\",\"e\":\"AQAB\",\"n\":\"nj3Y\"}";
+    private static final String PUBLIC_AKP_KEY = "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-44\",\"pub\":\"unH5\"}";
     private static final String PUBLIC_EC_KEY = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"f83O\",\"y\":\"x_FE\"}";
 
     @ParameterizedTest
     @ValueSource(strings = {
         "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]}",
         "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "," + PUBLIC_EC_KEY + "]}",
+        "\"jwks\":{\"keys\":[" + PUBLIC_AKP_KEY + "]}",
         "\"jwks_uri\":\"https://example.org/jwks\"",
         "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"",
         "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":null"
@@ -232,7 +234,7 @@ class ClientMetadataHttpClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"d", "p", "q", "dp", "dq", "qi", "oth"})
+    @ValueSource(strings = {"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"})
     void rejectsPrivateKeyMaterial(String member, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
         String privateKey = PUBLIC_RSA_KEY.replace("}", ",\"" + member + "\":\"x\"}");
         String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_EC_KEY + "," + privateKey + "]}");
@@ -242,6 +244,19 @@ class ClientMetadataHttpClientTest {
             assertEquals(Reason.PRIVATE_KEY, e.getReason());
             assertEquals("The client metadata document must not contain private key material", e.getMessage());
             assertNull(e.getCause());
+        }
+    }
+
+    /**
+     * RFC 9964: an ML-DSA key pair, whose private key is the priv member.
+     */
+    @Test
+    void rejectsAPrivateAkpKey(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_AKP_KEY.replace("}", ",\"priv\":\"x\"}") + "]}");
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.PRIVATE_KEY, e.getReason());
         }
     }
 

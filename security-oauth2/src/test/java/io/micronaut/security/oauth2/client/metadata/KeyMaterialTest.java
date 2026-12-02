@@ -40,6 +40,9 @@ class KeyMaterialTest {
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"qi\":\"x\"}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"oth\":[]}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"d\":null}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"AKP\",\"alg\":\"ML-DSA-44\",\"pub\":\"x\",\"priv\":\"x\"}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"AKP\",\"priv\":\"x\"}]}",
+        "\"jwks\":{\"keys\":[{\"k\":\"x\"}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"x\"},{\"kty\":\"EC\",\"d\":\"x\"}]}"
     })
     void findsPrivateKeyMaterial(String properties, JsonMapper jsonMapper) throws IOException {
@@ -57,6 +60,9 @@ class KeyMaterialTest {
         "\"jwks\":{\"keys\":[null,1,\"d\"]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"n\":\"x\",\"kid\":\"d\",\"use\":\"sig\"}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"x\",\"y\":\"y\"}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"AKP\",\"alg\":\"ML-DSA-44\",\"pub\":\"x\"}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"x\"}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"n\":\"x\",\"e\":\"AQAB\",\"x5c\":[\"x\"],\"x5t#S256\":\"x\",\"key_ops\":[\"verify\"],\"ext\":true,\"iat\":1,\"revoked\":{}}]}",
         "\"jwks\":{\"d\":\"x\"}",
         "\"extension\":{\"keys\":[{\"d\":\"x\"}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"D\":\"x\"}]}"
