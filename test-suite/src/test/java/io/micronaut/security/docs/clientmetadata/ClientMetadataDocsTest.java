@@ -1,6 +1,14 @@
 package io.micronaut.security.docs.clientmetadata;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpStatus;
+import io.micronaut.http.client.BlockingHttpClient;
+import io.micronaut.http.client.HttpClient;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
+import io.micronaut.security.errors.OauthErrorResponseException;
 import io.micronaut.security.oauth2.client.metadata.ClientMetadata;
 import io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClient;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException;
@@ -35,9 +43,9 @@ class ClientMetadataDocsTest {
             assertEquals("Example Client", metadata.clientName());
             assertEquals("Example Client", ctx.getBean(BlockingClientRegistration.class).clientName(CLIENT_ID));
 
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            OauthErrorResponseException e = assertThrows(OauthErrorResponseException.class,
                 () -> Mono.from(ctx.getBean(ClientRegistration.class).register("https://other.example.org/client-metadata.json")).block());
-            assertEquals("invalid_client", e.getMessage());
+            assertEquals(IssuingAnAccessTokenErrorCode.INVALID_CLIENT, e.getError());
         }
     }
 
@@ -45,13 +53,30 @@ class ClientMetadataDocsTest {
     void theDefaultClientRejectsAnInvalidClientIdentifier() {
         try (ApplicationContext ctx = ApplicationContext.run(Map.of("spec.name", "ClientMetadataDocsTest"))) {
             // plain http is rejected before any lookup
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            OauthErrorResponseException e = assertThrows(OauthErrorResponseException.class,
                 () -> Mono.from(ctx.getBean(ClientRegistration.class).register("http://client.example.org/client-metadata.json")).block());
-            assertEquals("invalid_client", e.getMessage());
+            assertEquals(IssuingAnAccessTokenErrorCode.INVALID_CLIENT, e.getError());
             InvalidClientMetadataException blocking = assertThrows(InvalidClientMetadataException.class,
                 () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata("https://client.example.org/"));
             assertEquals(Reason.INVALID_CLIENT_ID_URL, blocking.getReason());
             assertNull(blocking.getStatus());
+        }
+    }
+
+    /**
+     * The exception handler of Micronaut Security answers the endpoint with an OAuth 2.0 error response.
+     */
+    @Test
+    void theEndpointAnswersInvalidClient() {
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of("spec.name", "ClientMetadataDocsTestReplacement"));
+             HttpClient client = HttpClient.create(server.getURL())) {
+            BlockingHttpClient blocking = client.toBlocking();
+            assertEquals("Example Client", blocking.retrieve(HttpRequest.GET("/clients?client_id=" + CLIENT_ID)));
+
+            HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
+                () -> blocking.exchange(HttpRequest.GET("/clients?client_id=https://other.example.org/client-metadata.json"), Map.class));
+            assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+            assertEquals(Map.of("error", "invalid_client"), e.getResponse().getBody(Map.class).orElseThrow());
         }
     }
 

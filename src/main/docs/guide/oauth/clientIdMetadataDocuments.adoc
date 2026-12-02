@@ -21,7 +21,13 @@ snippet::io.micronaut.security.docs.clientmetadata.ClientRegistration[tags="impo
 
 <1> Inject the reactive client.
 <2> The publisher emits the metadata, whose `clientId()` is equal to the client identifier, or signals an error. It never completes without emitting.
-<3> Answer the client with a generic error, such as `invalid_client`, without the details of the exception.
+<3> Signal `invalid_client`, without the details of the exception. `OauthErrorResponseException` is answered by the `OauthErrorResponseExceptionHandler` of Micronaut Security with a 400 response and an OAuth 2.0 error body.
+
+The endpoint which receives the client identifier returns the publisher, so that the exception handler produces the error response:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientController[tags="imports,clazz",languages="java"]
+
+<1> An unusable client metadata document is answered with `{"error":"invalid_client"}` and the status 400. At the authorization endpoint, the draft asks you not to redirect to the client in that case, and to inform the user instead.
 
 api:security.oauth2.client.metadata.ClientMetadataHttpClient[] is the blocking counterpart:
 
