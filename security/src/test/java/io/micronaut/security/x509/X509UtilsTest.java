@@ -55,7 +55,7 @@ class X509UtilsTest {
     void regexWithoutExactlyOneCapturingGroupIsRejected(String regex, int groupCount) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertEquals("Invalid value \"" + regex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY
+        assertEquals("Property [" + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + "] has an invalid value [" + regex + "]"
                 + ": the regular expression must contain exactly one capturing group but contains " + groupCount, e.getMessage());
     }
 
@@ -66,6 +66,6 @@ class X509UtilsTest {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
         PatternSyntaxException cause = assertInstanceOf(PatternSyntaxException.class, e.getCause());
-        assertEquals("Invalid value \"" + regex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + ": " + cause.getMessage(), e.getMessage());
+        assertEquals("Property [" + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + "] has an invalid value [" + regex + "]: " + cause.getMessage(), e.getMessage());
     }
 }

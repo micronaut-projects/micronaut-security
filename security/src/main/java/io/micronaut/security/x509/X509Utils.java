@@ -58,6 +58,6 @@ final class X509Utils {
     }
 
     private static String invalidSubjectDnRegexMessage(String subjectDnRegex, String reason) {
-        return "Invalid value \"" + subjectDnRegex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + ": " + reason;
+        return "Property [" + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + "] has an invalid value [" + subjectDnRegex + "]: " + reason;
     }
 }
