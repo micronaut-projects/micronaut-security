@@ -37,7 +37,8 @@ class AuthorizationServerMetadataProviderReplacementTest {
                 client.retrieve(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH + "/tenant1")), true);
             JSONAssert.assertEquals("{\"issuer\":\"https://as.example.com/tenant2\",\"token_endpoint\":\"https://as.example.com/tenant2/token\"}",
                 client.retrieve(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH + "/tenant2")), true);
-            for (String path : new String[] {AuthorizationServerMetadataConfiguration.PATH, AuthorizationServerMetadataConfiguration.PATH + "/tenant3"}) {
+            for (String path : new String[] {AuthorizationServerMetadataConfiguration.PATH, AuthorizationServerMetadataConfiguration.PATH + "/tenant3",
+                AuthorizationServerMetadataConfiguration.PATH + "Xtenant1"}) {
                 HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
                     () -> client.exchange(HttpRequest.GET(path)));
                 assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
@@ -56,7 +57,8 @@ class AuthorizationServerMetadataProviderReplacementTest {
 
         @Override
         public @Nullable AuthorizationServerMetadata get(@Nullable String path, @NonNull HttpRequest<?> request) {
-            String issuer = path == null ? null : TENANTS.get(path);
+            // Relies on the documented contract that the path component starts with a slash.
+            String issuer = path == null ? null : TENANTS.get("/" + path.substring(1));
             if (issuer == null) {
                 return null;
             }

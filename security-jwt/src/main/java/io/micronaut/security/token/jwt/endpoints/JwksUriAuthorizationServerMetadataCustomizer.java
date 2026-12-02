@@ -17,6 +17,7 @@ package io.micronaut.security.token.jwt.endpoints;
 
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.order.Ordered;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerContextPathProvider;
@@ -30,6 +31,7 @@ import org.jspecify.annotations.NonNull;
 /**
  * Publishes the URL of the {@link KeysController} as the {@code jwks_uri} of the OAuth 2.0 Authorization Server Metadata,
  * unless a {@code jwks_uri} is already set.
+ * It runs before the customizers of the application, so that they see the derived {@code jwks_uri}.
  *
  * @since 5.6.0
  */
@@ -47,6 +49,11 @@ final class JwksUriAuthorizationServerMetadataCustomizer implements Authorizatio
                                                  ServerContextPathProvider serverContextPathProvider) {
         this.keysControllerConfiguration = keysControllerConfiguration;
         this.serverContextPathProvider = serverContextPathProvider;
+    }
+
+    @Override
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
     }
 
     @Override

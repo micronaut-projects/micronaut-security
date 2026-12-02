@@ -38,6 +38,8 @@ class AuthorizationServerMetadataPathComponentTest {
         "https://as.example.com, /.well-known/oauth-authorization-server/, 200",
         "https://as.example.com, /.well-known/oauth-authorization-server/tenant1, 404",
         "https://as.example.com/, /.well-known/oauth-authorization-server, 200",
+        "https://as.example.com/ten%20ant, /.well-known/oauth-authorization-server/ten%20ant, 200",
+        "https://as.example.com, /.well-known/oauth-authorization-serverXYZ, 404",
     })
     void pathComponentMustMatchTheIssuer(String issuer, String path, int status) throws IOException {
         Map<String, Object> properties = Map.of(

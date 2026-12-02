@@ -23,6 +23,9 @@ import org.jspecify.annotations.NonNull;
  * Every customizer bean is applied, in order, after the values from configuration and the values derived from the application's endpoints.
  * Use it to add claims such as {@code signed_metadata} or claims defined by later specifications with
  * {@link AuthorizationServerMetadata.Builder#additionalClaim(String, Object)}.
+ * <p>
+ * The customizers of Micronaut Security, such as the one which publishes {@code jwks_uri}, run with {@link Ordered#HIGHEST_PRECEDENCE}.
+ * A customizer which needs the final document, for example to compute {@code signed_metadata}, should use {@link Ordered#LOWEST_PRECEDENCE}.
  *
  * @param <T> The request type
  * @since 5.6.0

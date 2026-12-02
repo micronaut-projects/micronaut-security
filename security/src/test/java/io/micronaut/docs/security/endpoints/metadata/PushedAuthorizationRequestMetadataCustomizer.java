@@ -14,7 +14,7 @@ class PushedAuthorizationRequestMetadataCustomizer implements AuthorizationServe
 
     @Override
     public void customize(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull HttpRequest<?> request) {
-        builder.additionalClaim("pushed_authorization_request_endpoint", "https://as.example.com/par"); // <1>
+        builder.additionalClaim("pushed_authorization_request_endpoint", builder.getIssuer() + "/par"); // <1>
         builder.additionalClaim("require_pushed_authorization_requests", true);
     }
 }

@@ -147,6 +147,36 @@ class AuthorizationServerMetadataTest {
     }
 
     @Test
+    void emptyAdditionalClaimsAreRemoved() throws Exception {
+        AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder().issuer("https://as.example.com");
+        for (Object empty : new Object[] {null, "", "  ", new StringBuilder(), List.of(), Map.of(), new String[0]}) {
+            builder.additionalClaim("x", "value");
+            builder.additionalClaim("x", empty);
+            assertTrue(builder.getAdditionalClaims().isEmpty(), "not removed: " + empty);
+        }
+        builder.additionalClaim("list", List.of("a"))
+            .additionalClaim("map", Map.of("a", "b"))
+            .additionalClaim("array", new String[] {"a"})
+            .additionalClaim("flag", false)
+            .additionalClaim("number", 0);
+        String json = new String(jsonMapper.writeValueAsBytes(builder.build()), StandardCharsets.UTF_8);
+        JSONAssert.assertEquals("{\"issuer\":\"https://as.example.com\",\"list\":[\"a\"],\"map\":{\"a\":\"b\"},\"array\":[\"a\"],\"flag\":false,\"number\":0}",
+            json, true);
+    }
+
+    @Test
+    void everySerializedStandardClaimIsReservedForTheBuilder() throws Exception {
+        AuthorizationServerMetadata.Builder withoutExtras = full().toBuilder()
+            .additionalClaim("signed_metadata", null)
+            .additionalClaim("require_pushed_authorization_requests", null);
+        Map<?, ?> json = jsonMapper.readValue(jsonMapper.writeValueAsBytes(withoutExtras.build()), Map.class);
+        assertEquals(22, json.size());
+        for (Object name : json.keySet()) {
+            assertThrows(IllegalArgumentException.class, () -> withoutExtras.additionalClaim((String) name, "x"), "not reserved: " + name);
+        }
+    }
+
+    @Test
     void issuerIsRequired() {
         AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder();
         NullPointerException ex = assertThrows(NullPointerException.class, builder::build);

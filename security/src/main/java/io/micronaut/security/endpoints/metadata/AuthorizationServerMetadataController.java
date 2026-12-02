@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Serves the OAuth 2.0 Authorization Server Metadata at {@value AuthorizationServerMetadataConfiguration#PATH},
  * and, for issuers with a path component, at {@value AuthorizationServerMetadataConfiguration#PATH} followed by the path component.
- * A {@code null} metadata is answered with 404.
+ * A {@code null} metadata is answered with 404, and so is a path which does not continue the well-known path with a slash,
+ * such as {@code /.well-known/oauth-authorization-serverXYZ}.
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-3">RFC 8414 Section 3, Obtaining Authorization Server Metadata</a>
  * @since 5.6.0
@@ -61,6 +62,9 @@ class AuthorizationServerMetadataController {
     @Get(AuthorizationServerMetadataConfiguration.PATH + "{path:.+}")
     @Nullable
     AuthorizationServerMetadata metadata(@NonNull @PathVariable String path, @NonNull HttpRequest<?> request) {
+        if (!path.startsWith("/")) {
+            return null;
+        }
         return provider.get(path, request);
     }
 }

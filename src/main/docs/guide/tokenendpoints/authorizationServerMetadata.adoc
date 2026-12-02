@@ -10,8 +10,6 @@ micronaut:
       authorization-server-metadata:
         enabled: true
         issuer: https://as.example.com
-        response-types-supported:
-          - code
         scopes-supported:
           - openid
           - profile
@@ -26,14 +24,15 @@ micronaut:
   "token_endpoint": "https://as.example.com/oauth/access_token",
   "jwks_uri": "https://as.example.com/keys",
   "scopes_supported": ["openid", "profile"],
-  "response_types_supported": ["code"],
   "grant_types_supported": ["refresh_token"],
   "token_endpoint_auth_methods_supported": ["none"],
   "introspection_endpoint": "https://as.example.com/token_info"
 }
 ----
 
-Claims without a value are omitted: the document never contains `null` values, empty strings or empty arrays. RFC 8414 lists `response_types_supported` as required; Micronaut Security does not ship an authorization endpoint, so the claim is published only when you set `response-types-supported`.
+Claims without a value are omitted: the document never contains `null` values, empty strings or empty arrays, and an additional claim set to an empty value is removed.
+
+RFC 8414 lists `response_types_supported` as required. Micronaut Security does not ship an authorization endpoint, so the claim is published only when you set `response-types-supported`. Set it only if your application, or another component under the same issuer, serves an authorization endpoint, and set `authorization-endpoint` together with it. Without it the document does not include this required claim, and strict clients may reject it.
 
 include::{includedir}configurationProperties/io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataConfigurationProperties.adoc[]
 
@@ -67,17 +66,21 @@ When a value is not configured, it is derived from the endpoints your applicatio
 | `micronaut-security-jwt` is on the classpath and the keys controller is enabled.
 |===
 
+NOTE: `grant_types_supported` and `token_endpoint_auth_methods_supported` are derived only together with `token_endpoint`. If you configure `token-endpoint`, for example to publish the public host name of the refresh controller, configure `grant-types-supported` and `token-endpoint-auth-methods-supported` as well; otherwise clients assume the RFC 8414 defaults (`authorization_code`, `implicit` and `client_secret_basic`).
+
+NOTE: The introspection endpoint of Micronaut Security authenticates the caller with the token of the authenticated user, not with client authentication, so `introspection_endpoint_auth_methods_supported` is not derived. Disable the introspection endpoint, or configure `introspection-endpoint` and its authentication methods, if you do not want to publish it.
+
 == Issuer
 
 The `issuer` value of the document is the configured `issuer`, published exactly as configured.
 
-WARNING: When `issuer` is not configured, the issuer is the host of the request, resolved by the Micronaut HTTP host resolver. The host resolver trusts the `Host`, `Forwarded` and `X-Forwarded-*` request headers, so a client can change the published issuer and endpoints. Configure `issuer` in production.
+WARNING: When `issuer` is not configured, the issuer is the host of the request, resolved by the Micronaut HTTP host resolver. The host resolver trusts the `Host`, `Forwarded` and `X-Forwarded-*` request headers, so a client can change the published issuer and endpoints. A shared cache in front of the application which does not include these headers in its cache key can then serve the forged document to every client. Configure `issuer` in production. If the derived issuer is not an absolute URI with a host, for example because a forwarded header is malformed, the endpoint answers `404`.
 
-https://datatracker.ietf.org/doc/html/rfc8414#section-3.1[RFC 8414 Section 3.1] places the well-known path between the host and the path component of the issuer. For an issuer with a path component, such as `+https://as.example.com/tenant1+`, the document is served at `/.well-known/oauth-authorization-server/tenant1`, and `/.well-known/oauth-authorization-server` and any other path component answer `404`. The path of the endpoint is fixed by the specification and cannot be configured.
+https://datatracker.ietf.org/doc/html/rfc8414#section-3.1[RFC 8414 Section 3.1] places the well-known path between the host and the path component of the issuer. For an issuer with a path component, such as `+https://as.example.com/tenant1+`, the document is served at `/.well-known/oauth-authorization-server/tenant1`, and `/.well-known/oauth-authorization-server` and any other path component answer `404`. The path of the endpoint is fixed by the specification and cannot be configured. If the configured issuer is not an absolute URI with a host, for example `as.example.com/tenant1`, every request answers `404` and a warning is logged once.
 
 == Customization
 
-To add claims, register a bean of type api:security.endpoints.metadata.AuthorizationServerMetadataCustomizer[]. Every customizer is applied, in order, after the configured and the derived values. Use the `additionalClaim` method of link:{api}/io/micronaut/security/endpoints/metadata/AuthorizationServerMetadata.Builder.html[AuthorizationServerMetadata.Builder] for claims which the model does not include, such as `signed_metadata` or claims defined by later specifications:
+To add claims, register a bean of type api:security.endpoints.metadata.AuthorizationServerMetadataCustomizer[]. Every customizer is applied, in order, after the configured and the derived values. The customizer which publishes `jwks_uri` runs first, with `Ordered.HIGHEST_PRECEDENCE`. A customizer which needs the final document, for example to compute `signed_metadata`, should return `Ordered.LOWEST_PRECEDENCE` from `getOrder()`. Use the `additionalClaim` method of link:{api}/io/micronaut/security/endpoints/metadata/AuthorizationServerMetadata.Builder.html[AuthorizationServerMetadata.Builder] for claims which the model does not include, such as `signed_metadata` or claims defined by later specifications:
 
 [source,java]
 ----
@@ -86,12 +89,12 @@ include::{testssecurityjava}/security/endpoints/metadata/PushedAuthorizationRequ
 
 <1> https://datatracker.ietf.org/doc/html/rfc9126[RFC 9126 Pushed Authorization Requests] metadata.
 
-To serve a different document per issuer, for example in a multi-tenant application, replace api:security.endpoints.metadata.DefaultAuthorizationServerMetadataProvider[] with your own api:security.endpoints.metadata.AuthorizationServerMetadataProvider[]. The provider receives the path component of the requested issuer, or `null` for `/.well-known/oauth-authorization-server`, and returns `null` to answer `404`.
+To serve a different document per issuer, for example in a multi-tenant application, replace api:security.endpoints.metadata.DefaultAuthorizationServerMetadataProvider[] with your own api:security.endpoints.metadata.AuthorizationServerMetadataProvider[]. The provider receives the path component of the requested issuer, or `null` for `/.well-known/oauth-authorization-server`, and returns `null` to answer `404`. A replacement provider does not derive any value and does not apply the customizers, including the one which publishes `jwks_uri`: it must build the whole document.
 
 NOTE: Micronaut Security does not provide an authorization endpoint, a dynamic client registration endpoint or a token revocation endpoint. Configure `authorization-endpoint`, `registration-endpoint` or `revocation-endpoint` only if your application serves them.
 
 NOTE: The `iss` claim of the JSON Web Tokens which Micronaut Security issues is the application name (`micronaut.application.name`), not the `issuer` of this document. Clients which compare both values need them to be equal; see <<claimsGeneration, Claims Generation>> and <<claimsValidation, Claims Validation>>.
 
-NOTE: If your application runs with a server context path or behind a reverse proxy, the document is served under the context path, for example `/ctx/.well-known/oauth-authorization-server`. Clients look for the document at the location which RFC 8414 derives from the issuer, so configure the reverse proxy to route that location to your application. Browser-based clients on another origin also need https://docs.micronaut.io/latest/guide/#cors[CORS] for the endpoint.
+NOTE: If your application runs with a server context path or behind a reverse proxy, the document is served under the context path, for example `/ctx/.well-known/oauth-authorization-server`. Clients look for the document at the location which RFC 8414 derives from the issuer, so configure the reverse proxy to route that location to your application. The path component of the issuer follows the well-known path: for the issuer `+https://as.example.com/ctx+` and the context path `/ctx`, route `/.well-known/oauth-authorization-server/ctx` to `/ctx/.well-known/oauth-authorization-server/ctx`. Browser-based clients on another origin also need https://docs.micronaut.io/latest/guide/#cors[CORS] for the endpoint.
 
 If you enable both this endpoint and <<proxyToAuthServer, the proxy of .well-known requests to an authorization server>>, the proxy answers `/.well-known/oauth-authorization-server`.

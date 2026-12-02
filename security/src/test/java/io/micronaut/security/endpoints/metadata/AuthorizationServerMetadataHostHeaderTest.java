@@ -2,16 +2,22 @@ package io.micronaut.security.endpoints.metadata;
 
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpStatus;
+import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AuthorizationServerMetadataHostHeaderTest {
 
@@ -49,6 +55,34 @@ class AuthorizationServerMetadataHostHeaderTest {
             Map<?, ?> forged = fetchWithForgedHeaders(server, httpClient);
             assertEquals("https://attacker.example", forged.get("issuer"));
             assertEquals("https://attacker.example/token", forged.get("token_endpoint"));
+        }
+    }
+
+    @Test
+    void malformedForwardedHostIsAnsweredWith404() {
+        Map<String, Object> properties = Map.of(PREFIX + ".enabled", true);
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, properties);
+             HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
+                () -> httpClient.toBlocking().exchange(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH)
+                    .header("X-Forwarded-Host", "a b")));
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"as.example.com/tenant1", "https://a b", "urn:example:issuer"})
+    void invalidConfiguredIssuerIsAnsweredWith404(String issuer) {
+        Map<String, Object> properties = Map.of(PREFIX + ".enabled", true, PREFIX + ".issuer", issuer);
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, properties);
+             HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            for (String path : List.of(AuthorizationServerMetadataConfiguration.PATH, AuthorizationServerMetadataConfiguration.PATH + "/tenant1")) {
+                for (int i = 0; i < 2; i++) {
+                    HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
+                        () -> httpClient.toBlocking().exchange(HttpRequest.GET(path)));
+                    assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+                }
+            }
         }
     }
 

@@ -25,6 +25,7 @@ import io.micronaut.serde.annotation.Serdeable;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1091,7 +1092,8 @@ public final class AuthorizationServerMetadata {
 
         /**
          * Adds a claim which is not modelled by {@link AuthorizationServerMetadata}, for example {@code signed_metadata}.
-         * A {@code null} value removes the claim.
+         * A {@code null} or empty value (a blank string, an empty collection, an empty map or an empty array) removes the claim,
+         * so that the document never contains empty values.
          * @param name The claim name
          * @param value The claim value
          * @return This builder
@@ -1103,7 +1105,7 @@ public final class AuthorizationServerMetadata {
             if (STANDARD_CLAIMS.contains(name)) {
                 throw new IllegalArgumentException("Claim " + name + " is modelled by AuthorizationServerMetadata, use its builder method instead");
             }
-            if (value == null) {
+            if (isEmpty(value)) {
                 additionalClaims.remove(name);
             } else {
                 additionalClaims.put(name, value);
@@ -1131,6 +1133,17 @@ public final class AuthorizationServerMetadata {
         public AuthorizationServerMetadata build() {
             Objects.requireNonNull(issuer, "issuer must not be null");
             return new AuthorizationServerMetadata(this);
+        }
+
+        private static boolean isEmpty(@Nullable Object value) {
+            return switch (value) {
+                case null -> true;
+                case CharSequence text -> !StringUtils.hasText(text);
+                case Collection<?> collection -> collection.isEmpty();
+                case Map<?, ?> map -> map.isEmpty();
+                case Object[] array -> array.length == 0;
+                default -> false;
+            };
         }
 
         @Nullable

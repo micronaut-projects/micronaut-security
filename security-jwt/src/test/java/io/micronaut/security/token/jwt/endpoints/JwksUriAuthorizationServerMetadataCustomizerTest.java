@@ -3,12 +3,14 @@ package io.micronaut.security.token.jwt.endpoints;
 import com.nimbusds.jose.jwk.JWK;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.order.Ordered;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadata;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataConfiguration;
+import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataCustomizer;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +34,7 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
         Map<String, Object> json = fetch(properties(), AuthorizationServerMetadataConfiguration.PATH + "/tenant1");
         assertEquals("https://as.example.com/tenant1", json.get("issuer"));
         assertEquals("https://as.example.com/keys", json.get("jwks_uri"));
+        assertEquals("https://as.example.com/keys", json.get("seen_jwks_uri"));
     }
 
     @Test
@@ -79,7 +82,7 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
         AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder();
         customizer.customize(builder, HttpRequest.GET("/"));
         assertNull(builder.getJwksUri());
-        assertEquals(0, customizer.getOrder());
+        assertEquals(Ordered.HIGHEST_PRECEDENCE, customizer.getOrder());
     }
 
     private static Map<String, Object> properties() {
@@ -96,6 +99,18 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
              HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
             String json = httpClient.toBlocking().retrieve(HttpRequest.GET(path));
             return server.getApplicationContext().getBean(JsonMapper.class).readValue(json, Map.class);
+        }
+    }
+
+    /**
+     * An application customizer with the default order sees the derived jwks_uri.
+     */
+    @Requires(property = "spec.name", value = SPEC_NAME)
+    @Singleton
+    static class DefaultOrderCustomizer implements AuthorizationServerMetadataCustomizer<HttpRequest<?>> {
+        @Override
+        public void customize(AuthorizationServerMetadata.Builder builder, HttpRequest<?> request) {
+            builder.additionalClaim("seen_jwks_uri", builder.getJwksUri());
         }
     }
 

@@ -15,7 +15,7 @@
  */
 package io.micronaut.security.endpoints.metadata;
 
-import io.micronaut.context.BeanContext;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.order.OrderUtil;
@@ -31,10 +31,14 @@ import io.micronaut.security.endpoints.introspection.IntrospectionController;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -45,7 +49,8 @@ import java.util.function.Supplier;
  * served by {@link IntrospectionController}), and finally applies every {@link AuthorizationServerMetadataCustomizer} bean in order.
  * <p>
  * The issuer is the configured issuer or, when it is not configured, the host resolved from the request by {@link HttpHostResolver}.
- * A request whose path component does not match the path component of the issuer is answered with {@code null}.
+ * A request whose path component does not match the path component of the issuer is answered with {@code null}, and so is a request
+ * whose issuer is not an absolute URI with a host, for example because a forwarded host header is malformed.
  *
  * @since 5.6.0
  */
@@ -55,6 +60,7 @@ import java.util.function.Supplier;
 @Singleton
 public class DefaultAuthorizationServerMetadataProvider implements AuthorizationServerMetadataProvider<HttpRequest<?>> {
 
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultAuthorizationServerMetadataProvider.class);
     private static final String SLASH = "/";
     private static final String GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
     private static final String AUTH_METHOD_NONE = "none";
@@ -77,20 +83,28 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     private final List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers;
     private final Supplier<@Nullable String> tokenEndpointPath;
     private final Supplier<@Nullable String> introspectionEndpointPath;
+    private final AtomicBoolean invalidConfiguredIssuerLogged = new AtomicBoolean();
 
     /**
-     * Authorization Server Metadata configuration
+     * Creates the provider.
      *
      * @param configuration Authorization Server Metadata configuration
      * @param httpHostResolver HTTP Host Resolver
      * @param serverContextPathProvider Server context path provider
-     * @param beanContext Bean Context used to check which endpoints of the application are enabled
+     * @param oauthController Refresh token controller, present when the refresh token endpoint is enabled
+     * @param oauthControllerConfiguration Refresh token controller configuration
+     * @param introspectionController Introspection controller, present when the introspection endpoint is enabled
+     * @param introspectionConfiguration Introspection controller configuration
      * @param customizers Authorization Server Metadata customizers
      */
+    @SuppressWarnings("ParameterNumber")
     public DefaultAuthorizationServerMetadataProvider(AuthorizationServerMetadataConfiguration configuration,
                                                       HttpHostResolver httpHostResolver,
                                                       ServerContextPathProvider serverContextPathProvider,
-                                                      BeanContext beanContext,
+                                                      BeanProvider<OauthController> oauthController,
+                                                      BeanProvider<OauthControllerConfiguration> oauthControllerConfiguration,
+                                                      BeanProvider<IntrospectionController> introspectionController,
+                                                      BeanProvider<IntrospectionConfiguration> introspectionConfiguration,
                                                       List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers) {
         this.configuration = configuration;
         this.httpHostResolver = httpHostResolver;
@@ -98,11 +112,11 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> sorted = new ArrayList<>(customizers);
         OrderUtil.sort(sorted);
         this.customizers = List.copyOf(sorted);
-        this.tokenEndpointPath = SupplierUtil.memoized(() -> beanContext.containsBean(OauthController.class)
-            ? beanContext.getBean(OauthControllerConfiguration.class).getPath()
+        this.tokenEndpointPath = SupplierUtil.memoized(() -> oauthController.isPresent()
+            ? oauthControllerConfiguration.get().getPath()
             : null);
-        this.introspectionEndpointPath = SupplierUtil.memoized(() -> beanContext.containsBean(IntrospectionController.class)
-            ? beanContext.getBean(IntrospectionConfiguration.class).getPath()
+        this.introspectionEndpointPath = SupplierUtil.memoized(() -> introspectionController.isPresent()
+            ? introspectionConfiguration.get().getPath()
             : null);
     }
 
@@ -110,7 +124,8 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     @Nullable
     public AuthorizationServerMetadata get(@Nullable String path, @NonNull HttpRequest<?> request) {
         String issuer = issuer(request);
-        if (!matchesIssuerPath(issuer, path)) {
+        URI issuerUri = parseIssuer(issuer);
+        if (issuerUri == null || !matchesIssuerPath(issuerUri, path)) {
             return null;
         }
         AuthorizationServerMetadata.Builder builder = builder(issuer, request);
@@ -168,16 +183,8 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         return builder;
     }
 
-    /**
-     * Resolves a configured endpoint against the issuer. An absolute URL is returned as is.
-     * A path is resolved against the origin (scheme, host and port) of the issuer, prefixed with the server context path.
-     *
-     * @param issuer The issuer identifier
-     * @param pathOrUrl An absolute URL or a path
-     * @return An absolute URL, or {@code null} if {@code pathOrUrl} is blank
-     */
     @Nullable
-    protected String absoluteUrl(@NonNull String issuer, @Nullable String pathOrUrl) {
+    private String absoluteUrl(@NonNull String issuer, @Nullable String pathOrUrl) {
         return AuthorizationServerMetadataUrls.absoluteUrl(issuer, pathOrUrl, serverContextPathProvider);
     }
 
@@ -208,8 +215,38 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         }
     }
 
-    private static boolean matchesIssuerPath(@NonNull String issuer, @Nullable String requestedPath) {
-        String issuerPath = URI.create(issuer).getPath();
+    /**
+     * Parses the issuer. A malformed issuer, for example derived from a malformed forwarded host header, yields {@code null}
+     * so that the request is answered with 404 instead of an error.
+     *
+     * @param issuer The issuer identifier
+     * @return The issuer URI, or {@code null} if it is not an absolute URI with a host
+     */
+    @Nullable
+    private URI parseIssuer(@NonNull String issuer) {
+        URI uri;
+        try {
+            uri = new URI(issuer);
+        } catch (URISyntaxException e) {
+            uri = null;
+        }
+        if (uri != null && uri.getScheme() != null && uri.getHost() != null) {
+            return uri;
+        }
+        if (configuration.getIssuer() != null) {
+            if (invalidConfiguredIssuerLogged.compareAndSet(false, true)) {
+                LOG.warn("The configured issuer of the OAuth 2.0 Authorization Server Metadata is not an absolute URI with a host. {} answers 404.",
+                    AuthorizationServerMetadataConfiguration.PATH);
+            }
+        } else {
+            LOG.debug("The issuer derived from the request is not an absolute URI with a host. {} answers 404.",
+                AuthorizationServerMetadataConfiguration.PATH);
+        }
+        return null;
+    }
+
+    private static boolean matchesIssuerPath(@NonNull URI issuer, @Nullable String requestedPath) {
+        String issuerPath = issuer.getPath();
         return withoutTrailingSlash(issuerPath).equals(withoutTrailingSlash(requestedPath));
     }
 
