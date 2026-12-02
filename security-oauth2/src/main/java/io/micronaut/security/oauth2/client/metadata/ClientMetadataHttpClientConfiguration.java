@@ -46,7 +46,8 @@ public interface ClientMetadataHttpClientConfiguration {
      * The draft allows it for development or testing, when the server itself runs on a loopback address, and only for that
      * address. It must not be enabled in production: a client identifier could then make the server send requests to
      * itself. Only the addresses of {@code micronaut.server.host} are allowed, and only when all of them are loopback
-     * addresses; otherwise, or without the HTTP server, no loopback address is.
+     * addresses; otherwise, without the HTTP server, or with explicit listeners of the Netty HTTP server, which take
+     * precedence over {@code micronaut.server.host}, no loopback address is.
      *
      * @return Whether hosts with the loopback address of the HTTP server are fetched. Every other forbidden address stays
      * forbidden.

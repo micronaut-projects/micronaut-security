@@ -289,6 +289,12 @@ class ClientMetadataSsrfTest {
                 assertEquals(0, connections.get());
             }
         }
+        // an explicit listener of the Netty HTTP server takes precedence over micronaut.server.host
+        try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.server.netty.listeners.public.host", "0.0.0.0"))) {
+            assertUnreachable(ctx, url("127.0.0.1"));
+            assertEquals(List.of(), ConnectionInterceptor.of(ctx));
+            assertEquals(0, connections.get());
+        }
     }
 
     @Test

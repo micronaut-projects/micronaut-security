@@ -1,6 +1,7 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.core.value.MapPropertyResolver;
 import io.micronaut.http.server.HttpServerConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,10 +55,31 @@ class DefaultServerLoopbackAddressesTest {
     @Test
     void readsTheHostOfTheServerConfiguration() {
         HttpServerConfiguration serverConfiguration = new HttpServerConfiguration();
-        DefaultServerLoopbackAddresses loopbackAddresses = new DefaultServerLoopbackAddresses(serverConfiguration);
+        DefaultServerLoopbackAddresses loopbackAddresses = new DefaultServerLoopbackAddresses(serverConfiguration, new MapPropertyResolver(Map.of()));
         assertEquals(Set.of(), loopbackAddresses.addresses());
         serverConfiguration.setHost("127.0.0.1");
         assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), loopbackAddresses.addresses());
+    }
+
+    /**
+     * The explicit listeners of the Netty HTTP server take precedence over micronaut.server.host.
+     */
+    @Test
+    void noneWithExplicitListeners() {
+        assertEquals(Set.of(), addresses(Map.of(
+            "micronaut.server.host", "127.0.0.1",
+            "micronaut.server.netty.listeners.public.host", "0.0.0.0",
+            "micronaut.server.netty.listeners.public.port", "8080")));
+        assertEquals(Set.of(), addresses(Map.of(
+            "micronaut.server.host", "127.0.0.1",
+            "micronaut.server.netty.listeners.loopback.host", "127.0.0.1")));
+    }
+
+    @Test
+    void otherNettyPropertiesDoNotPreventTheLoopbackAddress() {
+        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), addresses(Map.of(
+            "micronaut.server.host", "127.0.0.1",
+            "micronaut.server.netty.max-header-size", "16384")));
     }
 
     @Test
