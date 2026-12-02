@@ -4,16 +4,13 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.security.testutils.TurkishLocaleExtension;
 import io.micronaut.security.token.cookie.CookieTokenReader;
 import io.micronaut.security.token.cookie.TokenCookieClearerLogoutHandler;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * In the Turkish locale {@code "I".toLowerCase()} is a dotless {@code ı}, so the authentication modes must not depend
@@ -22,12 +19,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(TurkishLocaleExtension.class)
 class AuthenticationModeLocaleTest {
 
-    @Test
-    void toStringDoesNotDependOnTheDefaultLocale() {
-        assertEquals("bearer", AuthenticationMode.BEARER.toString());
-        assertEquals("cookie", AuthenticationMode.COOKIE.toString());
-        assertEquals("idtoken", AuthenticationMode.IDTOKEN.toString());
-        assertEquals("session", AuthenticationMode.SESSION.toString());
+    @ParameterizedTest
+    @CsvSource({
+        "BEARER, bearer",
+        "COOKIE, cookie",
+        "IDTOKEN, idtoken",
+        "SESSION, session"
+    })
+    void toStringDoesNotDependOnTheDefaultLocale(AuthenticationMode mode, String expected) {
+        assertEquals(expected, mode.toString());
     }
 
     @ParameterizedTest
@@ -45,12 +45,20 @@ class AuthenticationModeLocaleTest {
         assertEquals(expectedMessage, new AuthenticationFailed(reason).getMessage().orElseThrow());
     }
 
+    /**
+     * {@code COOKIE} and {@code IDTOKEN} both contain an {@code I}, so both rows fail when the modes are lower-cased with
+     * the default locale. {@code bearer} is a control: it must not enable the cookie beans.
+     */
     @ParameterizedTest
-    @ValueSource(strings = {"cookie", "idtoken"})
-    void cookieBasedBeansAreRegisteredInTheTurkishLocale(String mode) {
+    @CsvSource({
+        "idtoken, true",
+        "cookie, true",
+        "bearer, false"
+    })
+    void cookieBasedBeansFollowTheAuthenticationModeInTheTurkishLocale(String mode, boolean registered) {
         try (ApplicationContext context = ApplicationContext.run(Map.of("micronaut.security.authentication", mode))) {
-            assertTrue(context.containsBean(CookieTokenReader.class));
-            assertTrue(context.containsBean(TokenCookieClearerLogoutHandler.class));
+            assertEquals(registered, context.containsBean(CookieTokenReader.class));
+            assertEquals(registered, context.containsBean(TokenCookieClearerLogoutHandler.class));
         }
     }
 }
