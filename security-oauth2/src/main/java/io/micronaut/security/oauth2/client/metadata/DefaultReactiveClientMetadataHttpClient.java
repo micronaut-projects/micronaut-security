@@ -49,7 +49,6 @@ import reactor.core.publisher.Mono;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
@@ -328,11 +327,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (headers.size() != 1) {
             return false;
         }
-        String header = headers.getFirst();
-        int parameters = header.indexOf(';');
-        String type = (parameters < 0 ? header : header.substring(0, parameters)).strip().toLowerCase(Locale.ENGLISH);
-        return type.equals(MediaType.APPLICATION_JSON)
-            || type.startsWith("application/") && type.endsWith("+json");
+        return JsonMediaType.isJson(headers.getFirst().strip());
     }
 
     /**

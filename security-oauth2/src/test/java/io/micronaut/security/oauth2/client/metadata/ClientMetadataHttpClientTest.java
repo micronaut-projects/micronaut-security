@@ -145,7 +145,8 @@ class ClientMetadataHttpClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"text/html", "text/plain", "application/json-seq", "application/xml", "text/vnd.x+json", "application/x-json", "nonsense", ""})
+    @ValueSource(strings = {"text/html", "text/plain", "application/json-seq", "application/xml", "text/vnd.x+json", "application/x-json", "nonsense", "",
+        "application/x, text/y+json", "application/json, text/html", "text/html, application/json", "application/json,application/json"})
     void rejectsContentTypesWhichAreNotJson(String contentType, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(contentTypeClientId(server, contentType))).block());
@@ -153,7 +154,8 @@ class ClientMetadataHttpClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"application/json", "application/json; charset=utf-8", "Application/JSON", "application/client-metadata+json"})
+    @ValueSource(strings = {"application/json", "application/json; charset=utf-8", "Application/JSON", "application/client-metadata+json",
+        "application/json; profile=\"a,b\""})
     void acceptsJsonContentTypes(String contentType, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         String clientId = contentTypeClientId(server, contentType);
         ClientMetadata metadata = Mono.from(client.clientMetadata(clientId)).block();

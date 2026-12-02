@@ -37,7 +37,8 @@ import org.reactivestreams.Publisher;
  *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
  *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed (Section 6).</li>
- *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json} (Section 4).</li>
+ *     <li>The status is 200, and the response has one {@code Content-Type} field whose value is one media type,
+ *     {@code application/json} or {@code application/*+json}, parsed with the grammar of RFC 9110 (Section 4).</li>
  *     <li>The properties of the document have the JSON type they are defined with.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison (Section 4).</li>
  *     <li>An inline {@code jwks} is a JWK Set: an object with a {@code keys} array of objects, each with a string
