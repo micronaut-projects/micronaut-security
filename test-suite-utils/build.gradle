@@ -8,6 +8,7 @@ plugins {
 dependencies {
     compileOnly(mn.micronaut.inject.groovy)
     implementation(mnTest.micronaut.test.spock)
+    // Only TurkishLocaleExtension needs it; modules using that extension already have JUnit Jupiter on their test classpath
     compileOnly(mnTest.junit.jupiter.api)
     implementation(mn.micronaut.http.server.netty)
     implementation(mn.micronaut.http.client)
