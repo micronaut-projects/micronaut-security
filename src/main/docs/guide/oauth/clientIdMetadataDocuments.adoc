@@ -60,6 +60,7 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |`PRIVATE_KEY` |A key of `jwks` contains private key material.
 |`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`.
 |`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
+|`NONE_SIGNING_ALG` |The `token_endpoint_auth_signing_alg` is `none`.
 |===
 
 `getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`. The draft asks you not to discard metadata you cached on a transient failure; a status such as 503 or 429 is one you can positively identify:

@@ -32,7 +32,7 @@ final class ClientMetadataTypes {
 
     private static final List<String> STRINGS = List.of("client_id", "client_name", "client_uri",
         "logo_uri", "scope", "tos_uri", "policy_uri", "jwks_uri", "software_id", "software_version",
-        "software_statement");
+        "software_statement", "token_endpoint_auth_signing_alg");
     private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts");
 
     /**

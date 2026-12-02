@@ -22,6 +22,7 @@ import reactor.core.publisher.Mono;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -131,6 +132,8 @@ class SharedSecretsTest {
     @Test
     void findsSharedSecretsInTheMetadata() {
         assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethod("client_secret_basic").build()));
+        assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(List.of("none", "client_secret_jwt")).build()));
+        assertFalse(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(Arrays.asList("none", null, "private_key_jwt")).build()));
         assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().jwks(Map.of("keys", List.of(Map.of("kty", "EC"), Map.of("kty", "oct")))).build()));
         assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(List.of("none", "client_secret_post")).build()));
         assertFalse(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(List.of("none", "private_key_jwt")).build()));
@@ -149,10 +152,11 @@ class SharedSecretsTest {
         JsonNode secretJson = json(jsonMapper, "\"client_id\":\"" + clientId + "\",\"token_endpoint_auth_method\":\"client_secret_basic\"");
         ClientMetadata clean = ClientMetadata.builder().clientId(clientId).tokenEndpointAuthMethod("none").build();
         ClientMetadata method = ClientMetadata.builder().clientId(clientId).tokenEndpointAuthMethod("client_secret_basic").build();
+        ClientMetadata methods = ClientMetadata.builder().clientId(clientId).tokenEndpointAuthMethodsSupported(List.of("client_secret_post")).build();
         ClientMetadata key = ClientMetadata.builder().clientId(clientId).jwks(Map.of("keys", List.of(Map.of("kty", "oct")))).build();
 
         assertEquals(clean, fetch(clientId, cleanJson, clean));
-        for (ClientMetadata metadata : List.of(method, key)) {
+        for (ClientMetadata metadata : List.of(method, methods, key)) {
             assertEquals(Reason.SHARED_SECRET, assertThrows(InvalidClientMetadataException.class, () -> fetch(clientId, cleanJson, metadata)).getReason());
         }
         assertEquals(Reason.SHARED_SECRET, assertThrows(InvalidClientMetadataException.class, () -> fetch(clientId, secretJson, clean)).getReason());

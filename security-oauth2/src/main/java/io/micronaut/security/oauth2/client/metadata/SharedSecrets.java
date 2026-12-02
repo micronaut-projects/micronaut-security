@@ -20,6 +20,7 @@ import io.micronaut.json.tree.JsonNode;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -70,13 +71,16 @@ final class SharedSecrets {
      */
     static boolean isPresent(ClientMetadata metadata) {
         return isForbiddenMethod(metadata.tokenEndpointAuthMethod())
-            || metadata.tokenEndpointAuthMethodsSupported() != null
-                && metadata.tokenEndpointAuthMethodsSupported().stream().anyMatch(SharedSecrets::isForbiddenMethod)
+            || hasForbiddenMethod(metadata.tokenEndpointAuthMethodsSupported())
             || metadata.jwks() != null && hasSymmetricKey(metadata.jwks());
     }
 
     private static boolean isForbiddenMethod(@Nullable String method) {
         return method != null && method.startsWith(METHOD_PREFIX);
+    }
+
+    private static boolean hasForbiddenMethod(@Nullable List<@Nullable String> methods) {
+        return methods != null && methods.stream().anyMatch(SharedSecrets::isForbiddenMethod);
     }
 
     private static boolean hasForbiddenMethod(@Nullable JsonNode methods) {

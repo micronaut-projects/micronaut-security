@@ -276,6 +276,10 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             throw new InvalidClientMetadataException(Reason.INCONSISTENT_AUTH_METHODS,
                 "The token_endpoint_auth_method of the client metadata document must be one of its token_endpoint_auth_methods_supported");
         }
+        if (isNone(metadata.tokenEndpointAuthSigningAlg())) {
+            throw new InvalidClientMetadataException(Reason.NONE_SIGNING_ALG,
+                "The token_endpoint_auth_signing_alg of the client metadata document must not be none");
+        }
         return metadata;
     }
 
@@ -313,6 +317,13 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      */
     private static boolean isConsistent(@Nullable String method, @Nullable List<@Nullable String> methodsSupported) {
         return method == null || methodsSupported == null || methodsSupported.contains(method);
+    }
+
+    /**
+     * Compared ignoring case, as no JWS algorithm is named {@code none} in another case.
+     */
+    private static boolean isNone(@Nullable String signingAlg) {
+        return "none".equalsIgnoreCase(signingAlg);
     }
 
     private static Throwable mapError(Throwable e) {

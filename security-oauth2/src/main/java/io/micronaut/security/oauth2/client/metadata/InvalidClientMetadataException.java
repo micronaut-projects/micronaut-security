@@ -19,7 +19,7 @@ import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Signalled when the client metadata document of a client identifier cannot be used. The message never contains the
+ * Signaled when the client metadata document of a client identifier cannot be used. The message never contains the
  * client identifier, an address, or values read from the document, so it is safe to log. The cause may contain them, and
  * text chosen by the host, with line breaks.
  *
@@ -182,6 +182,11 @@ public final class InvalidClientMetadataException extends RuntimeException {
          * The {@code token_endpoint_auth_method} of the client metadata document is not one of its
          * {@code token_endpoint_auth_methods_supported}.
          */
-        INCONSISTENT_AUTH_METHODS
+        INCONSISTENT_AUTH_METHODS,
+
+        /**
+         * The {@code token_endpoint_auth_signing_alg} of the client metadata document is {@code none}.
+         */
+        NONE_SIGNING_ALG
     }
 }

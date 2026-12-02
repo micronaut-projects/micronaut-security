@@ -19,7 +19,8 @@ class ClientMetadataTypesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"client_id", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
-        "policy_uri", "jwks_uri", "software_id", "software_version", "software_statement"})
+        "policy_uri", "jwks_uri", "software_id", "software_version", "software_statement",
+        "token_endpoint_auth_signing_alg"})
     void stringPropertiesMustBeStrings(String property, JsonMapper jsonMapper) throws IOException {
         assertTypes(jsonMapper, property, List.of("\"text\"", "null"), List.of("1", "true", "[\"text\"]", "{}"));
     }

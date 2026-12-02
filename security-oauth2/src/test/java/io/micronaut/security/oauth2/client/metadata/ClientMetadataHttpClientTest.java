@@ -386,6 +386,56 @@ class ClientMetadataHttpClientTest {
     }
 
     /**
+     * The JWS algorithm none is never acceptable for client authentication, whatever its case.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"token_endpoint_auth_signing_alg\":\"none\"",
+        "\"token_endpoint_auth_signing_alg\":\"None\"",
+        "\"token_endpoint_auth_signing_alg\":\"NONE\""
+    })
+    void rejectsTheNoneSigningAlg(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.NONE_SIGNING_ALG, e.getReason());
+            assertEquals("The token_endpoint_auth_signing_alg of the client metadata document must not be none", e.getMessage());
+            assertNull(e.getCause());
+            assertNull(e.getDocumentClientId());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "",
+        "\"token_endpoint_auth_signing_alg\":null",
+        "\"token_endpoint_auth_signing_alg\":\"RS256\"",
+        "\"token_endpoint_auth_signing_alg\":\"ES256\"",
+        "\"token_endpoint_auth_signing_alg\":\"none \"",
+        "\"token_endpoint_auth_signing_alg\":\"\""
+    })
+    void returnsTheSigningAlg(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        String expected = properties.contains(":\"") ? properties.substring(properties.indexOf(":\"") + 2, properties.length() - 1) : null;
+        assertEquals(expected, Mono.from(client.clientMetadata(clientId)).block().tokenEndpointAuthSigningAlg());
+        assertEquals(expected, blockingClient.clientMetadata(clientId).tokenEndpointAuthSigningAlg());
+    }
+
+    /**
+     * A shared secret is reported before an inconsistent method, which is reported before the none signing algorithm.
+     */
+    @Test
+    void checksSharedSecretsBeforeTheAuthenticationMethods(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        String sharedSecret = documentClientId(server,
+            "\"token_endpoint_auth_method\":\"client_secret_basic\",\"token_endpoint_auth_methods_supported\":[\"none\"],\"token_endpoint_auth_signing_alg\":\"none\"");
+        assertEquals(Reason.SHARED_SECRET, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(sharedSecret)).block()).getReason());
+        String both = documentClientId(server,
+            "\"token_endpoint_auth_method\":\"private_key_jwt\",\"token_endpoint_auth_methods_supported\":[\"none\"],\"token_endpoint_auth_signing_alg\":\"none\"");
+        assertEquals(Reason.INCONSISTENT_AUTH_METHODS, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(both)).block()).getReason());
+    }
+
+    /**
      * A document with another client_id says nothing about the client, and one with wrong types is not read.
      */
     @Test

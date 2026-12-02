@@ -39,6 +39,7 @@ class ClientMetadataTest {
         List.of("https://client.example.org/callback", "https://client.example.org/callback2"),
         "client_secret_basic",
         List.of("client_secret_basic", "private_key_jwt"),
+        "RS256",
         List.of("authorization_code", "refresh_token"),
         List.of("code"),
         "My Example Client",
@@ -62,6 +63,7 @@ class ClientMetadataTest {
             "https://client.example.org/callback2"],
           "token_endpoint_auth_method": "client_secret_basic",
           "token_endpoint_auth_methods_supported": ["client_secret_basic", "private_key_jwt"],
+          "token_endpoint_auth_signing_alg": "RS256",
           "grant_types": ["authorization_code", "refresh_token"],
           "response_types": ["code"],
           "client_name": "My Example Client",
@@ -93,6 +95,7 @@ class ClientMetadataTest {
             "redirectUris",
             "tokenEndpointAuthMethod",
             "tokenEndpointAuthMethodsSupported",
+            "tokenEndpointAuthSigningAlg",
             "grantTypes",
             "responseTypes",
             "clientName",
@@ -114,6 +117,7 @@ class ClientMetadataTest {
             ALL_PROPERTIES.redirectUris(),
             ALL_PROPERTIES.tokenEndpointAuthMethod(),
             ALL_PROPERTIES.tokenEndpointAuthMethodsSupported(),
+            ALL_PROPERTIES.tokenEndpointAuthSigningAlg(),
             ALL_PROPERTIES.grantTypes(),
             ALL_PROPERTIES.responseTypes(),
             ALL_PROPERTIES.clientName(),
@@ -138,6 +142,7 @@ class ClientMetadataTest {
             .redirectUris(ALL_PROPERTIES.redirectUris())
             .tokenEndpointAuthMethod(ALL_PROPERTIES.tokenEndpointAuthMethod())
             .tokenEndpointAuthMethodsSupported(ALL_PROPERTIES.tokenEndpointAuthMethodsSupported())
+            .tokenEndpointAuthSigningAlg(ALL_PROPERTIES.tokenEndpointAuthSigningAlg())
             .grantTypes(ALL_PROPERTIES.grantTypes())
             .responseTypes(ALL_PROPERTIES.responseTypes())
             .clientName(ALL_PROPERTIES.clientName())
@@ -158,7 +163,7 @@ class ClientMetadataTest {
 
     @Test
     void builderLeavesUnsetPropertiesNull() {
-        assertEquals(new ClientMetadata(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null),
+        assertEquals(new ClientMetadata(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null),
             ClientMetadata.builder().build());
     }
 
@@ -225,6 +230,8 @@ class ClientMetadataTest {
         assertEquals("My Example Client", metadata.clientName());
         assertNull(metadata.clientId());
         assertNull(metadata.tokenEndpointAuthMethod());
+        assertNull(metadata.tokenEndpointAuthMethodsSupported());
+        assertNull(metadata.tokenEndpointAuthSigningAlg());
         assertNull(metadata.grantTypes());
         assertNull(metadata.responseTypes());
         assertNull(metadata.clientUri());

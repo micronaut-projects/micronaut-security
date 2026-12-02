@@ -51,6 +51,8 @@ import org.reactivestreams.Publisher;
  *     (Section 4.1).</li>
  *     <li>When the document has both {@code token_endpoint_auth_method} and {@code token_endpoint_auth_methods_supported},
  *     the method is one of the methods supported (Section 5).</li>
+ *     <li>{@code token_endpoint_auth_signing_alg} is not {@code none}, in any case (Section 2 of OpenID Connect Dynamic
+ *     Client Registration 1.0).</li>
  *     <li>The document contains no shared secret, as Section 4.1 of the draft requires: no {@code client_secret} or
  *     {@code client_secret_expires_at}, whatever their value, no symmetric ({@code oct}) key in {@code jwks}, and neither
  *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
@@ -89,7 +91,8 @@ import org.reactivestreams.Publisher;
  *     and responses apply too.</li>
  *     <li>Choosing the authentication method. A document with neither {@code token_endpoint_auth_method} nor
  *     {@code token_endpoint_auth_methods_supported} must not be read as {@code client_secret_basic}, the default of RFC
- *     7591: Section 5 of the draft requires {@code none}.</li>
+ *     7591: Section 5 of the draft requires {@code none}. Rejecting client assertions not signed with
+ *     {@code token_endpoint_auth_signing_alg} is left to the caller too.</li>
  *     <li>Verifying the {@code software_statement}, which {@link ClientMetadata#softwareStatement()} returns as it is in the
  *     document, neither verified nor decoded, and applying the restrictions of Section 4.1 to its claims (Section 4.3).</li>
  *     <li>The contents of the document at {@code jwks_uri}, which Section 4.1 of the draft also restricts, and requiring
