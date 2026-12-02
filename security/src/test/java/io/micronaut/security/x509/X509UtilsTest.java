@@ -27,7 +27,11 @@ class X509UtilsTest {
     @ValueSource(strings = {
             X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX,
             "OU=(.*?)(?:,|$)",
-            "CN=([^,]+)(?:,|$)"
+            "CN=([^,]+)(?:,|$)",
+            "CN=(?<name>[^,]+)",
+            "(?i)CN=([^,]+)(?=,|$)",
+            "CN\\(=(.*?)(?:,|$)",
+            "CN=([^(,]+)"
     })
     void regexWithExactlyOneCapturingGroupIsCompiled(String regex) {
         Pattern pattern = X509Utils.compileSubjectDnRegex(regex);
@@ -50,7 +54,9 @@ class X509UtilsTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "CN=.*?(?:,|$)",
-            ""
+            "",
+            "[(]CN=.*",
+            "CN\\(.*\\)"
     })
     void regexWithoutCapturingGroupIsRejectedWithAHintToAddOne(String regex) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
