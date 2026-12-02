@@ -51,7 +51,8 @@ class ClientMetadataTest {
         "https://client.example.org/my_public_keys.jwks",
         JWKS,
         "4NRB1-0XZABZI9E6-5SM3R",
-        "2.0.1");
+        "2.0.1",
+        "eyJhbGciOiJFUzI1NiJ9.eyJzb2Z0d2FyZV9pZCI6IjROUkIxIn0.c2lnbmF0dXJl");
 
     static final String ALL_PROPERTIES_JSON = """
         {
@@ -78,7 +79,8 @@ class ClientMetadataTest {
             "n": "nj3YJwsLUFl9BmpAbkOswCNVx17Eh9wMO-_AReZwBqfaWFcfGHrZXsIV2VMCNVNU8Tpb4obUaSXcRcQ-VMsfQPJm9IzgtRdAY8NN8Xb7PEcYyklBjvTtuPbpzIaqyiUepzUXNDFuAOOkrIol3WmflPUUgMKULBN0EUd1fpOD70pRM0rlp_gg_WNUKoW1V-3keYUJoXH9NztEDm_D2MQXj9eGOJJ8yPgGL8PAZMLe2R7jb9TxOCPDED7tY_TU4nFPlxptw59A42mldEmViXsKQt60s1SLboazxFKveqXC_jpLUt22OC6GUG63p-REw-ZOr3r845z50wMuzifQrMI9bQ"
           }]},
           "software_id": "4NRB1-0XZABZI9E6-5SM3R",
-          "software_version": "2.0.1"
+          "software_version": "2.0.1",
+          "software_statement": "eyJhbGciOiJFUzI1NiJ9.eyJzb2Z0d2FyZV9pZCI6IjROUkIxIn0.c2lnbmF0dXJl"
         }
         """;
 
@@ -103,7 +105,8 @@ class ClientMetadataTest {
             "jwksUri",
             "jwks",
             "softwareId",
-            "softwareVersion"
+            "softwareVersion",
+            "softwareStatement"
         ), introspection.getBeanProperties().stream().map(BeanProperty::getName).toList());
 
         ClientMetadata metadata = introspection.instantiate(
@@ -123,7 +126,8 @@ class ClientMetadataTest {
             ALL_PROPERTIES.jwksUri(),
             ALL_PROPERTIES.jwks(),
             ALL_PROPERTIES.softwareId(),
-            ALL_PROPERTIES.softwareVersion());
+            ALL_PROPERTIES.softwareVersion(),
+            ALL_PROPERTIES.softwareStatement());
         assertEquals(ALL_PROPERTIES, metadata);
     }
 
@@ -147,13 +151,14 @@ class ClientMetadataTest {
             .jwks(ALL_PROPERTIES.jwks())
             .softwareId(ALL_PROPERTIES.softwareId())
             .softwareVersion(ALL_PROPERTIES.softwareVersion())
+            .softwareStatement(ALL_PROPERTIES.softwareStatement())
             .build();
         assertEquals(ALL_PROPERTIES, built);
     }
 
     @Test
     void builderLeavesUnsetPropertiesNull() {
-        assertEquals(new ClientMetadata(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null),
+        assertEquals(new ClientMetadata(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null),
             ClientMetadata.builder().build());
     }
 
@@ -232,5 +237,6 @@ class ClientMetadataTest {
         assertNull(metadata.jwks());
         assertNull(metadata.softwareId());
         assertNull(metadata.softwareVersion());
+        assertNull(metadata.softwareStatement());
     }
 }

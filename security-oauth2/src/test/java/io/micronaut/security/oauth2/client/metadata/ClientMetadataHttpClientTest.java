@@ -299,6 +299,20 @@ class ClientMetadataHttpClientTest {
     }
 
     /**
+     * Section 4.3 of the draft: the caller verifies the software statement, so it gets it as it is in the document.
+     */
+    @Test
+    void returnsTheSoftwareStatementUnverified(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String statement = "eyJhbGciOiJub25lIn0.eyJjbGllbnRfc2VjcmV0IjoieCJ9.";
+        String clientId = documentClientId(server, "\"software_statement\":\"" + statement + "\"");
+        assertEquals(statement, Mono.from(client.clientMetadata(clientId)).block().softwareStatement());
+        assertEquals(statement, blockingClient.clientMetadata(clientId).softwareStatement());
+        assertNull(Mono.from(client.clientMetadata(documentClientId(server, ""))).block().softwareStatement());
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(documentClientId(server, "\"software_statement\":{}"))).block()).getReason());
+    }
+
+    /**
      * Section 5 of the draft: an explicit null is not an omission, for which the method is none.
      */
     @ParameterizedTest

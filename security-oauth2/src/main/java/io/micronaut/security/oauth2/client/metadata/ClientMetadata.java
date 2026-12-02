@@ -47,6 +47,7 @@ import java.util.Map;
  * @param jwks Client's JSON Web Key Set document value, which contains the client's public keys. It must not be present together with {@code jwks_uri}.
  * @param softwareId A unique identifier string assigned by the client developer or software publisher used by registration endpoints to identify the client software to be dynamically registered.
  * @param softwareVersion A version identifier string for the client software identified by {@code software_id}.
+ * @param softwareStatement A software statement, a signed JWT that asserts client metadata values (RFC 7591, Section 2.3), as it appears in the document. It is not verified or decoded: verify its signature and issuer before trusting it, and apply the restrictions of Section 4.1 of the OAuth Client ID Metadata Document draft, such as no shared secret, to its claims (Section 4.3).
  * @since 5.6.0
  */
 @Serdeable
@@ -115,7 +116,11 @@ public record ClientMetadata(
 
     @JsonProperty("software_version")
     @Nullable
-    String softwareVersion
+    String softwareVersion,
+
+    @JsonProperty("software_statement")
+    @Nullable
+    String softwareStatement
 ) {
     /**
      * Creates a new builder.
@@ -147,6 +152,7 @@ public record ClientMetadata(
         private @Nullable Map<String, @Nullable Object> jwks;
         private @Nullable String softwareId;
         private @Nullable String softwareVersion;
+        private @Nullable String softwareStatement;
 
         private Builder() {
         }
@@ -305,6 +311,15 @@ public record ClientMetadata(
         }
 
         /**
+         * @param softwareStatement See {@link ClientMetadata#softwareStatement()}.
+         * @return The builder
+         */
+        public Builder softwareStatement(@Nullable String softwareStatement) {
+            this.softwareStatement = softwareStatement;
+            return this;
+        }
+
+        /**
          * @return The client metadata
          */
         public ClientMetadata build() {
@@ -325,7 +340,8 @@ public record ClientMetadata(
                 jwksUri,
                 jwks,
                 softwareId,
-                softwareVersion);
+                softwareVersion,
+                softwareStatement);
         }
     }
 }
