@@ -55,11 +55,15 @@ final class KeyMaterial {
 
     /**
      * @param document A document whose types {@link ClientMetadataTypes} checked
-     * @return Whether a key of {@code jwks} has private key material
+     * @return Whether a key of {@code jwks}, or of a language-tagged variant of it such as {@code jwks#fr} (see
+     * {@link PropertyVariants}), has private key material
      */
     static boolean hasPrivateKey(JsonNode document) {
-        JsonNode jwks = document.get(JWKS);
-        JsonNode keys = jwks == null || !jwks.isObject() ? null : jwks.get(KEYS);
+        return PropertyVariants.values(document, JWKS).stream().anyMatch(KeyMaterial::hasPrivateKeyInJwkSet);
+    }
+
+    private static boolean hasPrivateKeyInJwkSet(JsonNode jwks) {
+        JsonNode keys = jwks.isObject() ? jwks.get(KEYS) : null;
         if (keys != null && keys.isArray()) {
             for (JsonNode key : keys.values()) {
                 if (key.isObject() && PRIVATE_MEMBERS.stream().anyMatch(member -> key.get(member) != null)) {

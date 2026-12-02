@@ -54,13 +54,14 @@ final class SharedSecrets {
 
     /**
      * @param document A document whose types {@link ClientMetadataTypes} checked
-     * @return Whether the document has a shared secret or an authentication method based on one
+     * @return Whether the document has a shared secret or an authentication method based on one, also in a language-tagged
+     * variant of a property, such as {@code client_secret#fr} (see {@link PropertyVariants})
      */
     static boolean isPresent(JsonNode document) {
-        return FORBIDDEN_PROPERTIES.stream().anyMatch(property -> document.get(property) != null)
-            || isForbiddenMethod(string(document.get(METHOD)))
-            || hasForbiddenMethod(document.get(METHODS))
-            || hasSymmetricKey(document.get(JWKS));
+        return FORBIDDEN_PROPERTIES.stream().anyMatch(property -> !PropertyVariants.values(document, property).isEmpty())
+            || PropertyVariants.values(document, METHOD).stream().anyMatch(method -> isForbiddenMethod(string(method)))
+            || PropertyVariants.values(document, METHODS).stream().anyMatch(SharedSecrets::hasForbiddenMethod)
+            || PropertyVariants.values(document, JWKS).stream().anyMatch(SharedSecrets::hasSymmetricKey);
     }
 
     /**

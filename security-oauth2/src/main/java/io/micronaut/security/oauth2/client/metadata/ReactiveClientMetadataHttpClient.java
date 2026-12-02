@@ -56,6 +56,10 @@ import org.reactivestreams.Publisher;
  *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
  *     shared secret ({@code client_secret_basic}, {@code client_secret_post}, {@code client_secret_jwt}, or any other
  *     which starts with {@code client_secret_}). Methods are case-sensitive, and other unknown methods are accepted.</li>
+ *     <li>A language-tagged variant (RFC 7591, Section 2.2) of a property these checks look at, such as
+ *     {@code client_secret#fr}, {@code token_endpoint_auth_method#fr} or {@code jwks#fr}, is checked like the property,
+ *     although RFC 7591 tags only human-readable values. These checks run on the document before it is read as
+ *     {@link ClientMetadata}, which drops the properties it does not model.</li>
  *     <li>The document is at most 64 KiB. Compressed responses are not decompressed.</li>
  *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,
  *     and idle connections are closed after at most 5 seconds. A stricter setting of the default HTTP client

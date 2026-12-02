@@ -7,6 +7,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpVersionSelection;
 import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.json.JsonMapper;
+import io.micronaut.json.tree.JsonNode;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
@@ -16,6 +17,7 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.netty.DefaultHttpClient;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -25,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.time.Duration;
@@ -216,6 +219,50 @@ class DefaultReactiveClientMetadataHttpClientTest {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata("https://example.org/client-metadata")).block(Duration.ofSeconds(10)));
         assertEquals(InvalidClientMetadataException.Reason.UNREACHABLE, e.getReason());
+    }
+
+    /**
+     * The document is checked before it is read as metadata, so that a failure to read it does not hide why it is rejected.
+     */
+    @Test
+    void checksTheDocumentBeforeReadingTheMetadata() throws IOException {
+        JsonMapper jsonMapper = JsonMapper.createDefault();
+        String clientId = "https://example.org/client-metadata";
+        JsonNode clean = jsonMapper.readValue("{\"client_id\":\"" + clientId + "\"}", JsonNode.class);
+        JsonNode secret = jsonMapper.readValue("{\"client_id\":\"" + clientId + "\",\"client_secret#fr\":\"fixture\"}", JsonNode.class);
+        JsonNode privateKey = jsonMapper.readValue("{\"client_id\":\"" + clientId + "\",\"jwks\":{\"keys\":[{\"kty\":\"EC\",\"d\":\"x\"}]}}", JsonNode.class);
+        JsonNode other = jsonMapper.readValue("{\"client_id\":\"https://example.org/other\"}", JsonNode.class);
+        JsonNode missing = jsonMapper.readValue("{\"client_id\":null}", JsonNode.class);
+        IOException unreadable = new IOException("fixture");
+        assertEquals(InvalidClientMetadataException.Reason.SHARED_SECRET, reason(clientId, secret, null, unreadable));
+        assertEquals(InvalidClientMetadataException.Reason.PRIVATE_KEY, reason(clientId, privateKey, null, unreadable));
+        assertEquals(InvalidClientMetadataException.Reason.CLIENT_ID_MISMATCH, reason(clientId, other, null, unreadable));
+        assertEquals(InvalidClientMetadataException.Reason.MISSING_CLIENT_ID, reason(clientId, missing, null, unreadable));
+        assertEquals(InvalidClientMetadataException.Reason.UNREADABLE_DOCUMENT, reason(clientId, clean, null, unreadable));
+        assertEquals(InvalidClientMetadataException.Reason.UNREADABLE_DOCUMENT, reason(clientId, clean, null, new IllegalStateException("fixture")));
+        assertEquals(InvalidClientMetadataException.Reason.UNREADABLE_DOCUMENT, reason(clientId, clean, null, null));
+    }
+
+    /**
+     * A reader which takes another one of the values of a repeated client_id for the document than for the metadata.
+     */
+    @Test
+    void checksTheClientIdOfTheMetadata() throws IOException {
+        JsonMapper jsonMapper = JsonMapper.createDefault();
+        String clientId = "https://example.org/client-metadata";
+        JsonNode clean = jsonMapper.readValue("{\"client_id\":\"" + clientId + "\"}", JsonNode.class);
+        InvalidClientMetadataException mismatch = assertThrows(InvalidClientMetadataException.class,
+            () -> SharedSecretsTest.fetch(clientId, clean, ClientMetadata.builder().clientId("https://example.org/other").build()));
+        assertEquals(InvalidClientMetadataException.Reason.CLIENT_ID_MISMATCH, mismatch.getReason());
+        assertEquals("https://example.org/other", mismatch.getDocumentClientId());
+        assertEquals(InvalidClientMetadataException.Reason.MISSING_CLIENT_ID, assertThrows(InvalidClientMetadataException.class,
+            () -> SharedSecretsTest.fetch(clientId, clean, ClientMetadata.builder().build())).getReason());
+    }
+
+    private static InvalidClientMetadataException.Reason reason(String clientId, JsonNode json, @Nullable ClientMetadata metadata, @Nullable Exception error) {
+        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class, () -> SharedSecretsTest.fetch(clientId, json, metadata, error));
+        assertNull(e.getCause());
+        return e.getReason();
     }
 
     @ParameterizedTest

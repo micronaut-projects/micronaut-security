@@ -277,6 +277,30 @@ class ClientMetadataHttpClientTest {
         assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
     }
 
+    /**
+     * RFC 7591, Section 2.2: a language-tagged variant is checked like the property.
+     */
+    @Test
+    void rejectsAPrivateKeyInALanguageTaggedVariant(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks#fr\":{\"keys\":[" + PUBLIC_RSA_KEY.replace("}", ",\"d\":\"x\"}") + "]}");
+        assertEquals(Reason.PRIVATE_KEY, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
+        assertEquals(Reason.PRIVATE_KEY, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
+    }
+
+    /**
+     * RFC 7591, Section 2.2: the language-tagged values are dropped, and the values without a tag are returned.
+     */
+    @Test
+    void dropsLanguageTaggedValues(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"client_name#fr\":\"Mon client\",\"client_name\":\"My client\",\"tos_uri#ja-Jpan-JP\":\"https://example.org/ja\",\"client_uri#fr\":1");
+        for (ClientMetadata metadata : List.of(Mono.from(client.clientMetadata(clientId)).block(), blockingClient.clientMetadata(clientId))) {
+            assertEquals(clientId, metadata.clientId());
+            assertEquals("My client", metadata.clientName());
+            assertNull(metadata.tosUri());
+            assertNull(metadata.clientUri());
+        }
+    }
+
     @Test
     void rejectsBothJwksAndJwksUri(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
         String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":\"https://example.org/jwks\"");

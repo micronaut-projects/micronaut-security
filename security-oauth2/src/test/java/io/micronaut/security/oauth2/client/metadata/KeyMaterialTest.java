@@ -96,6 +96,19 @@ class KeyMaterialTest {
         }
     }
 
+    /**
+     * RFC 7591, Section 2.2: a language-tagged variant is checked like the property, although only human-readable values
+     * have them. The metadata drops it.
+     */
+    @Test
+    void findsPrivateKeyMaterialInALanguageTaggedVariant(JsonMapper jsonMapper) throws IOException {
+        String properties = "\"jwks#fr\":{\"keys\":[{\"kty\":\"EC\",\"d\":\"x\"}]}";
+        assertTrue(KeyMaterial.hasPrivateKey(json(jsonMapper, properties)));
+        assertFalse(KeyMaterial.hasPrivateKey(metadata(jsonMapper, properties)));
+        assertTrue(KeyMaterial.hasPrivateKey(json(jsonMapper, "\"jwks\":{\"keys\":[{\"kty\":\"EC\"}]}," + properties)));
+        assertFalse(KeyMaterial.hasPrivateKey(json(jsonMapper, "\"jwks#fr\":{\"keys\":[{\"kty\":\"EC\"}]},\"jwks#de\":null,\"jwksx\":{\"keys\":[{\"d\":\"x\"}]}")));
+    }
+
     @Test
     void findsBothKeySources(JsonMapper jsonMapper) throws IOException {
         String both = "\"jwks\":{\"keys\":[]},\"jwks_uri\":\"https://example.org/jwks\"";

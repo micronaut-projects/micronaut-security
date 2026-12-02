@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.oauth2.client.metadata;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.serde.annotation.Serdeable;
@@ -27,8 +28,12 @@ import java.util.Map;
  * Client Metadata as defined in RFC 7591, OAuth 2.0 Dynamic Client Registration Protocol, plus the {@code client_id}
  * property that a client metadata document published at the client identifier URL contains.
  * All the fields are optional. The elements of the arrays and the values of the JWK Set may be {@code null}, as they may be in the JSON document.
+ * Properties it does not model are ignored when it is read, whatever {@code micronaut.serde.deserialization.ignore-unknown}
+ * is set to: extension properties, and the language-tagged values of RFC 7591 Section 2.2, such as {@code client_name#fr},
+ * which are dropped. {@code clientName} and the other human-readable fields are the values without a language tag.
  *
  * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2">RFC 7591 Section 2. Client Metadata</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc7591#section-2.2">RFC 7591 Section 2.2. Human-Readable Client Metadata</a>
  * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03">OAuth Client ID Metadata Document, draft 03</a>
  * @param clientId The client identifier. In a client metadata document it is the URL the document is published at, as defined by the OAuth Client ID Metadata Document draft. It is not one of the RFC 7591 Section 2 fields.
  * @param redirectUris Array of redirection URI strings for use in redirect-based flows such as the authorization code and implicit flows.
@@ -52,6 +57,7 @@ import java.util.Map;
  */
 @Serdeable
 @Experimental
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record ClientMetadata(
     @JsonProperty("client_id")
     @Nullable

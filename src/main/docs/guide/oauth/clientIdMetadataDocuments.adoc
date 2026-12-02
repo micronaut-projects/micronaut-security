@@ -12,6 +12,7 @@ snippet::io.micronaut.security.docs.clientmetadata.ClientMetadataDocsTest[tags="
 
 - `tokenEndpointAuthMethodsSupported()` returns the client authentication methods the client supports. When a document has neither it nor `tokenEndpointAuthMethod()`, the method is `none`: the `client_secret_basic` default of RFC 7591 does not apply to client metadata documents.
 - `softwareStatement()` returns the `software_statement` exactly as it appears in the document. It is neither verified nor decoded: verify its signature and issuer before you trust it, and apply the restrictions of the draft, such as no shared secret, to its claims.
+- Properties the record does not model are ignored when a document is read, whatever `micronaut.serde.deserialization.ignore-unknown` is set to: extension properties, and the language-tagged values of https://www.rfc-editor.org/rfc/rfc7591#section-2.2[RFC 7591, Section 2.2], such as `client_name#fr`, which are dropped. `clientName()` and the other human-readable components return the values without a language tag.
 
 == Fetching a document
 

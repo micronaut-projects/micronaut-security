@@ -114,6 +114,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     private static final Logger LOG = LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
     private static final int REDIRECTION_MIN = 300;
     private static final int REDIRECTION_MAX = 399;
+    private static final String CLIENT_ID = "client_id";
 
     private final RecyclingHttpClient httpClient;
     private final JsonMapper jsonMapper;
@@ -216,8 +217,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             .switchIfEmpty(Mono.error(() -> unreachable(null)))
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
-            .flatMap(response -> Mono.fromCallable(() -> readDocument(response)))
-            .flatMap(document -> Mono.fromCallable(() -> validate(clientId, document)));
+            .flatMap(response -> Mono.fromCallable(() -> readMetadata(clientId, response)));
     }
 
     /**
@@ -235,28 +235,40 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     /**
+     * The document is checked before it is read as {@link ClientMetadata}, which drops the properties it does not model.
+     */
+    private ClientMetadata readMetadata(String clientId, HttpResponse<byte[]> response) {
+        byte[] body = readBody(response);
+        JsonNode document = readDocument(body);
+        validate(clientId, document);
+        return validate(clientId, document, readMetadata(body));
+    }
+
+    /**
      * The client identifier is checked first: only its own document says something about the client.
      */
-    private static ClientMetadata validate(String clientId, Document document) {
-        ClientMetadata metadata = document.metadata();
-        if (metadata.clientId() == null) {
-            throw new InvalidClientMetadataException(Reason.MISSING_CLIENT_ID,
-                "The client metadata document has no client_id; it must be equal to the URL the document is published at");
+    private static void validate(String clientId, JsonNode document) {
+        validateClientId(clientId, string(document.get(CLIENT_ID)));
+        if (SharedSecrets.isPresent(document)) {
+            throw sharedSecret();
         }
-        if (!clientId.equals(metadata.clientId())) {
-            throw new InvalidClientMetadataException(Reason.CLIENT_ID_MISMATCH,
-                "The client_id of the client metadata document is not exactly equal to the URL it was fetched from (simple string comparison)",
-                metadata.clientId(), null);
+        if (KeyMaterial.hasPrivateKey(document)) {
+            throw privateKey();
         }
-        if (SharedSecrets.isPresent(document.json()) || SharedSecrets.isPresent(metadata)) {
-            throw new InvalidClientMetadataException(Reason.SHARED_SECRET,
-                "The client metadata document must not contain a shared secret, a symmetric key, or an authentication method based on a shared secret");
+    }
+
+    /**
+     * The checks of the document again, on the values it was read as.
+     */
+    private static ClientMetadata validate(String clientId, JsonNode document, ClientMetadata metadata) {
+        validateClientId(clientId, metadata.clientId());
+        if (SharedSecrets.isPresent(metadata)) {
+            throw sharedSecret();
         }
-        if (KeyMaterial.hasPrivateKey(document.json()) || KeyMaterial.hasPrivateKey(metadata)) {
-            throw new InvalidClientMetadataException(Reason.PRIVATE_KEY,
-                "The client metadata document must not contain private key material");
+        if (KeyMaterial.hasPrivateKey(metadata)) {
+            throw privateKey();
         }
-        if (KeyMaterial.hasBothKeySources(document.json(), metadata)) {
+        if (KeyMaterial.hasBothKeySources(document, metadata)) {
             throw new InvalidClientMetadataException(Reason.CONFLICTING_KEY_SOURCES,
                 "The client metadata document must not have both jwks and jwks_uri");
         }
@@ -265,6 +277,35 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
                 "The token_endpoint_auth_method of the client metadata document must be one of its token_endpoint_auth_methods_supported");
         }
         return metadata;
+    }
+
+    private static void validateClientId(String clientId, @Nullable String documentClientId) {
+        if (documentClientId == null) {
+            throw new InvalidClientMetadataException(Reason.MISSING_CLIENT_ID,
+                "The client metadata document has no client_id; it must be equal to the URL the document is published at");
+        }
+        if (!clientId.equals(documentClientId)) {
+            throw new InvalidClientMetadataException(Reason.CLIENT_ID_MISMATCH,
+                "The client_id of the client metadata document is not exactly equal to the URL it was fetched from (simple string comparison)",
+                documentClientId, null);
+        }
+    }
+
+    private static InvalidClientMetadataException sharedSecret() {
+        return new InvalidClientMetadataException(Reason.SHARED_SECRET,
+            "The client metadata document must not contain a shared secret, a symmetric key, or an authentication method based on a shared secret");
+    }
+
+    private static InvalidClientMetadataException privateKey() {
+        return new InvalidClientMetadataException(Reason.PRIVATE_KEY, "The client metadata document must not contain private key material");
+    }
+
+    /**
+     * @param node A node which {@link ClientMetadataTypes} checked to be a string or {@code null}, or no node
+     * @return The string, or {@code null}
+     */
+    private static @Nullable String string(@Nullable JsonNode node) {
+        return node != null && node.isString() ? node.getStringValue() : null;
     }
 
     /**
@@ -297,7 +338,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             "The client identifier URL responded with the status " + status + "; the status must be 200", null, null, status);
     }
 
-    private Document readDocument(HttpResponse<byte[]> response) {
+    private static byte[] readBody(HttpResponse<byte[]> response) {
         int status = response.code();
         if (status >= REDIRECTION_MIN && status <= REDIRECTION_MAX) {
             throw new InvalidClientMetadataException(Reason.REDIRECT,
@@ -316,22 +357,32 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (body == null) {
             throw new InvalidClientMetadataException(Reason.NO_DOCUMENT, "The client identifier URL returned no client metadata document");
         }
-        return parse(body);
+        return body;
     }
 
-    private Document parse(byte[] body) {
-        if (!SingleJsonObject.isSingleObject(body)) {
-            throw unreadable();
-        }
-        // both read the same object, as nothing but whitespace follows it
-        try {
-            JsonNode json = jsonMapper.readValue(body, JsonNode.class);
-            if (json != null && ClientMetadataTypes.areValid(json)) {
-                // not from the tree, which could narrow the numbers of the JWK Set
-                ClientMetadata metadata = jsonMapper.readValue(body, ClientMetadata.class);
-                if (metadata != null) {
-                    return new Document(json, metadata);
+    /**
+     * The document and the metadata read the same object, as nothing but whitespace follows it.
+     */
+    private JsonNode readDocument(byte[] body) {
+        if (SingleJsonObject.isSingleObject(body)) {
+            try {
+                JsonNode document = jsonMapper.readValue(body, JsonNode.class);
+                if (document != null && ClientMetadataTypes.areValid(document)) {
+                    return document;
                 }
+            } catch (IOException | RuntimeException _) {
+                // not the cause: its message can contain text of the document, such as a secret
+            }
+        }
+        throw unreadable();
+    }
+
+    private ClientMetadata readMetadata(byte[] body) {
+        try {
+            // not from the tree, which could narrow the numbers of the JWK Set
+            ClientMetadata metadata = jsonMapper.readValue(body, ClientMetadata.class);
+            if (metadata != null) {
+                return metadata;
             }
         } catch (IOException | RuntimeException _) {
             // not the cause: its message can contain text of the document, such as a secret
@@ -349,12 +400,5 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             return false;
         }
         return JsonMediaType.isJson(headers.getFirst().strip());
-    }
-
-    /**
-     * @param json The document
-     * @param metadata The metadata read from the document
-     */
-    private record Document(JsonNode json, ClientMetadata metadata) {
     }
 }

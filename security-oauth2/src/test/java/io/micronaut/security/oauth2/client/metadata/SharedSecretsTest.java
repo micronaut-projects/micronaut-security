@@ -13,6 +13,7 @@ import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
@@ -57,7 +58,15 @@ class SharedSecretsTest {
         "\"jwks\":{\"keys\":[{\"kty\":\"oct\",\"k\":\"fixture\"}]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"EC\"},{\"kty\":\"oct\"}]}",
         "\"jwks\":{\"keys\":[],\"keys\":[{\"kty\":\"oct\"}]}",
-        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"kty\":\"oct\"}]}"
+        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"kty\":\"oct\"}]}",
+        // language-tagged variants (RFC 7591, Section 2.2) are checked like the property
+        "\"client_secret#fr\":\"fixture\"",
+        "\"client_secret#\":\"fixture\"",
+        "\"client_secret_expires_at#fr\":0",
+        "\"token_endpoint_auth_method#fr\":\"client_secret_basic\"",
+        "\"token_endpoint_auth_methods_supported#fr\":[\"none\",\"client_secret_post\"]",
+        "\"jwks#fr\":{\"keys\":[{\"kty\":\"oct\"}]}",
+        "\"token_endpoint_auth_method\":\"none\",\"token_endpoint_auth_method#fr\":\"client_secret_jwt\""
     );
 
     static final List<String> ALLOWED = List.of(
@@ -74,6 +83,9 @@ class SharedSecretsTest {
         "\"client_secrets\":\"fixture\"",
         "\"extension\":{\"client_secret\":\"fixture\"}",
         "\"client_name\":\"client_secret\"",
+        "\"client_name#fr\":\"client_secret\",\"tos_uri#fr\":\"https://example.org/fr/tos\"",
+        "\"client_secretary\":\"fixture\",\"jwksfr\":{\"keys\":[{\"kty\":\"oct\"}]}",
+        "\"token_endpoint_auth_method#fr\":\"private_key_jwt\",\"jwks#fr\":{\"keys\":[{\"kty\":\"EC\"}]}",
         "\"jwks\":null",
         "\"jwks\":{\"keys\":[]}",
         "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"use\":\"oct\"},{\"kty\":\"EC\"}]}",
@@ -147,9 +159,21 @@ class SharedSecretsTest {
     }
 
     static ClientMetadata fetch(String clientId, JsonNode json, ClientMetadata metadata) throws IOException {
+        return fetch(clientId, json, metadata, null);
+    }
+
+    /**
+     * @param metadata What the JSON mapper reads the metadata as
+     * @param error What the JSON mapper throws instead, if not {@code null}
+     */
+    static ClientMetadata fetch(String clientId, JsonNode json, @Nullable ClientMetadata metadata, @Nullable Exception error) throws IOException {
         JsonMapper jsonMapper = mock(JsonMapper.class);
         when(jsonMapper.readValue(any(byte[].class), eq(JsonNode.class))).thenReturn(json);
-        when(jsonMapper.readValue(any(byte[].class), eq(ClientMetadata.class))).thenReturn(metadata);
+        if (error == null) {
+            when(jsonMapper.readValue(any(byte[].class), eq(ClientMetadata.class))).thenReturn(metadata);
+        } else {
+            when(jsonMapper.readValue(any(byte[].class), eq(ClientMetadata.class))).thenThrow(error);
+        }
         BeanContext beanContext = mock(BeanContext.class);
         when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenAnswer(invocation -> {
             DefaultHttpClient client = mock(DefaultHttpClient.class);
