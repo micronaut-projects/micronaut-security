@@ -4,6 +4,7 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.exceptions.BeanInstantiationException;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.runtime.server.EmbeddedServer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -35,6 +36,13 @@ class X509SubjectDnRegexValidationTest {
         BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> ApplicationContext.run(EmbeddedServer.class, configuration(regex)).close());
 
         assertConfigurationExceptionNamesPropertyAndValue(e, regex);
+    }
+
+    @Test
+    void applicationContextFailsToStartWithAnEmptySubjectDnRegex() {
+        BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> ApplicationContext.run(configuration("")).close());
+
+        assertTrue(e.getMessage().contains("subjectDnRegex - must not be blank"), e.getMessage());
     }
 
     @ParameterizedTest

@@ -47,13 +47,15 @@ class X509UtilsTest {
         assertEquals("alice", matcher.group(1));
     }
 
-    @Test
-    void regexWithoutCapturingGroupIsRejectedWithAHintToAddOne() {
-        String regex = "CN=.*?(?:,|$)";
-
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CN=.*?(?:,|$)",
+            ""
+    })
+    void regexWithoutCapturingGroupIsRejectedWithAHintToAddOne(String regex) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertEquals("Property [micronaut.security.x509.subject-dn-regex] has an invalid value [CN=.*?(?:,|$)]: "
+        assertEquals("Property [micronaut.security.x509.subject-dn-regex] has an invalid value [" + regex + "]: "
                 + "the regular expression must contain exactly one capturing group, which captures the principal name, but it contains none. "
                 + "Wrap the part that holds the name in parentheses, for example CN=(.*?)(?:,|$)", e.getMessage());
     }
