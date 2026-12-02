@@ -101,13 +101,12 @@ class DefaultOpenIdProviderMetadataClientIdMetadataDocumentTest {
 
     @Test
     void interfaceDefaultIsNullForImplementationsThatDoNotOverrideIt() {
-        // A proxy stands in for an implementation written before the method existed: only default methods have a body.
+        // A proxy stands in for an implementation written before the method existed. invokeDefault throws if the
+        // getter loses its default body, so the test fails instead of passing on a null from an abstract method.
         OpenIdProviderMetadata metadata = (OpenIdProviderMetadata) Proxy.newProxyInstance(
             OpenIdProviderMetadata.class.getClassLoader(),
             new Class<?>[]{OpenIdProviderMetadata.class},
-            (proxy, method, args) -> method.isDefault()
-                ? InvocationHandler.invokeDefault(proxy, method, args)
-                : null);
+            InvocationHandler::invokeDefault);
 
         assertNull(metadata.getClientIdMetadataDocumentSupported());
     }
