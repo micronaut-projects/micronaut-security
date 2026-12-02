@@ -35,11 +35,6 @@ public class X509ConfigurationProperties implements X509Configuration {
     public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".x509";
 
     /**
-     * The property which holds the Subject Distinguished Name (DN) regex.
-     */
-    static final String SUBJECT_DN_REGEX_PROPERTY = PREFIX + ".subject-dn-regex";
-
-    /**
      * The default enabled value.
      */
     @SuppressWarnings("WeakerAccess")
@@ -50,6 +45,11 @@ public class X509ConfigurationProperties implements X509Configuration {
      */
     @SuppressWarnings("WeakerAccess")
     public static final String DEFAULT_SUBJECT_DN_REGEX = "CN=(.*?)(?:,|$)";
+
+    /**
+     * The property which holds the Subject Distinguished Name (DN) regex.
+     */
+    static final String SUBJECT_DN_REGEX_PROPERTY = PREFIX + ".subject-dn-regex";
 
     private boolean enabled = DEFAULT_ENABLED;
 
