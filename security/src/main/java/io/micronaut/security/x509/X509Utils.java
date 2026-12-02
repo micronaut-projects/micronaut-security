@@ -52,9 +52,18 @@ final class X509Utils {
         }
         int groupCount = pattern.matcher("").groupCount();
         if (groupCount != 1) {
-            throw new ConfigurationException(invalidSubjectDnRegexMessage(subjectDnRegex, "the regular expression must contain exactly one capturing group but contains " + groupCount));
+            throw new ConfigurationException(invalidSubjectDnRegexMessage(subjectDnRegex, groupCountReason(groupCount)));
         }
         return pattern;
+    }
+
+    private static String groupCountReason(int groupCount) {
+        String reason = "the regular expression must contain exactly one capturing group, which captures the principal name, but it contains ";
+        if (groupCount == 0) {
+            return reason + "none. Wrap the part that holds the name in parentheses, for example "
+                + X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX;
+        }
+        return reason + groupCount + ". Turn the other groups into non-capturing groups with (?:...), for example (?:CN|UID)=(.*?)(?:,|$)";
     }
 
     private static String invalidSubjectDnRegexMessage(String subjectDnRegex, String reason) {

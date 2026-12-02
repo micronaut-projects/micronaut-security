@@ -47,16 +47,28 @@ class X509UtilsTest {
         assertEquals("alice", matcher.group(1));
     }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = ';', value = {
-            "CN=.*?(?:,|$);0",
-            "(CN)=(.*?)(?:,|$);2"
-    })
-    void regexWithoutExactlyOneCapturingGroupIsRejected(String regex, int groupCount) {
+    @Test
+    void regexWithoutCapturingGroupIsRejectedWithAHintToAddOne() {
+        String regex = "CN=.*?(?:,|$)";
+
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertEquals("Property [" + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + "] has an invalid value [" + regex + "]"
-                + ": the regular expression must contain exactly one capturing group but contains " + groupCount, e.getMessage());
+        assertEquals("Property [micronaut.security.x509.subject-dn-regex] has an invalid value [CN=.*?(?:,|$)]: "
+                + "the regular expression must contain exactly one capturing group, which captures the principal name, but it contains none. "
+                + "Wrap the part that holds the name in parentheses, for example CN=(.*?)(?:,|$)", e.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "(CN)=(.*?)(?:,|$);2",
+            "(CN|UID)=((.*?))(?:,|$);3"
+    })
+    void regexWithSeveralCapturingGroupsIsRejectedWithAHintToUseNonCapturingGroups(String regex, int groupCount) {
+        ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
+
+        assertEquals("Property [micronaut.security.x509.subject-dn-regex] has an invalid value [" + regex + "]: "
+                + "the regular expression must contain exactly one capturing group, which captures the principal name, but it contains " + groupCount + ". "
+                + "Turn the other groups into non-capturing groups with (?:...), for example (?:CN|UID)=(.*?)(?:,|$)", e.getMessage());
     }
 
     @Test
