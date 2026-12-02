@@ -5,6 +5,8 @@ import io.micronaut.security.testutils.TurkishLocaleExtension;
 import io.micronaut.security.token.cookie.CookieTokenReader;
 import io.micronaut.security.token.cookie.TokenCookieClearerLogoutHandler;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -17,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * on the default locale.
  */
 @ExtendWith(TurkishLocaleExtension.class)
+@ResourceLock(Resources.LOCALE)
 class AuthenticationModeLocaleTest {
 
     @ParameterizedTest

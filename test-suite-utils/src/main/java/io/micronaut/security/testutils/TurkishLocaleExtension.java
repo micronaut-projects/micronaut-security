@@ -28,6 +28,10 @@ import java.util.Locale;
  *
  * <p>The locale is switched around each test method only. Start the {@code ApplicationContext} inside the test:
  * a context created in {@code @BeforeAll} or by {@code @MicronautTest} starts before the locale is switched.</p>
+ *
+ * <p>The default locale is JVM-wide, so annotate the test class with
+ * {@code @ResourceLock(Resources.LOCALE)} as well, to keep it from running in parallel with other tests that use the
+ * locale.</p>
  */
 public final class TurkishLocaleExtension implements BeforeEachCallback, AfterEachCallback {
 

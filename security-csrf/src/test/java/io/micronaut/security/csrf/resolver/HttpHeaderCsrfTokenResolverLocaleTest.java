@@ -10,6 +10,8 @@ import io.micronaut.security.csrf.CsrfConfiguration;
 import io.micronaut.security.testutils.TurkishLocaleExtension;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import java.util.Collection;
 import java.util.List;
@@ -27,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * fallback of the resolver. These tests use case-sensitive headers to reach it.</p>
  */
 @ExtendWith(TurkishLocaleExtension.class)
+@ResourceLock(Resources.LOCALE)
 class HttpHeaderCsrfTokenResolverLocaleTest {
 
     private static final String HEADER_NAME = "X-Request-ID";
