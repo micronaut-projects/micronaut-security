@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ClientMetadataTypesTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"client_id", "token_endpoint_auth_method", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
+    @ValueSource(strings = {"client_id", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
         "policy_uri", "jwks_uri", "software_id", "software_version"})
     void stringPropertiesMustBeStrings(String property, JsonMapper jsonMapper) throws IOException {
         assertTypes(jsonMapper, property, List.of("\"text\"", "null"), List.of("1", "true", "[\"text\"]", "{}"));
@@ -57,11 +57,26 @@ class ClientMetadataTypesTest {
         }
     }
 
+    /**
+     * Section 5 of the draft: omitting both authentication properties means none, so null is not a value of either.
+     */
     @Test
-    void theMethodsSupportedAreStrings(JsonMapper jsonMapper) throws IOException {
-        for (String value : List.of("\"client_secret_basic\"", "{}", "[[\"client_secret_basic\"]]", "[null]")) {
-            assertFalse(ClientMetadataTypes.areValid(json(jsonMapper, "\"token_endpoint_auth_methods_supported\":" + value)), value);
-        }
+    void theAuthenticationMethodIsAStringWhenPresent(JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, "token_endpoint_auth_method", List.of("\"none\"", "\"private_key_jwt\"", "\"\""),
+            List.of("null", "1", "true", "[\"none\"]", "{}"));
+    }
+
+    @Test
+    void theMethodsSupportedAreAnArrayOfStringsWhenPresent(JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, "token_endpoint_auth_methods_supported", List.of("[]", "[\"none\",\"private_key_jwt\"]"),
+            List.of("null", "\"client_secret_basic\"", "{}", "[[\"client_secret_basic\"]]", "[null]", "[1]"));
+    }
+
+    @Test
+    void theAuthenticationPropertiesMayBeOmitted(JsonMapper jsonMapper) throws IOException {
+        assertTrue(ClientMetadataTypes.areValid(json(jsonMapper, "\"client_id\":\"https://example.org/client-metadata\"")));
+        assertTrue(ClientMetadataTypes.areValid(json(jsonMapper, "\"token_endpoint_auth_method\":\"none\"")));
+        assertTrue(ClientMetadataTypes.areValid(json(jsonMapper, "\"token_endpoint_auth_methods_supported\":[\"none\"]")));
     }
 
     private static JsonNode json(JsonMapper jsonMapper, String properties) throws IOException {

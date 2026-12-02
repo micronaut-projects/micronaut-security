@@ -298,6 +298,22 @@ class ClientMetadataHttpClientTest {
         assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
     }
 
+    /**
+     * Section 5 of the draft: an explicit null is not an omission, for which the method is none.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"token_endpoint_auth_method\":null",
+        "\"token_endpoint_auth_methods_supported\":null",
+        "\"token_endpoint_auth_method\":null,\"token_endpoint_auth_methods_supported\":[\"none\"]",
+        "\"token_endpoint_auth_method\":\"none\",\"token_endpoint_auth_methods_supported\":null"
+    })
+    void rejectsNullAuthenticationProperties(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "\"token_endpoint_auth_method\":\"none\",\"token_endpoint_auth_methods_supported\":[\"private_key_jwt\"]",

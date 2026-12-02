@@ -62,7 +62,6 @@ class SharedSecretsTest {
 
     static final List<String> ALLOWED = List.of(
         "",
-        "\"token_endpoint_auth_method\":null",
         "\"token_endpoint_auth_method\":\"none\"",
         "\"token_endpoint_auth_method\":\"private_key_jwt\"",
         "\"token_endpoint_auth_method\":\"tls_client_auth\"",
@@ -71,7 +70,6 @@ class SharedSecretsTest {
         "\"token_endpoint_auth_method\":\"CLIENT_SECRET_BASIC\"",
         "\"token_endpoint_auth_method\":\"\"",
         "\"token_endpoint_auth_methods_supported\":[]",
-        "\"token_endpoint_auth_methods_supported\":null",
         "\"token_endpoint_auth_methods_supported\":[\"none\",\"private_key_jwt\"]",
         "\"client_secrets\":\"fixture\"",
         "\"extension\":{\"client_secret\":\"fixture\"}",

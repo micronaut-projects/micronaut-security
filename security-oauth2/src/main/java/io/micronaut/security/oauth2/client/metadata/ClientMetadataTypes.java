@@ -30,10 +30,15 @@ import java.util.List;
 @Internal
 final class ClientMetadataTypes {
 
-    private static final List<String> STRINGS = List.of("client_id", "token_endpoint_auth_method", "client_name", "client_uri",
+    private static final List<String> STRINGS = List.of("client_id", "client_name", "client_uri",
         "logo_uri", "scope", "tos_uri", "policy_uri", "jwks_uri", "software_id", "software_version");
-    private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts",
-        "token_endpoint_auth_methods_supported");
+    private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts");
+
+    /**
+     * Omitting both means the method {@code none} (Section 5 of the draft), so {@code null} is not a valid value of either.
+     */
+    private static final String AUTH_METHOD = "token_endpoint_auth_method";
+    private static final String AUTH_METHODS_SUPPORTED = "token_endpoint_auth_methods_supported";
     private static final String JWKS = "jwks";
 
     private ClientMetadataTypes() {
@@ -42,13 +47,23 @@ final class ClientMetadataTypes {
     /**
      * @param document The document
      * @return Whether the document is an object whose known properties have the type they are defined with, or are
-     * {@code null}
+     * {@code null}. The authentication method properties must not be {@code null}: they are either absent or have their type.
      */
     static boolean areValid(JsonNode document) {
         return document.isObject()
             && STRINGS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringOrNull)
             && STRING_ARRAYS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringArrayOrNull)
-            && isObjectOrNull(document.get(JWKS));
+            && isObjectOrNull(document.get(JWKS))
+            && isAbsentOrString(document.get(AUTH_METHOD))
+            && isAbsentOrStringArray(document.get(AUTH_METHODS_SUPPORTED));
+    }
+
+    private static boolean isAbsentOrString(@Nullable JsonNode node) {
+        return node == null || node.isString();
+    }
+
+    private static boolean isAbsentOrStringArray(@Nullable JsonNode node) {
+        return node == null || node.isArray() && isStringArrayOrNull(node);
     }
 
     private static boolean isStringOrNull(@Nullable JsonNode node) {
