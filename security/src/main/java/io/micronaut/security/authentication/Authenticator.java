@@ -19,8 +19,11 @@ import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import io.micronaut.core.annotation.Blocking;
 import io.micronaut.core.order.OrderUtil;
 import io.micronaut.core.util.CollectionUtils;
+import io.micronaut.core.util.StringUtils;
+import io.micronaut.inject.BeanDefinition;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.authentication.provider.AuthenticationProvider;
@@ -41,6 +44,7 @@ import reactor.core.scheduler.Schedulers;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -52,6 +56,11 @@ import java.util.stream.IntStream;
  * An Authenticator operates on several {@link ReactiveAuthenticationProvider} instances returning the first
  * authenticated {@link AuthenticationResponse}.
  *
+ * <p>Providers are evaluated one at a time in {@link io.micronaut.core.order.Ordered} precedence order. With the default
+ * {@link AuthenticationStrategy#ANY} strategy the response of the highest precedence provider that authenticates the
+ * request wins, regardless of how fast lower precedence providers answer, and lower precedence providers are not
+ * subscribed to once a provider has authenticated the request.</p>
+ *
  * @author Sergio del Amo
  * @author Graeme Rocher
  * @since 1.0
@@ -61,6 +70,7 @@ import java.util.stream.IntStream;
 @Singleton
 public class Authenticator<T> {
     private static final Logger LOG = LoggerFactory.getLogger(Authenticator.class);
+    private static final String AUTHENTICATE_METHOD_NAME = "authenticate";
     @SuppressWarnings("unchecked")
     private static final Flux<AuthenticationResponse>[] EMPTY_FLUX_ARRAY = new Flux[0];
 
@@ -71,6 +81,8 @@ public class Authenticator<T> {
     private final SecurityConfiguration securityConfiguration;
 
     private final Map<String, Scheduler> executeNameToScheduler = new ConcurrentHashMap<>();
+
+    private final Map<Class<?>, Boolean> blockingAnnotatedProviderClasses = new ConcurrentHashMap<>();
 
     /**
      * @param beanContext Bean Context
@@ -124,12 +136,42 @@ public class Authenticator<T> {
     }
 
     /**
-     * If {@link ExecutorAuthenticationProvider#getExecutorName()} equals `blocking` or `io` returns `true`.
+     * Returns {@code true} if the authentication provider is an {@link ExecutorAuthenticationProvider}, whatever the
+     * executor it names via {@link ExecutorAuthenticationProvider#getExecutorName()}, or if its {@code authenticate}
+     * method or its class is annotated with {@link Blocking}. Such providers declare that they block, so they are never
+     * invoked on the thread that subscribes to the authentication publisher (for example the Netty event loop). Executor
+     * providers are subscribed on the executor they name; {@link Blocking} providers on the {@code blocking} executor.
+     * <p>
+     * The {@link Blocking} annotation is read from the compile-time bean definition metadata, so it is only honoured for
+     * providers created by the bean context (not for instances registered at runtime or constructed by hand).
      * @param authenticationProvider An authentication provider
-     * @return Whether any of the authentication provider is blocking.
+     * @return Whether the authentication provider is blocking.
      */
     protected boolean isImperativeAuthenticationProviderIsBlocking(AuthenticationProvider<?, ?, ?> authenticationProvider) {
-        return authenticationProvider instanceof ExecutorAuthenticationProvider ap && (ap.getExecutorName().equals(TaskExecutors.BLOCKING) || ap.getExecutorName().equals(TaskExecutors.IO));
+        return authenticationProvider instanceof ExecutorAuthenticationProvider || isAnnotatedBlocking(authenticationProvider);
+    }
+
+    private boolean isAnnotatedBlocking(@NonNull AuthenticationProvider<?, ?, ?> authenticationProvider) {
+        if (beanContext == null) {
+            return false;
+        }
+        return blockingAnnotatedProviderClasses.computeIfAbsent(authenticationProvider.getClass(), this::isAnnotatedBlocking);
+    }
+
+    /**
+     * Inspects the bean definitions of the given provider class, without reflection: {@code authenticate} is
+     * {@link io.micronaut.context.annotation.Executable} on {@link AuthenticationProvider}, so every implementation's
+     * {@code authenticate} method is available as an {@link io.micronaut.inject.ExecutableMethod} with its annotations.
+     * @param providerClass The authentication provider class
+     * @return Whether the class, or any of its {@code authenticate} methods, is annotated with {@link Blocking}
+     */
+    private boolean isAnnotatedBlocking(@NonNull Class<?> providerClass) {
+        return beanContext.getBeanDefinitions(providerClass).stream().anyMatch(Authenticator::isAnnotatedBlocking);
+    }
+
+    private static boolean isAnnotatedBlocking(@NonNull BeanDefinition<?> definition) {
+        return definition.getAnnotationMetadata().hasAnnotation(Blocking.class)
+            || definition.findPossibleMethods(AUTHENTICATE_METHOD_NAME).anyMatch(method -> method.hasAnnotation(Blocking.class));
     }
 
     @NonNull
@@ -174,10 +216,9 @@ public class Authenticator<T> {
             providers.addAll(imperativeAuthenticationProviders.stream()
                     .map(imperativeAuthenticationProvider -> {
                         if (imperativeAuthenticationProvider instanceof ExecutorAuthenticationProvider<?, ?, ?> ap) {
-                            return new AuthenticationProviderAdapter<>(imperativeAuthenticationProvider, executeNameToScheduler.computeIfAbsent(ap.getExecutorName(), s ->
-                                    beanContext.findBean(ExecutorService.class, Qualifiers.byName(ap.getExecutorName()))
-                                            .map(Schedulers::fromExecutorService)
-                                            .orElse(null)));
+                            return new AuthenticationProviderAdapter<>(imperativeAuthenticationProvider, schedulerFor(ap));
+                        } else if (isAnnotatedBlocking(imperativeAuthenticationProvider)) {
+                            return new AuthenticationProviderAdapter<>(imperativeAuthenticationProvider, schedulerFor(imperativeAuthenticationProvider, TaskExecutors.BLOCKING));
                         } else {
                             return new AuthenticationProviderAdapter<>(imperativeAuthenticationProvider);
                         }
@@ -185,6 +226,36 @@ public class Authenticator<T> {
         }
         OrderUtil.sort(providers);
         return providers;
+    }
+
+    /**
+     * Resolves the {@link Scheduler} on which an {@link ExecutorAuthenticationProvider} is subscribed. A blocking
+     * provider must never run on the subscribing thread, so when no {@link ExecutorService} bean matches the executor
+     * name the provider declares, the {@link TaskExecutors#BLOCKING} executor is used instead and a warning is logged.
+     * @param authenticationProvider An executor authentication provider
+     * @return The scheduler backed by the executor the provider names, or by the blocking executor as a fallback
+     */
+    @NonNull
+    private Scheduler schedulerFor(@NonNull ExecutorAuthenticationProvider<?, ?, ?> authenticationProvider) {
+        return schedulerFor(authenticationProvider, authenticationProvider.getExecutorName());
+    }
+
+    @NonNull
+    private Scheduler schedulerFor(@NonNull AuthenticationProvider<?, ?, ?> authenticationProvider, @Nullable String executorName) {
+        if (StringUtils.isEmpty(executorName)) {
+            executorName = TaskExecutors.BLOCKING;
+        }
+        return executeNameToScheduler.computeIfAbsent(executorName, name -> findScheduler(name).orElseGet(() -> {
+            LOG.warn("No ExecutorService bean named '{}' found for authentication provider {}. Falling back to the '{}' executor so that the blocking provider does not run on the event loop.",
+                name, authenticationProvider.getClass().getName(), TaskExecutors.BLOCKING);
+            return findScheduler(TaskExecutors.BLOCKING).orElseGet(Schedulers::boundedElastic);
+        }));
+    }
+
+    @NonNull
+    private Optional<Scheduler> findScheduler(@NonNull String executorName) {
+        return beanContext.findBean(ExecutorService.class, Qualifiers.byName(executorName))
+                .map(Schedulers::fromExecutorService);
     }
 
     private Publisher<AuthenticationResponse> authenticate(T request,
@@ -196,16 +267,18 @@ public class Authenticator<T> {
         logProviders("Authentication providers in provider order", providers);
         if (securityConfiguration != null && securityConfiguration.getAuthenticationProviderStrategy() == AuthenticationStrategy.ALL) {
 
-            return Flux.mergeDelayError(1,
+            return Flux.concatDelayError(
                             providers.stream()
                             .map(provider ->
-                                Flux.from(provider.authenticate(request, authenticationRequest))
+                                Flux.defer(() -> provider.authenticate(request, authenticationRequest))
                                         .switchMap(rsp -> Authenticator.handleResponse((AuthenticationResponse) rsp))
                                         .switchIfEmpty(Flux.error(() -> new AuthenticationException("Provider did not respond. Authentication rejected")))
                             )
                             .toList()
                     .toArray(EMPTY_FLUX_ARRAY))
-                    .last()
+                    .collectList()
+                    .filter(responses -> !responses.isEmpty())
+                    .map(responses -> responses.get(0))
                     .onErrorResume(t -> Mono.just(authenticationResponseForThrowable(t)))
                     .flux();
         }
@@ -213,8 +286,10 @@ public class Authenticator<T> {
     }
 
     /**
-     * Providers may complete on different threads, so failures are recorded by provider index and, when no provider
-     * succeeds, the failure of the first provider in provider order is returned. This mirrors the imperative ANY path.
+     * Providers are subscribed to one at a time in precedence order, so the highest precedence provider that
+     * authenticates the request wins and lower precedence providers are not subscribed to once one has. Failures are
+     * recorded by provider index and, when no provider succeeds, the failure of the first provider in provider order is
+     * returned. This mirrors the imperative ANY path.
      * The failures are held per subscription, so subscribing again never observes the failures of an earlier attempt.
      * Each provider is invoked inside a defer so that a provider which throws instead of returning a publisher is
      * recorded as a failure as well.
@@ -233,7 +308,7 @@ public class Authenticator<T> {
                     .mapToObj(index -> attempt(providers.get(index), request, authenticationRequest,
                             failure -> failures.set(index, failure)))
                     .toList();
-            return Flux.mergeDelayError(1, attempts.toArray(EMPTY_FLUX_ARRAY))
+            return Flux.concat(attempts)
                     .take(1)
                     .switchIfEmpty(Mono.fromSupplier(() -> firstFailure(failures)));
         });
