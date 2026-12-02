@@ -72,9 +72,11 @@ The default implementation requires the Netty HTTP client (`micronaut-http-clien
 
 - *The URL*: an absolute `https` URL with a host and a path other than `/`, the default port, no user information, fragment, query, or `.` and `..` path segments, and at most 512 characters.
 - *Server-side request forgery*: no address of the host may be loopback, private, link-local, shared, multicast, reserved, or another special-use address of RFC 6890, NAT64 addresses included. The connection is made to the address that was checked, so a second DNS answer cannot replace it, and TLS still verifies the host name. No HTTP proxy is used; the client cannot be created if the default HTTP client configuration has one.
-- *The request*: redirects are not followed, the headers and URL changes of client filters are undone, and TLS uses the trusted certificates of the JDK and presents no client certificate, whatever the TLS settings of the default HTTP client.
+- *The request*: redirects are not followed, the headers and URL changes of client filters are undone (see below for the exceptions), and TLS uses the trusted certificates of the JDK and presents no client certificate, whatever the TLS settings of the default HTTP client.
 - *Limits*: the document is at most 64 KiB, a fetch takes at most 5 seconds including the DNS lookup, at most 64 fetches are in flight, and DNS lookups run on 16 threads of their own.
 - *The document*: status 200, one JSON content type, the `client_id` equal to the URL, the JSON types of the known properties, an inline `jwks` which is a JWK Set, no shared secret or private key material, not both `jwks` and `jwks_uri`, and a `token_endpoint_auth_method` which is one of the `token_endpoint_auth_methods_supported`.
+
+WARNING: Client filters of your application, such as token propagation, still run for these requests. The headers they add and their changes to the URL are undone by a filter which runs with the highest precedence, so two kinds of filters are not covered: a filter which also runs with the highest precedence, and a filter which sends a request of its own instead of passing the request on. If such a filter adds credentials, scope it to the services it is meant for with a service id (`@ClientFilter(serviceId = ...)`): these requests have none, so it does not run for them. A path pattern does not exclude them, as the path of a client identifier is chosen by an unauthenticated user too.
 
 It leaves to you:
 
