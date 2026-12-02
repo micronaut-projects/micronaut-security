@@ -144,21 +144,32 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
     }
 
     /**
-     * Escapes the ISO control characters of a certificate subject DN, which the certificate holder controls,
-     * so that it cannot forge log lines or send terminal escape sequences.
+     * Escapes the characters of a certificate subject DN, which the certificate holder controls, that could forge log
+     * lines, send terminal escape sequences or reorder the text: ISO control characters, format characters such as
+     * bidirectional overrides, and line and paragraph separators.
      *
      * @param value the value to log
-     * @return the value with every ISO control character replaced by its Unicode escape
+     * @return the value with every such character replaced by the Unicode escapes of its UTF-16 code units
      */
     private static String forLog(String value) {
         StringBuilder sb = new StringBuilder(value.length());
         value.codePoints().forEach(codePoint -> {
-            if (Character.isISOControl(codePoint)) {
-                sb.append(String.format("\\u%04X", codePoint));
+            if (mustBeEscapedInLog(codePoint)) {
+                for (char c : Character.toChars(codePoint)) {
+                    sb.append(String.format("\\u%04X", (int) c));
+                }
             } else {
                 sb.appendCodePoint(codePoint);
             }
         });
         return sb.toString();
+    }
+
+    private static boolean mustBeEscapedInLog(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isISOControl(codePoint)
+            || type == Character.FORMAT
+            || type == Character.LINE_SEPARATOR
+            || type == Character.PARAGRAPH_SEPARATOR;
     }
 }

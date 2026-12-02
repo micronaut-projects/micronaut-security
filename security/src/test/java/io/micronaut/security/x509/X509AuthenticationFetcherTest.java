@@ -140,6 +140,16 @@ class X509AuthenticationFetcherTest {
     }
 
     @Test
+    void lineSeparatorsAndFormatCharactersOfASubjectDnAreEscapedInTheDebugLog() {
+        X509Certificate forged = mock(X509Certificate.class);
+        when(forged.getSubjectX500Principal()).thenReturn(new X500Principal("CN=a\u2028b\u2029c\u202Ed\u0085e" + new String(Character.toChars(0xE0001)) + "f"));
+
+        List<String> messages = debugMessagesWhileExtractingName(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX, forged);
+
+        assertEquals(List.of("Client certificate subject DN [CN=a\\u2028b\\u2029c\\u202Ed\\u0085e\\uDB40\\uDC01f] did not match micronaut.security.x509.subject-dn-regex [CN=(.*?)(?:,|$)]; the certificate is not authenticated"), messages);
+    }
+
+    @Test
     void anExtractedNameIsNotLogged() {
         assertEquals(List.of(), debugMessagesWhileExtractingName(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX));
     }
