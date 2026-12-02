@@ -18,19 +18,17 @@ package io.micronaut.security.x509;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
 
 import io.micronaut.context.exceptions.ConfigurationException;
-import io.micronaut.core.annotation.Internal;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import org.jspecify.annotations.NonNull;
 
 /**
- * Utility methods for X.509 authentication.
+ * Package-private utility methods for X.509 authentication.
  *
  * @author Sergio del Amo
  * @since 5.6.0
  */
-@Internal
-public final class X509Utils {
+final class X509Utils {
 
     private static final String SUBJECT_DN_REGEX_PROPERTY = X509ConfigurationProperties.PREFIX + ".subject-dn-regex";
 
@@ -47,7 +45,7 @@ public final class X509Utils {
      * @throws ConfigurationException if the regex is not a valid regular expression with exactly one capturing group
      */
     @NonNull
-    public static Pattern compileSubjectDnRegex(@NonNull String subjectDnRegex) {
+    static Pattern compileSubjectDnRegex(@NonNull String subjectDnRegex) {
         Pattern pattern;
         try {
             pattern = Pattern.compile(subjectDnRegex, CASE_INSENSITIVE);
