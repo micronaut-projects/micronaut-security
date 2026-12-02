@@ -125,13 +125,14 @@ class X509AuthenticationFetcherTest {
         Logger logger = (Logger) LoggerFactory.getLogger(X509AuthenticationFetcher.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
+        Level previousLevel = logger.getLevel();
         logger.setLevel(Level.DEBUG);
         logger.addAppender(appender);
         try {
             extractName(regex);
         } finally {
             logger.detachAppender(appender);
-            logger.setLevel(null);
+            logger.setLevel(previousLevel);
             appender.stop();
         }
         return appender.list.stream()
