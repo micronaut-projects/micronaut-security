@@ -48,7 +48,8 @@ public interface ClientMetadataHttpClientConfiguration {
      * itself. Only the addresses every listener of the running Netty HTTP server is actually bound to are allowed, and only
      * when all of them are loopback addresses: not before the server starts or after it stops, not with a listener on the
      * wildcard address or on another address, and not without {@code micronaut-http-server-netty}. Otherwise no loopback
-     * address is allowed, and a warning is logged.
+     * address is allowed, and a warning is logged. The addresses are checked whenever a connection is opened, and with
+     * this setting connections are not reused, so that none outlives the listener it was allowed for.
      *
      * @return Whether hosts with the loopback address of the HTTP server are fetched. Every other forbidden address stays
      * forbidden.

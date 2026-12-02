@@ -340,6 +340,65 @@ class ClientMetadataSsrfTest {
     }
 
     /**
+     * With allow-loopback, a connection is allowed only while the server listens on its loopback address, which is checked
+     * when a connection is opened. A connection kept alive by the host is not reused: each fetch opens one, and is
+     * checked again.
+     */
+    @Test
+    void doesNotReuseConnectionsWithTheLoopbackOptOut() throws IOException {
+        AtomicInteger accepted = new AtomicInteger();
+        try (ServerSocket keepAlive = keepAliveServer(accepted); ApplicationContext ctx = run(true)) {
+            String clientId = "http://127.0.0.1:" + keepAlive.getLocalPort() + "/client-metadata";
+            ClientMetadataHttpClient client = ctx.getBean(ClientMetadataHttpClient.class);
+            assertEquals(clientId, client.clientMetadata(clientId).clientId());
+            assertEquals(clientId, client.clientMetadata(clientId).clientId());
+            assertEquals(2, accepted.get(), "every fetch opens a connection");
+
+            // control: the host keeps connections alive, which the default client reuses
+            accepted.set(0);
+            HttpClient defaultClient = ctx.getBean(HttpClient.class);
+            defaultClient.toBlocking().retrieve(clientId);
+            defaultClient.toBlocking().retrieve(clientId);
+            assertEquals(1, accepted.get());
+        }
+    }
+
+    /**
+     * An HTTP/1.1 server which keeps connections alive, and answers every request with a document for its URL.
+     */
+    private static ServerSocket keepAliveServer(AtomicInteger accepted) throws IOException {
+        ServerSocket server = new ServerSocket(0, 50, InetAddress.ofLiteral("127.0.0.1"));
+        Thread.ofVirtual().start(() -> {
+            while (!server.isClosed()) {
+                try {
+                    Socket socket = server.accept();
+                    accepted.incrementAndGet();
+                    Thread.ofVirtual().start(() -> {
+                        try (socket) {
+                            while (true) {
+                                String head = readHead(socket.getInputStream());
+                                if (!head.endsWith("\r\n\r\n")) {
+                                    return;
+                                }
+                                byte[] body = ("{\"client_id\":\"http://" + host(head) + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
+                                socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: "
+                                    + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                                socket.getOutputStream().write(body);
+                                socket.getOutputStream().flush();
+                            }
+                        } catch (IOException _) {
+                            // closed
+                        }
+                    });
+                } catch (IOException _) {
+                    // closed
+                }
+            }
+        });
+        return server;
+    }
+
+    /**
      * A control for the tests above: a host with only public addresses is connected to.
      */
     @Test

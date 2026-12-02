@@ -130,6 +130,8 @@ class DefaultReactiveClientMetadataHttpClientTest {
             assertEquals(1024, client.getConfiguration().getMaxContentLength());
             assertEquals(Optional.of(Duration.ofSeconds(3)), client.getConfiguration().getReadTimeout());
             assertFalse(client.getConfiguration().isFollowRedirects());
+            // without allow-loopback, connections to vetted public addresses are reused
+            assertTrue(client.getConfiguration().getConnectionPoolConfiguration().isEnabled());
             // the shared default configuration is not modified
             HttpClientConfiguration defaultConfiguration = ctx.getBean(HttpClientConfiguration.class);
             assertEquals(Optional.of(Duration.ofSeconds(7)), defaultConfiguration.getReadTimeout());

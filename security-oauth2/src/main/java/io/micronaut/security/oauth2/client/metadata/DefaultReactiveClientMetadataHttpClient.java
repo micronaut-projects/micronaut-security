@@ -133,7 +133,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
                                             ClientMetadataHttpClientConfiguration configuration,
                                             JsonMapper jsonMapper,
                                             ClientMetadataSsl ssl) {
-        HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration);
+        HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration, configuration.isAllowLoopback());
         clientConfiguration.setSslConfiguration(ssl.sslConfiguration());
         this.httpClient = new RecyclingHttpClient(() -> createGuardedClient(beanContext, clientConfiguration));
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
@@ -166,7 +166,20 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      * @return A copy of the default client configuration, which never follows redirects and whose limits are capped
      */
     static HttpClientConfiguration clientConfiguration(HttpClientConfiguration defaultClientConfiguration) {
-        HttpClientConfiguration configuration = new NoRedirectHttpClientConfiguration(defaultClientConfiguration);
+        return clientConfiguration(defaultClientConfiguration, false);
+    }
+
+    /**
+     * @param defaultClientConfiguration The default client configuration
+     * @param unpooled Whether connections are not reused. With {@code allow-loopback}, a connection to a loopback address
+     *                 is allowed only while the HTTP server listens on it, which is checked when a connection is opened:
+     *                 a pooled connection would outlive that check.
+     * @return A copy of the default client configuration, which never follows redirects and whose limits are capped
+     */
+    static HttpClientConfiguration clientConfiguration(HttpClientConfiguration defaultClientConfiguration, boolean unpooled) {
+        HttpClientConfiguration configuration = new NoRedirectHttpClientConfiguration(unpooled
+            ? new UnpooledHttpClientConfiguration(defaultClientConfiguration)
+            : defaultClientConfiguration);
         int maxContentLength = configuration.getMaxContentLength();
         configuration.setMaxContentLength(maxContentLength > 0 && maxContentLength < MAX_CONTENT_LENGTH ? maxContentLength : MAX_CONTENT_LENGTH);
         configuration.setConnectTimeout(atMost(configuration.getConnectTimeout().orElse(null), CONNECT_TIMEOUT));
