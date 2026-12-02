@@ -1,0 +1,40 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.security.endpoints.metadata;
+
+import io.micronaut.core.order.Ordered;
+import org.jspecify.annotations.NonNull;
+
+/**
+ * Customizes the OAuth 2.0 Authorization Server Metadata built by {@link DefaultAuthorizationServerMetadataProvider}.
+ * Every customizer bean is applied, in order, after the values from configuration and the values derived from the application's endpoints.
+ * Use it to add claims such as {@code signed_metadata} or claims defined by later specifications with
+ * {@link AuthorizationServerMetadata.Builder#additionalClaim(String, Object)}.
+ *
+ * @param <T> The request type
+ * @since 5.6.0
+ */
+@FunctionalInterface
+public interface AuthorizationServerMetadataCustomizer<T> extends Ordered {
+
+    /**
+     * Customizes the metadata.
+     *
+     * @param builder The metadata builder, already populated with the issuer, the configured values and the derived values
+     * @param request The request
+     */
+    void customize(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull T request);
+}

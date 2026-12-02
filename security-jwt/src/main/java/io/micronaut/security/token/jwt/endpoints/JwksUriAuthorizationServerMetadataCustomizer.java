@@ -1,0 +1,60 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.security.token.jwt.endpoints;
+
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.util.StringUtils;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.context.ServerContextPathProvider;
+import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadata;
+import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataConfiguration;
+import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataCustomizer;
+import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataUrls;
+import jakarta.inject.Singleton;
+import org.jspecify.annotations.NonNull;
+
+/**
+ * Publishes the URL of the {@link KeysController} as the {@code jwks_uri} of the OAuth 2.0 Authorization Server Metadata,
+ * unless a {@code jwks_uri} is already set.
+ *
+ * @since 5.6.0
+ */
+@Internal
+@Requires(property = AuthorizationServerMetadataConfiguration.PROPERTY_ENABLED, value = StringUtils.TRUE)
+@Requires(classes = HttpRequest.class)
+@Requires(beans = { KeysController.class, ServerContextPathProvider.class })
+@Singleton
+final class JwksUriAuthorizationServerMetadataCustomizer implements AuthorizationServerMetadataCustomizer<HttpRequest<?>> {
+
+    private final KeysControllerConfiguration keysControllerConfiguration;
+    private final ServerContextPathProvider serverContextPathProvider;
+
+    JwksUriAuthorizationServerMetadataCustomizer(KeysControllerConfiguration keysControllerConfiguration,
+                                                 ServerContextPathProvider serverContextPathProvider) {
+        this.keysControllerConfiguration = keysControllerConfiguration;
+        this.serverContextPathProvider = serverContextPathProvider;
+    }
+
+    @Override
+    public void customize(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull HttpRequest<?> request) {
+        String issuer = builder.getIssuer();
+        if (builder.getJwksUri() != null || issuer == null) {
+            return;
+        }
+        builder.jwksUri(AuthorizationServerMetadataUrls.absoluteUrl(issuer, keysControllerConfiguration.getPath(), serverContextPathProvider));
+    }
+}
