@@ -22,6 +22,13 @@ class AuthorizationServerMetadataUrlsTest {
         "https://as.example.com, NULL, https://as.example.com/{tenant}/token, NULL",
         "https://as.example.com, NULL, /a b, NULL",
         "https://as.example.com, NULL, urn:example:token, NULL",
+        "https://as.example.com, NULL, //evil.example/token, NULL",
+        "https://as.example.com, NULL, /token?x=1, https://as.example.com/token?x=1",
+        // Dot segments are published as configured; they stay on the issuer's origin.
+        "https://as.example.com, NULL, /../x, https://as.example.com/../x",
+        // Absolute URLs with a host are published as is, whatever their scheme (current behaviour, see the guide).
+        "https://as.example.com, NULL, http://other.example.com/token, http://other.example.com/token",
+        "https://as.example.com, NULL, ftp://other.example.com/x, ftp://other.example.com/x",
     })
     void absoluteUrl(String issuer, String contextPath, String value, String expected) {
         ServerContextPathProvider contextPathProvider = () -> contextPath;

@@ -42,7 +42,8 @@ public final class AuthorizationServerMetadataUrls {
     /**
      * Resolves an endpoint against the issuer. An absolute URL with a scheme and a host is returned as is.
      * A path starting with a slash is resolved against the origin (scheme, host and port) of the issuer, prefixed with the server context path.
-     * Any other value, for example {@code as.example.com/token}, {@code localhost:8080/token} or a value with an illegal character, is invalid.
+     * Any other value, for example {@code as.example.com/token}, {@code localhost:8080/token}, a network-path reference such as
+     * {@code //other.example/token} or a value with an illegal character, is invalid.
      *
      * @param issuer The issuer identifier, an absolute URI with a host
      * @param pathOrUrl An absolute URL or a path
@@ -65,7 +66,7 @@ public final class AuthorizationServerMetadataUrls {
         if (uri.isAbsolute()) {
             return uri.getHost() != null ? pathOrUrl : null;
         }
-        if (!pathOrUrl.startsWith(SLASH)) {
+        if (!pathOrUrl.startsWith(SLASH) || pathOrUrl.startsWith(SLASH + SLASH)) {
             return null;
         }
         URI issuerUri = URI.create(issuer);

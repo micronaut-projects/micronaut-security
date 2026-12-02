@@ -2,19 +2,26 @@ package io.micronaut.security.token.jwt.endpoints;
 
 import com.nimbusds.jose.jwk.JWK;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.endpoints.OauthController;
+import io.micronaut.security.endpoints.OauthControllerConfiguration;
+import io.micronaut.security.endpoints.introspection.IntrospectionConfiguration;
+import io.micronaut.security.endpoints.introspection.IntrospectionController;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadata;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataConfiguration;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataCustomizer;
+import io.micronaut.security.endpoints.metadata.DefaultAuthorizationServerMetadataProvider;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +90,40 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
         customizer.customize(builder, HttpRequest.GET("/"));
         assertNull(builder.getJwksUri());
         assertEquals(Ordered.HIGHEST_PRECEDENCE, customizer.getOrder());
+    }
+
+    /**
+     * The default provider sorts the customizers itself, so the jwks_uri customizer runs first even when it is injected last.
+     */
+    @Test
+    void jwksUriCustomizerRunsBeforeApplicationCustomizersWhateverTheInjectionOrder() {
+        try (ApplicationContext context = ApplicationContext.run(Map.of(PREFIX + ".enabled", true, PREFIX + ".issuer", "https://as.example.com"))) {
+            AuthorizationServerMetadataConfiguration configuration = context.getBean(AuthorizationServerMetadataConfiguration.class);
+            JwksUriAuthorizationServerMetadataCustomizer jwks = new JwksUriAuthorizationServerMetadataCustomizer(
+                new KeysControllerConfigurationProperties(), () -> "/");
+            List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers = new ArrayList<>(List.of(new DefaultOrderCustomizer(), jwks));
+            DefaultAuthorizationServerMetadataProvider provider = new DefaultAuthorizationServerMetadataProvider(configuration,
+                request -> "http://localhost", () -> "/",
+                JwksUriAuthorizationServerMetadataCustomizerTest.<OauthController>absent(), JwksUriAuthorizationServerMetadataCustomizerTest.<OauthControllerConfiguration>absent(),
+                JwksUriAuthorizationServerMetadataCustomizerTest.<IntrospectionController>absent(), JwksUriAuthorizationServerMetadataCustomizerTest.<IntrospectionConfiguration>absent(),
+                customizers);
+            AuthorizationServerMetadata metadata = provider.get(null, HttpRequest.GET("/"));
+            assertEquals("https://as.example.com/keys", metadata.getAdditionalClaims().get("seen_jwks_uri"));
+        }
+    }
+
+    private static <T> BeanProvider<T> absent() {
+        return new BeanProvider<>() {
+            @Override
+            public T get() {
+                throw new IllegalStateException("absent");
+            }
+
+            @Override
+            public boolean isPresent() {
+                return false;
+            }
+        };
     }
 
     private static Map<String, Object> properties() {

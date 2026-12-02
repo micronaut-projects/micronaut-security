@@ -82,6 +82,7 @@ class AuthorizationServerMetadataControllerTest {
             client.exchange(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH), String.class));
         assertEquals(HttpStatus.OK, response.getStatus());
         assertEquals(MediaType.APPLICATION_JSON_TYPE, response.getContentType().orElseThrow());
+        // Caching headers are out of scope for now; this pins the current behaviour and changes when caching is added.
         assertFalse(response.getHeaders().contains(HttpHeaders.CACHE_CONTROL));
         String expected = """
             {
@@ -129,6 +130,7 @@ class AuthorizationServerMetadataControllerTest {
         HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
             () -> client.exchange(HttpRequest.POST(AuthorizationServerMetadataConfiguration.PATH, "{}")));
         // There is no POST route, so the security filter answers the anonymous request with 401 (reject-not-found).
+        // AuthorizationServerMetadataHttpMethodsTest checks the router's 405 with reject-not-found disabled.
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatus());
     }
 

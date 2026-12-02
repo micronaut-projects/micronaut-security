@@ -52,6 +52,7 @@ class AuthorizationServerMetadataHostHeaderTest {
             assertEquals(origin + "/token", body.get("token_endpoint"));
 
             // HttpHostResolver trusts the Forwarded and X-Forwarded-* headers, so the derived issuer follows them.
+            // This pins the cost of deriving the issuer (a user decision); see allowedHostsRejectAForgedForwardedHost for the mitigation.
             Map<?, ?> forged = fetchWithForgedHeaders(server, httpClient);
             assertEquals("https://attacker.example", forged.get("issuer"));
             assertEquals("https://attacker.example/token", forged.get("token_endpoint"));
@@ -83,6 +84,31 @@ class AuthorizationServerMetadataHostHeaderTest {
                     assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
                 }
             }
+        }
+    }
+
+    /**
+     * Documented mitigation when the issuer is not configured: micronaut.server.host-resolution.allowed-hosts makes the host resolver
+     * replace a host which does not match with http://localhost, so a forged forwarded host never reaches the document.
+     */
+    @Test
+    void allowedHostsRejectAForgedForwardedHost() throws IOException {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put(PREFIX + ".enabled", true);
+        properties.put(PREFIX + ".token-endpoint", "/token");
+        properties.put("micronaut.server.host-resolution.allowed-hosts", List.of("https://as\\.example\\.com"));
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, properties);
+             HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            Map<?, ?> forged = fetchWithForgedHeaders(server, httpClient);
+            assertEquals("http://localhost", forged.get("issuer"));
+            assertEquals("http://localhost/token", forged.get("token_endpoint"));
+
+            String json = httpClient.toBlocking().retrieve(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH)
+                .header("X-Forwarded-Host", "as.example.com")
+                .header("X-Forwarded-Proto", "https"));
+            Map<?, ?> allowed = server.getApplicationContext().getBean(JsonMapper.class).readValue(json, Map.class);
+            assertEquals("https://as.example.com", allowed.get("issuer"));
+            assertEquals("https://as.example.com/token", allowed.get("token_endpoint"));
         }
     }
 

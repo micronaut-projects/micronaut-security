@@ -40,6 +40,10 @@ class AuthorizationServerMetadataPathComponentTest {
         "https://as.example.com/, /.well-known/oauth-authorization-server, 200",
         "https://as.example.com/ten%20ant, /.well-known/oauth-authorization-server/ten%20ant, 200",
         "https://as.example.com, /.well-known/oauth-authorization-serverXYZ, 404",
+        "https://as.example.com/tenant1, /.well-known/oauth-authorization-server//tenant1, 404",
+        // The path variable is decoded, so an encoded slash matches; the document still names the configured issuer.
+        "https://as.example.com/a/b, /.well-known/oauth-authorization-server/a%2Fb, 200",
+        "https://as.example.com/Tenant1, /.well-known/oauth-authorization-server/tenant1, 404",
     })
     void pathComponentMustMatchTheIssuer(String issuer, String path, int status) throws IOException {
         Map<String, Object> properties = Map.of(

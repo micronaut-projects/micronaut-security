@@ -27,6 +27,9 @@ import org.jspecify.annotations.NonNull;
  * <p>
  * The customizers of Micronaut Security, such as the one which publishes {@code jwks_uri}, run with {@link Ordered#HIGHEST_PRECEDENCE}.
  * A customizer which needs the final document, for example to compute {@code signed_metadata}, should use {@link Ordered#LOWEST_PRECEDENCE}.
+ * <p>
+ * Do not change the issuer: customizers run after the requested path component has been matched against it, and RFC 8414 requires the
+ * {@code issuer} of the document to be the issuer whose well-known URL was requested.
  *
  * @param <T> The request type
  * @since 5.6.0
