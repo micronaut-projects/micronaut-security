@@ -75,12 +75,19 @@ class SharedSecretsTest {
         "\"extension\":{\"client_secret\":\"fixture\"}",
         "\"client_name\":\"client_secret\"",
         "\"jwks\":null",
+        "\"jwks\":{\"keys\":[]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"use\":\"oct\"},{\"kty\":\"EC\"}]}",
+        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"use\":\"oct\",\"alg\":\"oct\"}]}"
+    );
+
+    /**
+     * Not shared secrets, but not JWK Sets either, which {@link ClientMetadataTypes} rejects.
+     */
+    static final List<String> MALFORMED_JWK_SETS = List.of(
         "\"jwks\":{}",
         "\"jwks\":{\"keys\":null}",
         "\"jwks\":{\"keys\":\"oct\"}",
-        "\"jwks\":{\"keys\":[]}",
         "\"jwks\":{\"keys\":[null,1,\"oct\",{},{\"kty\":null},{\"kty\":1}]}",
-        "\"jwks\":{\"keys\":[{\"kty\":\"RSA\",\"use\":\"oct\"},{\"kty\":\"EC\"}]}",
         "\"jwks\":{\"kty\":\"oct\"}"
     );
 
@@ -95,7 +102,7 @@ class SharedSecretsTest {
     }
 
     @ParameterizedTest
-    @FieldSource("ALLOWED")
+    @FieldSource({"ALLOWED", "MALFORMED_JWK_SETS"})
     void findsNoSharedSecrets(String properties, JsonMapper jsonMapper) throws IOException {
         assertFalse(SharedSecrets.isPresent(json(jsonMapper, properties)));
         assertFalse(SharedSecrets.isPresent(jsonMapper.readValue("{" + properties + "}", ClientMetadata.class)));

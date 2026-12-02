@@ -41,6 +41,8 @@ final class ClientMetadataTypes {
     private static final String AUTH_METHOD = "token_endpoint_auth_method";
     private static final String AUTH_METHODS_SUPPORTED = "token_endpoint_auth_methods_supported";
     private static final String JWKS = "jwks";
+    private static final String KEYS = "keys";
+    private static final String KEY_TYPE = "kty";
 
     private ClientMetadataTypes() {
     }
@@ -54,7 +56,7 @@ final class ClientMetadataTypes {
         return document.isObject()
             && STRINGS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringOrNull)
             && STRING_ARRAYS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringArrayOrNull)
-            && isObjectOrNull(document.get(JWKS))
+            && isJwkSetOrNull(document.get(JWKS))
             && isAbsentOrString(document.get(AUTH_METHOD))
             && isAbsentOrStringArray(document.get(AUTH_METHODS_SUPPORTED));
     }
@@ -71,8 +73,25 @@ final class ClientMetadataTypes {
         return isNull(node) || node.isString();
     }
 
-    private static boolean isObjectOrNull(@Nullable JsonNode node) {
-        return isNull(node) || node.isObject();
+    /**
+     * A JWK Set is an object with a {@code keys} array (RFC 7517, Section 5), whose members are JWKs: objects with a string
+     * {@code kty} (RFC 7517, Section 4.1).
+     */
+    private static boolean isJwkSetOrNull(@Nullable JsonNode node) {
+        if (isNull(node)) {
+            return true;
+        }
+        JsonNode keys = node.get(KEYS);
+        if (keys == null || !keys.isArray()) {
+            return false;
+        }
+        for (JsonNode key : keys.values()) {
+            JsonNode keyType = key.isObject() ? key.get(KEY_TYPE) : null;
+            if (keyType == null || !keyType.isString()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isStringArrayOrNull(@Nullable JsonNode node) {

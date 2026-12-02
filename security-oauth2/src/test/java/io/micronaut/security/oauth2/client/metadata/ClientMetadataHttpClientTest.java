@@ -22,6 +22,7 @@ import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
@@ -259,6 +260,17 @@ class ClientMetadataHttpClientTest {
             assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
             assertEquals(Reason.PRIVATE_KEY, e.getReason());
         }
+    }
+
+    /**
+     * RFC 7517: a JWK Set has a keys array of JWKs, which have a kty.
+     */
+    @ParameterizedTest
+    @FieldSource("io.micronaut.security.oauth2.client.metadata.SharedSecretsTest#MALFORMED_JWK_SETS")
+    void rejectsAMalformedJwkSet(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
     }
 
     @Test

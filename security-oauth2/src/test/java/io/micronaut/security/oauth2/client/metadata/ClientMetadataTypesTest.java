@@ -31,8 +31,12 @@ class ClientMetadataTypesTest {
     }
 
     @Test
-    void jwksMustBeAnObject(JsonMapper jsonMapper) throws IOException {
-        assertTypes(jsonMapper, "jwks", List.of("{}", "{\"keys\":[]}", "null"), List.of("\"text\"", "1", "[]"));
+    void jwksMustBeAJwkSet(JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, "jwks", List.of("null", "{\"keys\":[]}", "{\"keys\":[{\"kty\":\"RSA\"}]}",
+                "{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\"},{\"kty\":\"example\"}],\"extension\":1}"),
+            List.of("\"text\"", "1", "[]", "{}", "{\"keys\":null}", "{\"keys\":\"oct\"}", "{\"keys\":{}}", "{\"kty\":\"oct\"}",
+                "{\"keys\":[null]}", "{\"keys\":[1]}", "{\"keys\":[\"oct\"]}", "{\"keys\":[[]]}", "{\"keys\":[{}]}",
+                "{\"keys\":[{\"kty\":null}]}", "{\"keys\":[{\"kty\":1}]}", "{\"keys\":[{\"kty\":\"RSA\"},{}]}"));
     }
 
     /**
