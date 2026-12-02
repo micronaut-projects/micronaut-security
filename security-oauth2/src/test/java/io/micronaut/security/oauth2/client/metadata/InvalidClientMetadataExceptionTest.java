@@ -54,7 +54,7 @@ class InvalidClientMetadataExceptionTest {
     @Test
     void hasTheDocumentedReasons() {
         assertEquals(List.of("INVALID_CLIENT_ID_URL", "REDIRECT", "UNREACHABLE", "UNEXPECTED_STATUS", "TOO_LARGE",
-                "UNSUPPORTED_CONTENT_TYPE", "NO_DOCUMENT", "UNREADABLE_DOCUMENT", "MISSING_CLIENT_ID", "CLIENT_ID_MISMATCH", "SHARED_SECRET",
+                "UNSUPPORTED_CONTENT_TYPE", "NO_DOCUMENT", "UNREADABLE_DOCUMENT", "MISSING_CLIENT_ID", "CLIENT_ID_MISMATCH", "SHARED_SECRET", "PRIVATE_KEY", "CONFLICTING_KEY_SOURCES",
                 "INCONSISTENT_AUTH_METHODS"),
             Stream.of(Reason.values()).map(Enum::name).toList());
     }

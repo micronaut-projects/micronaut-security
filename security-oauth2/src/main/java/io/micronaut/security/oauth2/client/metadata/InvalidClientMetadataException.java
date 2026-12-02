@@ -139,6 +139,16 @@ public final class InvalidClientMetadataException extends RuntimeException {
         SHARED_SECRET,
 
         /**
+         * A key of the {@code jwks} of the client metadata document has private key material.
+         */
+        PRIVATE_KEY,
+
+        /**
+         * The client metadata document has both {@code jwks} and {@code jwks_uri}.
+         */
+        CONFLICTING_KEY_SOURCES,
+
+        /**
          * The {@code token_endpoint_auth_method} of the client metadata document is not one of its
          * {@code token_endpoint_auth_methods_supported}.
          */

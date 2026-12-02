@@ -141,7 +141,7 @@ class SharedSecretsTest {
         assertEquals(Reason.SHARED_SECRET, assertThrows(InvalidClientMetadataException.class, () -> fetch(clientId, secretJson, clean)).getReason());
     }
 
-    private static ClientMetadata fetch(String clientId, JsonNode json, ClientMetadata metadata) throws IOException {
+    static ClientMetadata fetch(String clientId, JsonNode json, ClientMetadata metadata) throws IOException {
         JsonMapper jsonMapper = mock(JsonMapper.class);
         when(jsonMapper.readValue(any(byte[].class), eq(JsonNode.class))).thenReturn(json);
         when(jsonMapper.readValue(any(byte[].class), eq(ClientMetadata.class))).thenReturn(metadata);

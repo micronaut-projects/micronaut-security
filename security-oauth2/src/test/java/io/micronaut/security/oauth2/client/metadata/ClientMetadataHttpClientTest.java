@@ -212,6 +212,48 @@ class ClientMetadataHttpClientTest {
         return SharedSecretsTest.ALLOWED;
     }
 
+    private static final String PUBLIC_RSA_KEY = "{\"kty\":\"RSA\",\"e\":\"AQAB\",\"n\":\"nj3Y\"}";
+    private static final String PUBLIC_EC_KEY = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"f83O\",\"y\":\"x_FE\"}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]}",
+        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "," + PUBLIC_EC_KEY + "]}",
+        "\"jwks_uri\":\"https://example.org/jwks\"",
+        "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"",
+        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":null"
+    })
+    void acceptsPublicKeys(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
+        assertEquals(clientId, blockingClient.clientMetadata(clientId).clientId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"d", "p", "q", "dp", "dq", "qi", "oth"})
+    void rejectsPrivateKeyMaterial(String member, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String privateKey = PUBLIC_RSA_KEY.replace("}", ",\"" + member + "\":\"x\"}");
+        String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_EC_KEY + "," + privateKey + "]}");
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.PRIVATE_KEY, e.getReason());
+            assertEquals("The client metadata document must not contain private key material", e.getMessage());
+            assertNull(e.getCause());
+        }
+    }
+
+    @Test
+    void rejectsBothJwksAndJwksUri(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":\"https://example.org/jwks\"");
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.CONFLICTING_KEY_SOURCES, e.getReason());
+            assertEquals("The client metadata document must not have both jwks and jwks_uri", e.getMessage());
+        }
+    }
+
     /**
      * Section 5 of the draft: a client which declares only the methods it supports is not a client without a method.
      */
