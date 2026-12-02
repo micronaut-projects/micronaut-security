@@ -25,6 +25,9 @@ import java.util.Locale;
  * Runs each test with the Turkish default locale and restores the previous default, display and format locales
  * afterwards. In the Turkish locale {@code "I".toLowerCase()} is a dotless {@code ı}, so tests that use this extension
  * catch case conversions that depend on the default locale.
+ *
+ * <p>The locale is switched around each test method only. Start the {@code ApplicationContext} inside the test:
+ * a context created in {@code @BeforeAll} or by {@code @MicronautTest} starts before the locale is switched.</p>
  */
 public final class TurkishLocaleExtension implements BeforeEachCallback, AfterEachCallback {
 
