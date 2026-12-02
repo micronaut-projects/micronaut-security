@@ -33,6 +33,7 @@ import java.util.Map;
  * @param clientId The client identifier. In a client metadata document it is the URL the document is published at, as defined by the OAuth Client ID Metadata Document draft. It is not one of the RFC 7591 Section 2 fields.
  * @param redirectUris Array of redirection URI strings for use in redirect-based flows such as the authorization code and implicit flows.
  * @param tokenEndpointAuthMethod String indicator of the requested authentication method for the token endpoint. For example {@code none}, {@code private_key_jwt}, {@code client_secret_post} or {@code client_secret_basic}. RFC 7591 defaults it to {@code client_secret_basic} when omitted. That default must not be applied to a client metadata document, which must not use a method based on a shared secret: when the document has neither this property nor {@code token_endpoint_auth_methods_supported}, the method is {@code none} (Sections 4.1 and 5 of the OAuth Client ID Metadata Document draft).
+ * @param tokenEndpointAuthMethodsSupported Array of the authentication methods for the token endpoint that the client supports, as defined by OpenID Connect RP Metadata Choices. Section 5 of the OAuth Client ID Metadata Document draft recommends it over {@code token_endpoint_auth_method}, which must be one of these methods when both are present. It is not one of the RFC 7591 Section 2 fields.
  * @param grantTypes Array of OAuth 2.0 grant type strings that the client can use at the token endpoint. If omitted, the default is that the client will use only the {@code authorization_code} grant type.
  * @param responseTypes Array of the OAuth 2.0 response type strings that the client can use at the authorization endpoint. If omitted, the default is that the client will use only the {@code code} response type.
  * @param clientName Human-readable string name of the client to be presented to the end-user during authorization.
@@ -62,6 +63,10 @@ public record ClientMetadata(
     @JsonProperty("token_endpoint_auth_method")
     @Nullable
     String tokenEndpointAuthMethod,
+
+    @JsonProperty("token_endpoint_auth_methods_supported")
+    @Nullable
+    List<@Nullable String> tokenEndpointAuthMethodsSupported,
 
     @JsonProperty("grant_types")
     @Nullable
@@ -128,6 +133,7 @@ public record ClientMetadata(
         private @Nullable String clientId;
         private @Nullable List<@Nullable String> redirectUris;
         private @Nullable String tokenEndpointAuthMethod;
+        private @Nullable List<@Nullable String> tokenEndpointAuthMethodsSupported;
         private @Nullable List<@Nullable String> grantTypes;
         private @Nullable List<@Nullable String> responseTypes;
         private @Nullable String clientName;
@@ -169,6 +175,15 @@ public record ClientMetadata(
          */
         public Builder tokenEndpointAuthMethod(@Nullable String tokenEndpointAuthMethod) {
             this.tokenEndpointAuthMethod = tokenEndpointAuthMethod;
+            return this;
+        }
+
+        /**
+         * @param tokenEndpointAuthMethodsSupported See {@link ClientMetadata#tokenEndpointAuthMethodsSupported()}.
+         * @return The builder
+         */
+        public Builder tokenEndpointAuthMethodsSupported(@Nullable List<@Nullable String> tokenEndpointAuthMethodsSupported) {
+            this.tokenEndpointAuthMethodsSupported = tokenEndpointAuthMethodsSupported;
             return this;
         }
 
@@ -297,6 +312,7 @@ public record ClientMetadata(
                 clientId,
                 redirectUris,
                 tokenEndpointAuthMethod,
+                tokenEndpointAuthMethodsSupported,
                 grantTypes,
                 responseTypes,
                 clientName,

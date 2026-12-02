@@ -213,6 +213,49 @@ class ClientMetadataHttpClientTest {
     }
 
     /**
+     * Section 5 of the draft: a client which declares only the methods it supports is not a client without a method.
+     */
+    @Test
+    void returnsTheMethodsSupported(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"token_endpoint_auth_methods_supported\":[\"private_key_jwt\"],\"jwks_uri\":\"https://example.org/jwks\"");
+        for (ClientMetadata metadata : List.of(Mono.from(client.clientMetadata(clientId)).block(), blockingClient.clientMetadata(clientId))) {
+            assertEquals(List.of("private_key_jwt"), metadata.tokenEndpointAuthMethodsSupported());
+            assertNull(metadata.tokenEndpointAuthMethod());
+        }
+        ClientMetadata none = Mono.from(client.clientMetadata(documentClientId(server, ""))).block();
+        assertNull(none.tokenEndpointAuthMethodsSupported());
+        assertNull(none.tokenEndpointAuthMethod());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"token_endpoint_auth_method\":\"private_key_jwt\",\"token_endpoint_auth_methods_supported\":[\"private_key_jwt\"]",
+        "\"token_endpoint_auth_method\":\"none\",\"token_endpoint_auth_methods_supported\":[\"none\",\"private_key_jwt\"]",
+        "\"token_endpoint_auth_method\":\"none\"",
+        "\"token_endpoint_auth_methods_supported\":[]"
+    })
+    void acceptsConsistentAuthenticationMethods(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        String clientId = documentClientId(server, properties);
+        assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"token_endpoint_auth_method\":\"none\",\"token_endpoint_auth_methods_supported\":[\"private_key_jwt\"]",
+        "\"token_endpoint_auth_method\":\"private_key_jwt\",\"token_endpoint_auth_methods_supported\":[]",
+        "\"token_endpoint_auth_method\":\"Private_Key_JWT\",\"token_endpoint_auth_methods_supported\":[\"private_key_jwt\"]"
+    })
+    void rejectsAMethodWhichIsNotSupported(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.INCONSISTENT_AUTH_METHODS, e.getReason());
+            assertEquals("The token_endpoint_auth_method of the client metadata document must be one of its token_endpoint_auth_methods_supported", e.getMessage());
+        }
+    }
+
+    /**
      * A document with another client_id says nothing about the client, and one with wrong types is not read.
      */
     @Test

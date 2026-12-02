@@ -238,7 +238,18 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             throw new InvalidClientMetadataException(Reason.SHARED_SECRET,
                 "The client metadata document must not contain a shared secret, a symmetric key, or an authentication method based on a shared secret");
         }
+        if (!isConsistent(metadata.tokenEndpointAuthMethod(), metadata.tokenEndpointAuthMethodsSupported())) {
+            throw new InvalidClientMetadataException(Reason.INCONSISTENT_AUTH_METHODS,
+                "The token_endpoint_auth_method of the client metadata document must be one of its token_endpoint_auth_methods_supported");
+        }
         return metadata;
+    }
+
+    /**
+     * Section 5 of the draft: when both are present, the method must be one of the methods supported.
+     */
+    private static boolean isConsistent(@Nullable String method, @Nullable List<@Nullable String> methodsSupported) {
+        return method == null || methodsSupported == null || methodsSupported.contains(method);
     }
 
     private static Throwable mapError(Throwable e) {

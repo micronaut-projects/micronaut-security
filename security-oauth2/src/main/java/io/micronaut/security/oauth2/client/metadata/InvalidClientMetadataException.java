@@ -136,6 +136,12 @@ public final class InvalidClientMetadataException extends RuntimeException {
          * The client metadata document contains a shared secret ({@code client_secret} or
          * {@code client_secret_expires_at}), a symmetric key, or an authentication method based on a shared secret.
          */
-        SHARED_SECRET
+        SHARED_SECRET,
+
+        /**
+         * The {@code token_endpoint_auth_method} of the client metadata document is not one of its
+         * {@code token_endpoint_auth_methods_supported}.
+         */
+        INCONSISTENT_AUTH_METHODS
     }
 }

@@ -40,6 +40,8 @@ import org.reactivestreams.Publisher;
  *     <li>The status is 200, and the content type {@code application/json} or {@code application/*+json} (Section 4).</li>
  *     <li>The properties of the document have the JSON type they are defined with.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison (Section 4).</li>
+ *     <li>When the document has both {@code token_endpoint_auth_method} and {@code token_endpoint_auth_methods_supported},
+ *     the method is one of the methods supported (Section 5).</li>
  *     <li>The document contains no shared secret, as Section 4.1 of the draft requires: no {@code client_secret} or
  *     {@code client_secret_expires_at}, whatever their value, no symmetric ({@code oct}) key in {@code jwks}, and neither
  *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
@@ -67,9 +69,9 @@ import org.reactivestreams.Publisher;
  *     Its client filters run too. The headers they add and their changes to the URL are undone, except by a filter which
  *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to trust all
  *     certificates, or to log requests and responses, apply too.</li>
- *     <li>The authentication method. A document without {@code token_endpoint_auth_method} must not be read as
- *     {@code client_secret_basic}, the default of RFC 7591: Section 5 of the draft requires {@code none}, unless it has
- *     {@code token_endpoint_auth_methods_supported}, which {@link ClientMetadata} does not model.</li>
+ *     <li>Choosing the authentication method. A document with neither {@code token_endpoint_auth_method} nor
+ *     {@code token_endpoint_auth_methods_supported} must not be read as {@code client_secret_basic}, the default of RFC
+ *     7591: Section 5 of the draft requires {@code none}.</li>
  *     <li>Private keys in {@code jwks}, a document with both {@code jwks} and {@code jwks_uri}, and the contents of a
  *     {@code software_statement} and of the document at {@code jwks_uri}, which Section 4.1 of the draft also restricts.</li>
  *     <li>Validating the {@code redirect_uris} and the other metadata values. Their URLs, such as {@code logo_uri} and

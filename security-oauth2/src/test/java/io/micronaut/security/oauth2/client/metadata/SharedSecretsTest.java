@@ -20,6 +20,7 @@ import reactor.core.publisher.Mono;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -114,6 +115,9 @@ class SharedSecretsTest {
     void findsSharedSecretsInTheMetadata() {
         assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethod("client_secret_basic").build()));
         assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().jwks(Map.of("keys", List.of(Map.of("kty", "EC"), Map.of("kty", "oct")))).build()));
+        assertTrue(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(List.of("none", "client_secret_post")).build()));
+        assertFalse(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(List.of("none", "private_key_jwt")).build()));
+        assertFalse(SharedSecrets.isPresent(ClientMetadata.builder().tokenEndpointAuthMethodsSupported(Collections.singletonList(null)).build()));
         assertFalse(SharedSecrets.isPresent(ClientMetadata.builder().build()));
     }
 

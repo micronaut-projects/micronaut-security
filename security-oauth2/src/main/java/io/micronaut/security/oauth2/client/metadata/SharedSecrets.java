@@ -69,6 +69,8 @@ final class SharedSecrets {
      */
     static boolean isPresent(ClientMetadata metadata) {
         return isForbiddenMethod(metadata.tokenEndpointAuthMethod())
+            || metadata.tokenEndpointAuthMethodsSupported() != null
+                && metadata.tokenEndpointAuthMethodsSupported().stream().anyMatch(SharedSecrets::isForbiddenMethod)
             || metadata.jwks() != null && hasSymmetricKey(metadata.jwks());
     }
 
