@@ -95,7 +95,11 @@ It leaves to you:
 
 The default client can be relaxed for tests and local development:
 
-include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[]
+// The generated table names the configuration properties class, which is package-private and has no API page:
+// keep its anchor (lines 1 to 3) and its table (from line 5), and give it a caption which names the published interface.
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[lines=1..3]
+.Configuration Properties for api:security.oauth2.client.metadata.ClientMetadataHttpClientConfiguration[]
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[lines=5..-1]
 
 WARNING: Do not enable these properties in production. A warning is logged when one is enabled. As the draft allows a loopback address only when the authorization server runs on it, `allow-loopback` allows only the addresses every listener of the running Netty HTTP server is actually bound to, and only when all of them are loopback addresses, for example with `micronaut.server.host: 127.0.0.1`. It allows nothing before the server starts, with a listener on the wildcard address or another address, or without `micronaut-http-server-netty`.
 
