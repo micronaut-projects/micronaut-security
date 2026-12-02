@@ -5,6 +5,9 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpRequestWrapper;
+import io.micronaut.security.authentication.Authentication;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,12 +15,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.InputStream;
 import java.security.KeyStore;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +67,26 @@ class X509AuthenticationFetcherTest {
     @Test
     void nameIsEmptyIfTheCapturingGroupDoesNotTakePartInTheMatch() {
         assertEquals(Optional.empty(), extractName("OU=(.*?)(?:,|$)|CN="));
+    }
+
+    @Test
+    void aRequestWithAClientCertificateIsAuthenticatedWithTheCapturedName() {
+        Authentication authentication = fetchAuthentication(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX);
+
+        X509Authentication x509Authentication = assertInstanceOf(X509Authentication.class, authentication);
+        assertEquals("x509test", x509Authentication.getName());
+        assertSame(certificate, x509Authentication.getCertificate());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CN=(.*?)",
+            "CN=(\\s*)",
+            "OU=(.*?)(?:,|$)|CN=",
+            "OU=(.*?)(?:,|$)"
+    })
+    void aRequestWithAClientCertificateIsNotAuthenticatedIfNoNameIsCaptured(String regex) {
+        assertNull(fetchAuthentication(regex));
     }
 
     @ParameterizedTest
@@ -110,6 +138,16 @@ class X509AuthenticationFetcherTest {
                 .filter(event -> event.getLevel() == Level.DEBUG)
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
+    }
+
+    private static Authentication fetchAuthentication(String regex) {
+        HttpRequest<?> request = new HttpRequestWrapper<>(HttpRequest.GET("/")) {
+            @Override
+            public Optional<Certificate> getCertificate() {
+                return Optional.of(certificate);
+            }
+        };
+        return Mono.from(new X509AuthenticationFetcher(configuration(regex)).fetchAuthentication(request)).block();
     }
 
     private static Optional<String> extractName(String regex) {
