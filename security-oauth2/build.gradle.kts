@@ -13,6 +13,7 @@ dependencies {
     compileOnly(mn.micronaut.inject.java)
     compileOnly(projects.micronautSecurityJwt)
     compileOnly(mn.micronaut.http.server)
+    compileOnly(mn.micronaut.http.server.netty)
     api(projects.micronautSecurity)
     compileOnly(mn.micronaut.http.client.core)
     compileOnly(mn.micronaut.http.client)

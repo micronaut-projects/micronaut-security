@@ -81,7 +81,10 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
 
     private final RateLimitedWarning tooManyLookups = new RateLimitedWarning(LOG, "Too many lookups of client metadata document hosts are in progress");
     private final HostLookup hostLookup;
-    private final Set<InetAddress> allowedLoopbackAddresses;
+    private final boolean allowLoopback;
+    private final ServerLoopbackAddresses serverLoopbackAddresses;
+    private final RateLimitedWarning loopbackIgnored = new RateLimitedWarning(LOG,
+        "allow-loopback is ignored: the loopback addresses the HTTP server listens on cannot be established");
     private final long maxQueueNanos;
     private final ExecutorService lookupExecutor;
 
@@ -106,10 +109,8 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
                                        ServerLoopbackAddresses serverLoopbackAddresses, Duration maxQueueTime) {
         this.maxQueueNanos = maxQueueTime.toNanos();
         this.hostLookup = hostLookup;
-        this.allowedLoopbackAddresses = configuration.isAllowLoopback() ? serverLoopbackAddresses.addresses() : Set.of();
-        if (configuration.isAllowLoopback() && allowedLoopbackAddresses.isEmpty()) {
-            LOG.warn("allow-loopback is ignored: the loopback addresses the HTTP server listens on cannot be established");
-        }
+        this.allowLoopback = configuration.isAllowLoopback();
+        this.serverLoopbackAddresses = serverLoopbackAddresses;
         ThreadPoolExecutor executor = new ThreadPoolExecutor(LOOKUP_THREADS, LOOKUP_THREADS, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(LOOKUP_QUEUE),
             Thread.ofPlatform().name("oauth2-client-metadata-lookup-", 1).daemon(true).factory(),
@@ -136,7 +137,17 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
      * Section 10.7 of the draft allows loopback addresses only when the server runs on the same loopback address.
      */
     private boolean isForbidden(InetAddress address) {
-        return !allowedLoopbackAddresses.contains(address) && ForbiddenAddresses.isForbidden(address);
+        if (allowLoopback && address.isLoopbackAddress()) {
+            // read when a host is resolved: the server may not have started yet, or may have been restarted
+            Set<InetAddress> allowed = serverLoopbackAddresses.addresses();
+            if (allowed.contains(address)) {
+                return false;
+            }
+            if (allowed.isEmpty()) {
+                loopbackIgnored.log();
+            }
+        }
+        return ForbiddenAddresses.isForbidden(address);
     }
 
     /**

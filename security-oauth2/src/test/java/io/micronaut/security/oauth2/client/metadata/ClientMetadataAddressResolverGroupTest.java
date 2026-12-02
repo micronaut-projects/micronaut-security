@@ -112,6 +112,22 @@ class ClientMetadataAddressResolverGroupTest {
         assertEquals(new InetSocketAddress(InetAddress.ofLiteral("::1"), 443), resolver(answers("::1"), true, "::1").resolve(HOST).awaitUninterruptibly().getNow());
     }
 
+    /**
+     * The server may start, stop or restart after the resolver was created.
+     */
+    @Test
+    void readsTheAddressesOfTheServerWhenItResolves() {
+        Set<InetAddress> serverAddresses = new java.util.concurrent.CopyOnWriteArraySet<>();
+        group = new ClientMetadataAddressResolverGroup(answers("127.0.0.1"), ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, true),
+            () -> Set.copyOf(serverAddresses));
+        AddressResolver<InetSocketAddress> resolver = group.getResolver(eventLoop);
+        assertUnavailable(resolver.resolve(HOST));
+        serverAddresses.add(InetAddress.ofLiteral("127.0.0.1"));
+        assertEquals(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 443), resolver.resolve(HOST).awaitUninterruptibly().getNow());
+        serverAddresses.clear();
+        assertUnavailable(resolver.resolve(HOST));
+    }
+
     @Test
     void withoutTheOptOutTheAddressOfTheServerIsForbidden() {
         assertUnavailable(resolver(answers("127.0.0.1"), false, "127.0.0.1").resolve(HOST));
@@ -124,9 +140,13 @@ class ClientMetadataAddressResolverGroupTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            assertUnavailable(resolver(answers("127.0.0.1"), true, new String[0]).resolve(HOST));
+            AddressResolver<InetSocketAddress> resolver = resolver(answers("127.0.0.1"), true, new String[0]);
+            assertUnavailable(resolver.resolve(HOST));
+            assertUnavailable(resolver.resolve(HOST));
             group.shutdown();
-            resolver(answers("127.0.0.1"), false, new String[0]);
+            assertUnavailable(resolver(answers("127.0.0.1"), false, new String[0]).resolve(HOST));
+            group.shutdown();
+            assertUnavailable(resolver(answers("10.0.0.1"), true, new String[0]).resolve(HOST));
         } finally {
             logger.detachAppender(appender);
         }

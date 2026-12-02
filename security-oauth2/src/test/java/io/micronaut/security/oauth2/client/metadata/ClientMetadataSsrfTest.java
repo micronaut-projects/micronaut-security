@@ -291,28 +291,35 @@ class ClientMetadataSsrfTest {
     }
 
     /**
-     * The addresses the listeners of a running server are bound to cannot be established, so the default allows none:
-     * not with micronaut.server.host on loopback, nor with a listener set in code, which takes precedence over it.
+     * With the Netty HTTP server, the exception follows the addresses its listeners are actually bound to: loopback
+     * hosts on the address of the running server are fetched, and nothing is with a listener set in code to the wildcard
+     * address, which takes precedence over micronaut.server.host.
      */
     @Test
-    void theLoopbackOptOutAllowsNothingWithARunningServer() {
-        for (Map<String, Object> server : List.<Map<String, Object>>of(
-            Map.of("micronaut.server.host", "127.0.0.1"),
-            Map.of("micronaut.server.host", "127.0.0.1", "test.listener-in-code", "0.0.0.0"))) {
-            Map<String, Object> config = new HashMap<>(server);
-            config.put("spec.name", "ClientMetadataSsrfTest");
-            config.put(PREFIX + "allow-http", true);
-            config.put(PREFIX + "allow-custom-ports", true);
-            config.put(PREFIX + "allow-loopback", true);
-            try (EmbeddedServer embeddedServer = ApplicationContext.run(EmbeddedServer.class, config)) {
-                ApplicationContext ctx = embeddedServer.getApplicationContext();
-                assertTrue(embeddedServer.isRunning());
-                assertUnreachable(ctx, url("127.0.0.1"));
-                assertUnreachable(ctx, "http://127.0.0.1:" + embeddedServer.getPort() + "/client-metadata");
-                assertEquals(List.of(), ConnectionInterceptor.of(ctx));
-                assertEquals(0, connections.get());
-            }
+    void theLoopbackOptOutFollowsTheRunningServer() {
+        try (EmbeddedServer embeddedServer = ApplicationContext.run(EmbeddedServer.class, runningServer(Map.of("micronaut.server.host", "127.0.0.1")))) {
+            ApplicationContext ctx = embeddedServer.getApplicationContext();
+            assertEquals(url("127.0.0.1"), ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("127.0.0.1")).clientId());
+            assertEquals(1, connections.get());
+            assertUnreachable(ctx, "http://[::1]:" + target.getLocalPort() + "/client-metadata");
+            assertEquals(1, connections.get());
         }
+        try (EmbeddedServer embeddedServer = ApplicationContext.run(EmbeddedServer.class,
+            runningServer(Map.of("micronaut.server.host", "127.0.0.1", "test.listener-in-code", "0.0.0.0")))) {
+            ApplicationContext ctx = embeddedServer.getApplicationContext();
+            assertUnreachable(ctx, url("127.0.0.1"));
+            assertEquals(List.of(), ConnectionInterceptor.of(ctx));
+            assertEquals(1, connections.get());
+        }
+    }
+
+    private static Map<String, Object> runningServer(Map<String, Object> server) {
+        Map<String, Object> config = new HashMap<>(server);
+        config.put("spec.name", "ClientMetadataSsrfTest");
+        config.put(PREFIX + "allow-http", true);
+        config.put(PREFIX + "allow-custom-ports", true);
+        config.put(PREFIX + "allow-loopback", true);
+        return config;
     }
 
     @Requires(property = "test.listener-in-code")

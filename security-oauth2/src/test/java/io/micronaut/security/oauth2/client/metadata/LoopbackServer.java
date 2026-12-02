@@ -11,10 +11,10 @@ import java.util.stream.Stream;
 
 /**
  * Stands in for an HTTP server whose listeners are known to be bound to the loopback addresses of
- * {@code test.loopback-server}, which the default {@link ServerLoopbackAddresses} cannot establish.
+ * {@code test.loopback-server}, without starting one.
  */
 @Requires(property = "test.loopback-server")
-@Replaces(DefaultServerLoopbackAddresses.class)
+@Replaces(NettyServerLoopbackAddresses.class)
 @Singleton
 class LoopbackServer implements ServerLoopbackAddresses {
 

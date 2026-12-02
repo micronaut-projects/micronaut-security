@@ -88,7 +88,7 @@ The default client can be relaxed for tests and local development:
 
 include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[]
 
-WARNING: Do not enable these properties in production. A warning is logged when one is enabled. `allow-loopback` allows a loopback address only when the addresses every listener of the running HTTP server is bound to can be established, which the default implementation cannot do, so it currently allows no loopback address.
+WARNING: Do not enable these properties in production. A warning is logged when one is enabled. As the draft allows a loopback address only when the authorization server runs on it, `allow-loopback` allows only the addresses every listener of the running Netty HTTP server is actually bound to, and only when all of them are loopback addresses, for example with `micronaut.server.host: 127.0.0.1`. It allows nothing before the server starts, with a listener on the wildcard address or another address, or without `micronaut-http-server-netty`.
 
 == Replacing the default implementation
 

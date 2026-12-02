@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.oauth2.client.metadata;
 
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import jakarta.inject.Singleton;
 
@@ -22,18 +23,15 @@ import java.net.InetAddress;
 import java.util.Set;
 
 /**
- * {@link ServerLoopbackAddresses} which establishes no address, so that {@code allow-loopback} allows nothing.
- *
- * <p>Section 10.7 of the draft allows loopback addresses only when the server runs on the same loopback address. That
- * requires the addresses every listener of the running HTTP server is bound to, and no API of {@code micronaut-http-server}
- * or {@code micronaut-context} exposes them: {@code micronaut.server.host} is overridden by the listeners of the Netty
- * HTTP server, which can be set in code, and {@code EmbeddedServer} exposes the configured host and the bound ports, not
- * the bound addresses. As the binding cannot be established, no loopback address is allowed.</p>
+ * {@link ServerLoopbackAddresses} without the Netty HTTP server ({@code micronaut-http-server-netty}): the addresses the
+ * listeners of another HTTP server are bound to cannot be established, so there is none, and {@code allow-loopback} allows
+ * nothing. With the Netty HTTP server, {@link NettyServerLoopbackAddresses} is used.
  *
  * @since 5.6.0
  */
 @Internal
 @Singleton
+@Requires(missingClasses = "io.micronaut.http.server.netty.NettyServerCustomizer")
 final class DefaultServerLoopbackAddresses implements ServerLoopbackAddresses {
 
     @Override
