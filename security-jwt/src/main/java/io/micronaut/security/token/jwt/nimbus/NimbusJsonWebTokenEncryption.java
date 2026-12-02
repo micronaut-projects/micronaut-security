@@ -19,10 +19,12 @@ import com.nimbusds.jose.EncryptionMethod;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWEAlgorithm;
 import com.nimbusds.jose.JWEHeader;
+import com.nimbusds.jose.JWEObject;
 import com.nimbusds.jwt.EncryptedJWT;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import io.micronaut.security.token.jwt.encryption.EncryptionConfiguration;
 import io.micronaut.security.token.jwt.validator.JsonWebTokenEncryption;
 import jakarta.inject.Singleton;
@@ -55,58 +57,53 @@ class NimbusJsonWebTokenEncryption implements JsonWebTokenEncryption<EncryptedJW
         if (LOG.isDebugEnabled()) {
             LOG.debug("Validating encrypted JWT");
         }
-        if (LOG.isDebugEnabled() && encryptionConfigurationList.isEmpty()) {
-            LOG.debug("JWT is encrypted and no encryption configurations -> not verified");
+        if (encryptionConfigurationList.isEmpty()) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("JWT is encrypted and no encryption configurations -> not verified");
+            }
             return Optional.empty();
         }
         final JWEHeader header = jwt.getHeader();
         List<EncryptionConfiguration> sortedConfigs = new ArrayList<>(encryptionConfigurationList);
         sortedConfigs.sort(comparator(header));
         for (EncryptionConfiguration config: sortedConfigs) {
-            Optional<SignedJWT> signedJWT = decrypt(jwt, config);
-            if (signedJWT.isPresent()) {
-                return signedJWT;
+            SignedJWT signedJWT = decrypt(jwt, config);
+            if (signedJWT != null) {
+                return Optional.of(signedJWT);
+            }
+            if (jwt.getState() == JWEObject.State.DECRYPTED) {
+                // decrypted but the payload is not a signed JWT. A decrypted JWE cannot be decrypted again.
+                return Optional.empty();
             }
         }
         return Optional.empty();
     }
 
-    @NonNull
-    private Optional<SignedJWT> decrypt(@NonNull EncryptedJWT jwt, @NonNull EncryptionConfiguration config) {
+    @Nullable
+    private static SignedJWT decrypt(@NonNull EncryptedJWT jwt, @NonNull EncryptionConfiguration config) {
         if (LOG.isTraceEnabled()) {
             LOG.trace("Using encryption configuration: {}", config);
         }
         try {
             config.decrypt(jwt);
             SignedJWT signedJWT = jwt.getPayload().toSignedJWT();
-            if (signedJWT == null) {
-                if (LOG.isDebugEnabled()) {
-                    LOG.debug("Encrypted JWT couldn't be converted to a signed JWT.");
-                }
-                return Optional.empty();
+            if (signedJWT == null && LOG.isDebugEnabled()) {
+                LOG.debug("Encrypted JWT couldn't be converted to a signed JWT.");
             }
-            return Optional.of(signedJWT);
+            return signedJWT;
         } catch (final JOSEException e) {
             if (LOG.isDebugEnabled()) {
-                LOG.debug("Decryption fails with encryption configuration: {}, passing to the next one", config);
+                // Nimbus exception messages can echo token-controlled header values (e.g. an unsupported alg), so only the type is logged.
+                LOG.debug("Decryption failed with encryption configuration {} ({})", config, e.getClass().getSimpleName());
             }
-            return Optional.empty();
+            return null;
         }
     }
 
     private static Comparator<EncryptionConfiguration> comparator(JWEHeader header) {
         final JWEAlgorithm algorithm = header.getAlgorithm();
         final EncryptionMethod method = header.getEncryptionMethod();
-        return (sig, otherSig) -> {
-            boolean supports = sig.supports(algorithm, method);
-            boolean otherSupports = otherSig.supports(algorithm, method);
-            if (supports == otherSupports) {
-                return 0;
-            } else if (supports) {
-                return -1;
-            } else {
-                return 1;
-            }
-        };
+        // false sorts before true: configurations supporting the header are tried first
+        return Comparator.comparing(config -> !config.supports(algorithm, method));
     }
 }
