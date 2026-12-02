@@ -52,7 +52,7 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |`TOO_LARGE` |The document is too large.
 |`UNSUPPORTED_CONTENT_TYPE` |The response does not have exactly one content type, or it is neither `application/json` nor `application/*+json`.
 |`NO_DOCUMENT` |No document was returned.
-|`UNREADABLE_DOCUMENT` |The document is not valid JSON, or a property does not have the type it is defined with.
+|`UNREADABLE_DOCUMENT` |The document is not a single JSON object with only whitespace around it, or a property does not have the type it is defined with. A byte order mark, a comment or a second value is rejected.
 |`MISSING_CLIENT_ID` |The document has no `client_id`.
 |`CLIENT_ID_MISMATCH` |The `client_id` of the document is not exactly equal to the URL it was fetched from.
 |`SHARED_SECRET` |The document contains a shared secret, a symmetric key, or an authentication method based on a shared secret.

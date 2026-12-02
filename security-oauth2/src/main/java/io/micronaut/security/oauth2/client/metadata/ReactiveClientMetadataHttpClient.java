@@ -39,6 +39,8 @@ import org.reactivestreams.Publisher;
  *     <li>Redirects are not followed (Section 6).</li>
  *     <li>The status is 200, and the response has one {@code Content-Type} field whose value is one media type,
  *     {@code application/json} or {@code application/*+json}, parsed with the grammar of RFC 9110 (Section 4).</li>
+ *     <li>The document is a single JSON object, with only whitespace before and after it (RFC 8259, Section 2): a byte
+ *     order mark, a comment or a second value is rejected.</li>
  *     <li>The properties of the document have the JSON type they are defined with.</li>
  *     <li>The {@code client_id} of the document is equal to the client identifier, using simple string comparison (Section 4).</li>
  *     <li>An inline {@code jwks} is a JWK Set: an object with a {@code keys} array of objects, each with a string

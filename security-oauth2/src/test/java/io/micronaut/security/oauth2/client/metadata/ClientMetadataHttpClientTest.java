@@ -61,6 +61,8 @@ class ClientMetadataHttpClientTest {
     private static final String STATUS_PATH = "/oauth/status/";
     private static final String BODY_PATH = "/oauth/body/";
     private static final String DOCUMENT_PATH = "/d/";
+    private static final String TEXT_PATH = "/t/";
+    private static final String CLIENT_ID_PLACEHOLDER = "CLIENT_ID";
     private static final String CONTENT_TYPE_PATH = "/oauth/content-type/";
     private static final String FORGED_PATH = "/oauth/forged-error";
     private static final String EMPTY_BODY_PATH = "/oauth/empty-client-metadata";
@@ -369,6 +371,45 @@ class ClientMetadataHttpClientTest {
         assertReason(Reason.UNREADABLE_DOCUMENT, "wrong-type-and-secret", server, client);
     }
 
+    /**
+     * RFC 8259, Section 2: a JSON text is one value, with whitespace around it. The JSON mapper would read the first value.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"client_id\":\"CLIENT_ID\"}{\"client_id\":\"CLIENT_ID\"}",
+        "{\"client_id\":\"CLIENT_ID\"} {\"client_name\":\"Other\"}",
+        "{\"client_id\":\"CLIENT_ID\"}[]",
+        "{\"client_id\":\"CLIENT_ID\"}1",
+        "{\"client_id\":\"CLIENT_ID\"}\"x\"",
+        "{\"client_id\":\"CLIENT_ID\"}null",
+        "{\"client_id\":\"CLIENT_ID\"}\n{\"client_secret\":\"fixture\"}",
+        "{\"client_id\":\"CLIENT_ID\"},",
+        "{\"client_id\":\"CLIENT_ID\"}/* comment */",
+        "{\"client_id\":\"CLIENT_ID\"}// comment",
+        "\uFEFF{\"client_id\":\"CLIENT_ID\"}",
+        "{\"client_id\":\"CLIENT_ID\"}\u00A0"
+    })
+    void rejectsADocumentWhichIsNotASingleObject(String text, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = textClientId(server, text);
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
+        assertEquals(Reason.UNREADABLE_DOCUMENT, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"client_id\":\"CLIENT_ID\"}",
+        " \t\r\n{\"client_id\":\"CLIENT_ID\",\"client_name\":\"}{\"} \t\r\n"
+    })
+    void acceptsWhitespaceAroundTheDocument(String text, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = textClientId(server, text);
+        assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
+        assertEquals(clientId, blockingClient.clientMetadata(clientId).clientId());
+    }
+
+    private static String textClientId(EmbeddedServer server, String text) {
+        return server.getURL() + TEXT_PATH + "x" + HexFormat.of().formatHex(text.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static void assertReason(Reason reason, String variant, EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + BODY_PATH + variant)).block());
@@ -631,6 +672,13 @@ class ClientMetadataHttpClientTest {
         String document(@PathVariable String hex) {
             String properties = new String(HexFormat.of().parseHex(hex.substring(1)), StandardCharsets.UTF_8);
             return "{\"client_id\":\"" + embeddedServer.getURL() + DOCUMENT_PATH + hex + "\"" + (properties.isEmpty() ? "" : "," + properties) + "}";
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(value = TEXT_PATH + "{hex}", produces = MediaType.APPLICATION_JSON)
+        byte[] text(@PathVariable String hex) {
+            String text = new String(HexFormat.of().parseHex(hex.substring(1)), StandardCharsets.UTF_8);
+            return text.replace(CLIENT_ID_PLACEHOLDER, embeddedServer.getURL() + TEXT_PATH + hex).getBytes(StandardCharsets.UTF_8);
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

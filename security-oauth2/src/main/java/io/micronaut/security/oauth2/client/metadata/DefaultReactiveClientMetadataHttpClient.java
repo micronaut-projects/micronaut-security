@@ -320,6 +320,10 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     private Document parse(byte[] body) {
+        if (!SingleJsonObject.isSingleObject(body)) {
+            throw unreadable();
+        }
+        // both read the same object, as nothing but whitespace follows it
         try {
             JsonNode json = jsonMapper.readValue(body, JsonNode.class);
             if (json != null && ClientMetadataTypes.areValid(json)) {
@@ -332,7 +336,11 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         } catch (IOException | RuntimeException _) {
             // not the cause: its message can contain text of the document, such as a secret
         }
-        throw new InvalidClientMetadataException(Reason.UNREADABLE_DOCUMENT, "The client metadata document is not a valid JSON document");
+        throw unreadable();
+    }
+
+    private static InvalidClientMetadataException unreadable() {
+        return new InvalidClientMetadataException(Reason.UNREADABLE_DOCUMENT, "The client metadata document is not a valid JSON document");
     }
 
     private static boolean isJson(HttpResponse<?> response) {

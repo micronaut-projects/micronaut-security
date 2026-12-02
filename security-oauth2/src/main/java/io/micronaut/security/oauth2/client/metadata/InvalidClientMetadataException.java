@@ -147,8 +147,8 @@ public final class InvalidClientMetadataException extends RuntimeException {
         NO_DOCUMENT,
 
         /**
-         * The client metadata document is not a valid JSON document, or a property does not have the type it is defined
-         * with.
+         * The client metadata document is not a valid JSON document with a single object, or a property does not have the
+         * type it is defined with.
          */
         UNREADABLE_DOCUMENT,
 
