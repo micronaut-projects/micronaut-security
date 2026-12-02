@@ -55,11 +55,12 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
 |===
 
-`getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`, so that you can tell a temporary failure from a terminal one, for example to keep using metadata you cached:
+`getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`. The draft asks you not to discard metadata you cached on a transient failure; a status such as 503 or 429 is one you can positively identify:
 
 snippet::io.micronaut.security.docs.clientmetadata.TransientFailures[tags="clazz",languages="java"]
 
 <1> `null` unless the reason is a status.
+<2> Only these statuses. `UNREACHABLE` is not treated as transient: it also covers a host whose addresses the address policy rejects, and is deliberately not split, so that the reason does not tell an unauthenticated user which internal hosts exist. Treat it as transient only if you can tell, for example from your own logs or monitoring, that the host is public and was temporarily unreachable.
 
 `getDocumentClientId()` returns the `client_id` of the document for `CLIENT_ID_MISMATCH`. It is untrusted input.
 

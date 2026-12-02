@@ -57,7 +57,8 @@ class ClientMetadataDocsTest {
 
     @Test
     void transientFailures() {
-        assertTrue(TransientFailures.isTransient(new InvalidClientMetadataException(Reason.UNREACHABLE, "message")));
+        // a timeout cannot be told from an address the policy rejects
+        assertFalse(TransientFailures.isTransient(new InvalidClientMetadataException(Reason.UNREACHABLE, "message")));
         assertTrue(TransientFailures.isTransient(new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS, "message", null, null, 503)));
         assertTrue(TransientFailures.isTransient(new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS, "message", null, null, 429)));
         assertFalse(TransientFailures.isTransient(new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS, "message", null, null, 404)));

@@ -11,12 +11,11 @@ final class TransientFailures {
     }
 
     /**
-     * Section 6.1 of the draft: a transient failure should not discard cached metadata.
+     * Section 6.1 of the draft: a transient failure should not discard cached metadata. Only a status tells it apart.
      */
     static boolean isTransient(InvalidClientMetadataException e) {
         Integer status = e.getStatus(); // <1>
-        return e.getReason() == InvalidClientMetadataException.Reason.UNREACHABLE
-            || status != null && (status == 503 || status == 429);
+        return status != null && (status == 503 || status == 429); // <2>
     }
 }
 //end::clazz[]
