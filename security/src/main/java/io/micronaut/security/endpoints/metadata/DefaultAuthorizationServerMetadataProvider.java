@@ -98,6 +98,9 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     private final PreparedEndpointUrl introspectionEndpoint = new PreparedEndpointUrl();
     private final PreparedEndpointUrl derivedTokenEndpoint = new PreparedEndpointUrl();
     private final PreparedEndpointUrl derivedIntrospectionEndpoint = new PreparedEndpointUrl();
+    private final AbsoluteUrl serviceDocumentation = new AbsoluteUrl("service-documentation");
+    private final AbsoluteUrl opPolicyUri = new AbsoluteUrl("op-policy-uri");
+    private final AbsoluteUrl opTosUri = new AbsoluteUrl("op-tos-uri");
     private volatile ParsedIssuer parsedIssuer = new ParsedIssuer(null, null, null);
     private final List<Pattern> allowedHosts;
 
@@ -198,10 +201,10 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             .grantTypesSupported(configuration.getGrantTypesSupported())
             .tokenEndpointAuthMethodsSupported(configuration.getTokenEndpointAuthMethodsSupported())
             .tokenEndpointAuthSigningAlgValuesSupported(configuration.getTokenEndpointAuthSigningAlgValuesSupported())
-            .serviceDocumentation(configuration.getServiceDocumentation())
+            .serviceDocumentation(serviceDocumentation.validate(configuration.getServiceDocumentation()))
             .uiLocalesSupported(configuration.getUiLocalesSupported())
-            .opPolicyUri(configuration.getOpPolicyUri())
-            .opTosUri(configuration.getOpTosUri())
+            .opPolicyUri(opPolicyUri.validate(configuration.getOpPolicyUri()))
+            .opTosUri(opTosUri.validate(configuration.getOpTosUri()))
             .revocationEndpoint(configuredUrl(revocationEndpoint, origin, "revocation-endpoint", configuration.getRevocationEndpoint()))
             .revocationEndpointAuthMethodsSupported(configuration.getRevocationEndpointAuthMethodsSupported())
             .revocationEndpointAuthSigningAlgValuesSupported(configuration.getRevocationEndpointAuthSigningAlgValuesSupported())
@@ -217,8 +220,9 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     @Nullable
     private String configuredUrl(@NonNull PreparedEndpointUrl url, @NonNull String origin, @NonNull String property, @Nullable String value) {
         return url.resolve(value, origin, serverContextPathProvider, invalid ->
-            LOG.warn("{}.{} [{}] is neither an absolute http or https URL with a host and without user information nor a path starting with /. The claim is omitted.",
-                AuthorizationServerMetadataConfiguration.PREFIX, property, invalid));
+            // The value is not logged: it may carry credentials in its user information.
+            LOG.warn("{}.{} is neither an absolute http or https URL with a host and without user information nor a path starting with /. The claim is omitted.",
+                AuthorizationServerMetadataConfiguration.PREFIX, property));
     }
 
     @Nullable
@@ -312,6 +316,13 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             uri = null;
         }
         boolean configured = issuer.equals(configuredIssuer);
+        if (configured && uri != null && uri.getRawUserInfo() != null) {
+            parsedIssuer = new ParsedIssuer(issuer, configuredIssuer, null);
+            // The value is not logged: its user information may be a credential.
+            LOG.warn("{}.issuer contains user information. {} answers 404.",
+                AuthorizationServerMetadataConfiguration.PREFIX, AuthorizationServerMetadataConfiguration.PATH);
+            return null;
+        }
         if (uri != null && uri.getScheme() != null && uri.getHost() != null && (configured || acceptsNonConfiguredIssuer(uri))) {
             parsedIssuer = new ParsedIssuer(issuer, configuredIssuer, uri);
             return uri;
@@ -349,6 +360,36 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             end--;
         }
         return end;
+    }
+
+    /**
+     * A configured value which must be an absolute http or https URL. It is validated once per value; an invalid value is omitted
+     * and logged once, without the value, which may carry credentials.
+     */
+    private static final class AbsoluteUrl {
+        private final String property;
+        private volatile Validated validated = new Validated(null, false);
+
+        private AbsoluteUrl(@NonNull String property) {
+            this.property = property;
+        }
+
+        @Nullable
+        String validate(@Nullable String value) {
+            Validated current = validated;
+            if (!Objects.equals(current.raw(), value)) {
+                current = new Validated(value, AuthorizationServerMetadataUrls.isHttpUrl(value));
+                validated = current;
+                if (!current.valid() && value != null) {
+                    LOG.warn("{}.{} is not an absolute http or https URL with a host and without user information. The claim is omitted.",
+                        AuthorizationServerMetadataConfiguration.PREFIX, property);
+                }
+            }
+            return current.valid() ? value : null;
+        }
+
+        private record Validated(@Nullable String raw, boolean valid) {
+        }
     }
 
     /**

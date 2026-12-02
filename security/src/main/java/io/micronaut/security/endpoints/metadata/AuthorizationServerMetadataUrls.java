@@ -127,6 +127,24 @@ public final class AuthorizationServerMetadataUrls {
         return new Prepared(pathOrUrl, contextPath, null, suffix, false);
     }
 
+    /**
+     * Whether a value is an absolute {@code http} or {@code https} URL with a host and without user information.
+     *
+     * @param url The value
+     * @return Whether the value is such a URL
+     */
+    public static boolean isHttpUrl(@Nullable String url) {
+        if (!StringUtils.hasText(url)) {
+            return false;
+        }
+        try {
+            URI uri = new URI(url);
+            return uri.isAbsolute() && isHttpUrlWithoutUserInfo(uri);
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
     private static boolean isHttpUrlWithoutUserInfo(@NonNull URI uri) {
         String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
         return (HTTP.equals(scheme) || HTTPS.equals(scheme)) && uri.getHost() != null && uri.getRawUserInfo() == null;

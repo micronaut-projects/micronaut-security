@@ -53,6 +53,21 @@ class AuthorizationServerMetadataUrlsTest {
     }
 
     @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+        "https://as.example.com/docs, true",
+        "HTTP://as.example.com, true",
+        "/docs, false",
+        "javascript:alert(1), false",
+        "https://user:pw@as.example.com/docs, false",
+        "https://a b, false",
+        "NULL, false",
+        "' ', false",
+    })
+    void isHttpUrl(String url, boolean expected) {
+        assertEquals(expected, AuthorizationServerMetadataUrls.isHttpUrl(url));
+    }
+
+    @ParameterizedTest
     @CsvSource({"/keys, /keys", "keys, /keys", "a/b, /a/b"})
     void withLeadingSlash(String path, String expected) {
         assertEquals(expected, AuthorizationServerMetadataUrls.withLeadingSlash(path));

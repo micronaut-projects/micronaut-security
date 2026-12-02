@@ -258,7 +258,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of a page with human-readable information that developers might need when using the authorization server. It must be an absolute URL; it is published as is. Default value null.
+     * URL of a page with human-readable information that developers might need when using the authorization server. It must be an absolute http or https URL without user information; any other value is logged and omitted. Default value null.
      * @param serviceDocumentation The value. A blank value unsets it.
      */
     public void setServiceDocumentation(@Nullable String serviceDocumentation) {
@@ -286,7 +286,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the authorization server's policy about how a client can use the data it provides. It must be an absolute URL; it is published as is. Default value null.
+     * URL of the authorization server's policy about how a client can use the data it provides. It must be an absolute http or https URL without user information; any other value is logged and omitted. Default value null.
      * @param opPolicyUri The value. A blank value unsets it.
      */
     public void setOpPolicyUri(@Nullable String opPolicyUri) {
@@ -300,7 +300,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the authorization server's terms of service. It must be an absolute URL; it is published as is. Default value null.
+     * URL of the authorization server's terms of service. It must be an absolute http or https URL without user information; any other value is logged and omitted. Default value null.
      * @param opTosUri The value. A blank value unsets it.
      */
     public void setOpTosUri(@Nullable String opTosUri) {

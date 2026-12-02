@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -75,7 +76,56 @@ class DefaultAuthorizationServerMetadataProviderTest {
         }
         assertEquals(1, appender.list.size());
         String message = appender.list.get(0).getFormattedMessage();
-        assertTrue(message.contains(AuthorizationServerMetadataConfiguration.PREFIX + ".authorization-endpoint [as.example.com/authorize]"), message);
+        assertTrue(message.contains(AuthorizationServerMetadataConfiguration.PREFIX + ".authorization-endpoint is neither"), message);
+        assertFalse(message.contains("as.example.com/authorize"), message);
+    }
+
+    @Test
+    void credentialsInRejectedValuesAreNotLogged() {
+        AuthorizationServerMetadataConfigurationProperties configuration = configuration("https://as.example.com");
+        configuration.setRegistrationEndpoint("https://user:s3cret@as.example.com/register");
+        configuration.setServiceDocumentation("https://user:s3cret@as.example.com/docs");
+        AuthorizationServerMetadata metadata = provider(configuration, List.of()).get(null, HttpRequest.GET("/"));
+        assertNull(metadata.getRegistrationEndpoint());
+        assertNull(metadata.getServiceDocumentation());
+        assertEquals(2, appender.list.size());
+        appender.list.forEach(event -> assertFalse(event.getFormattedMessage().contains("s3cret"), event.getFormattedMessage()));
+    }
+
+    @Test
+    void configuredIssuerWithUserInformationIsAnswered404WithoutLoggingIt() {
+        DefaultAuthorizationServerMetadataProvider provider = provider(configuration("https://user:s3cret@as.example.com"), List.of());
+        for (int i = 0; i < 3; i++) {
+            assertNull(provider.get(null, HttpRequest.GET("/")));
+        }
+        assertEquals(1, appender.list.size());
+        String message = appender.list.get(0).getFormattedMessage();
+        assertTrue(message.contains(AuthorizationServerMetadataConfiguration.PREFIX + ".issuer contains user information"), message);
+        assertFalse(message.contains("s3cret"), message);
+    }
+
+    @Test
+    void informationalUrlsMustBeAbsoluteHttpUrls() {
+        AuthorizationServerMetadataConfigurationProperties configuration = configuration("https://as.example.com");
+        configuration.setServiceDocumentation("javascript:alert(1)");
+        configuration.setOpPolicyUri("/policy");
+        configuration.setOpTosUri("https://as.example.com/tos");
+        DefaultAuthorizationServerMetadataProvider provider = provider(configuration, List.of());
+        for (int i = 0; i < 2; i++) {
+            AuthorizationServerMetadata metadata = provider.get(null, HttpRequest.GET("/"));
+            assertNull(metadata.getServiceDocumentation());
+            assertNull(metadata.getOpPolicyUri());
+            assertEquals("https://as.example.com/tos", metadata.getOpTosUri());
+        }
+        assertEquals(2, appender.list.size());
+        configuration.setServiceDocumentation("https://as.example.com/docs");
+        assertEquals("https://as.example.com/docs", provider.get(null, HttpRequest.GET("/")).getServiceDocumentation());
+        configuration.setServiceDocumentation("ftp://as.example.com/docs");
+        assertNull(provider.get(null, HttpRequest.GET("/")).getServiceDocumentation());
+        assertEquals(3, appender.list.size());
+        configuration.setServiceDocumentation(null);
+        assertNull(provider.get(null, HttpRequest.GET("/")).getServiceDocumentation());
+        assertEquals(3, appender.list.size());
     }
 
     @Test
