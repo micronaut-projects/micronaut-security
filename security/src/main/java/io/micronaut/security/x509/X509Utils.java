@@ -48,13 +48,23 @@ final class X509Utils {
         try {
             pattern = Pattern.compile(subjectDnRegex, CASE_INSENSITIVE);
         } catch (PatternSyntaxException e) {
-            throw new ConfigurationException(invalidSubjectDnRegexMessage(subjectDnRegex, e.getMessage()), e);
+            throw new ConfigurationException(invalidSubjectDnRegexMessage(subjectDnRegex, syntaxErrorReason(e)), e);
         }
         int groupCount = pattern.matcher("").groupCount();
         if (groupCount != 1) {
             throw new ConfigurationException(invalidSubjectDnRegexMessage(subjectDnRegex, groupCountReason(groupCount)));
         }
         return pattern;
+    }
+
+    /**
+     * Describes a syntax error on one line. {@link PatternSyntaxException#getMessage()} spans several lines and repeats the regex.
+     *
+     * @param e the syntax error
+     * @return the description of the error, with its index when known
+     */
+    static String syntaxErrorReason(PatternSyntaxException e) {
+        return e.getIndex() >= 0 ? e.getDescription() + " at index " + e.getIndex() : e.getDescription();
     }
 
     private static String groupCountReason(int groupCount) {

@@ -77,7 +77,12 @@ class X509UtilsTest {
 
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        PatternSyntaxException cause = assertInstanceOf(PatternSyntaxException.class, e.getCause());
-        assertEquals("Property [" + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + "] has an invalid value [" + regex + "]: " + cause.getMessage(), e.getMessage());
+        assertInstanceOf(PatternSyntaxException.class, e.getCause());
+        assertEquals("Property [micronaut.security.x509.subject-dn-regex] has an invalid value [CN=(.*?]: Unclosed group at index 7", e.getMessage());
+    }
+
+    @Test
+    void syntaxErrorWithoutIndexIsDescribedWithoutIndex() {
+        assertEquals("Unknown error", X509Utils.syntaxErrorReason(new PatternSyntaxException("Unknown error", "CN=(.*?)", -1)));
     }
 }
