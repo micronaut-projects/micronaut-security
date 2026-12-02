@@ -8,6 +8,7 @@ plugins {
 dependencies {
     compileOnly(mn.micronaut.inject.groovy)
     implementation(mnTest.micronaut.test.spock)
+    compileOnly(mnTest.junit.jupiter.api)
     implementation(mn.micronaut.http.server.netty)
     implementation(mn.micronaut.http.client)
 }

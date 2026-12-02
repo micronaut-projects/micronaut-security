@@ -3,12 +3,11 @@ package io.micronaut.security.csrf.resolver;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import io.micronaut.security.testutils.TurkishLocaleExtension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.reflect.Proxy;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,29 +16,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * In the Turkish locale {@code "I".toLowerCase()} is a dotless {@code ı}, so the lower-case header name must not
  * depend on the default locale.
+ *
+ * <p>Micronaut's {@link HttpHeaders} look up names case-insensitively, so a real request never reaches the lower-case
+ * fallback of the resolver. This test uses a case-sensitive stub to reach it.</p>
  */
+@ExtendWith(TurkishLocaleExtension.class)
 class HttpHeaderCsrfTokenResolverLocaleTest {
-
-    private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
-
-    private Locale defaultLocale;
-    private Locale defaultDisplayLocale;
-    private Locale defaultFormatLocale;
-
-    @BeforeEach
-    void useTurkishLocale() {
-        defaultLocale = Locale.getDefault();
-        defaultDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
-        defaultFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
-        Locale.setDefault(TURKISH);
-    }
-
-    @AfterEach
-    void restoreLocale() {
-        Locale.setDefault(defaultLocale);
-        Locale.setDefault(Locale.Category.DISPLAY, defaultDisplayLocale);
-        Locale.setDefault(Locale.Category.FORMAT, defaultFormatLocale);
-    }
 
     @Test
     void lowerCaseHeaderNameDoesNotDependOnTheDefaultLocale() {

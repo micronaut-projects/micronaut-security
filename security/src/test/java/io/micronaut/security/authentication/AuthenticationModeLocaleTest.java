@@ -1,15 +1,14 @@
 package io.micronaut.security.authentication;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.security.testutils.TurkishLocaleExtension;
 import io.micronaut.security.token.cookie.CookieTokenReader;
 import io.micronaut.security.token.cookie.TokenCookieClearerLogoutHandler;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,28 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * In the Turkish locale {@code "I".toLowerCase()} is a dotless {@code ı}, so the authentication modes must not depend
  * on the default locale.
  */
+@ExtendWith(TurkishLocaleExtension.class)
 class AuthenticationModeLocaleTest {
-
-    private static final Locale TURKISH = Locale.forLanguageTag("tr-TR");
-
-    private Locale defaultLocale;
-    private Locale defaultDisplayLocale;
-    private Locale defaultFormatLocale;
-
-    @BeforeEach
-    void useTurkishLocale() {
-        defaultLocale = Locale.getDefault();
-        defaultDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
-        defaultFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
-        Locale.setDefault(TURKISH);
-    }
-
-    @AfterEach
-    void restoreLocale() {
-        Locale.setDefault(defaultLocale);
-        Locale.setDefault(Locale.Category.DISPLAY, defaultDisplayLocale);
-        Locale.setDefault(Locale.Category.FORMAT, defaultFormatLocale);
-    }
 
     @Test
     void toStringDoesNotDependOnTheDefaultLocale() {
