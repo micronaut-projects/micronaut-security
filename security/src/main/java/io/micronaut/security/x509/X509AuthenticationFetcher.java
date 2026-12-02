@@ -114,7 +114,8 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
 
     /**
      * Extracts the name from the certificate using the subject DN regex.
-     * A blank name, or a capturing group which does not take part in the match, is treated as no name.
+     * An empty or whitespace-only name, or a capturing group which does not take part in the match, is treated as no name.
+     * The check applies to the RFC 2253 form of the subject DN, so an escaped space ({@code \ }) is not treated as blank.
      *
      * @param certificate the client certificate
      * @return the name if found and not blank

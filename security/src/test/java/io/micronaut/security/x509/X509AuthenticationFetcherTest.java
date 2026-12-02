@@ -68,6 +68,16 @@ class X509AuthenticationFetcherTest {
     }
 
     @Test
+    void anEscapedSpaceIsNotTreatedAsABlankName() {
+        X509Certificate spaceCommonName = mock(X509Certificate.class);
+        when(spaceCommonName.getSubjectX500Principal()).thenReturn(new X500Principal("CN=\\ "));
+
+        Optional<String> name = new X509AuthenticationFetcher(configuration(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX)).extractName(spaceCommonName);
+
+        assertEquals(Optional.of("\\ "), name);
+    }
+
+    @Test
     void nameIsEmptyIfTheCapturingGroupDoesNotTakePartInTheMatch() {
         assertEquals(Optional.empty(), extractName("OU=(.*?)(?:,|$)|CN="));
     }
