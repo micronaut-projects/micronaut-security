@@ -32,7 +32,8 @@ import java.util.TreeSet;
 /**
  * Undoes what the client filters of the application, such as token propagation, did to the request for a client metadata
  * document, which is sent to a host an unauthenticated user chose: it restores the URL, which was validated, and removes
- * the headers they added. It ignores every other request.
+ * the headers they added, {@code Host} included, which the HTTP client then derives from the URL. It ignores every other
+ * request.
  *
  * @since 5.6.0
  */
@@ -50,7 +51,7 @@ final class ClientMetadataRequestFilter implements Ordered {
 
     private static Set<String> allowedHeaders() {
         Set<String> headers = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        headers.addAll(List.of(HttpHeaders.ACCEPT, HttpHeaders.HOST, HttpHeaders.CONNECTION));
+        headers.addAll(List.of(HttpHeaders.ACCEPT, HttpHeaders.CONNECTION));
         return headers;
     }
 

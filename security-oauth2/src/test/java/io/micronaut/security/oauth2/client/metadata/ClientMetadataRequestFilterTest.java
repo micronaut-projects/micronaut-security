@@ -23,7 +23,7 @@ class ClientMetadataRequestFilterTest {
     private static MutableHttpRequest<?> requestWithFilterChanges() {
         MutableHttpRequest<?> request = HttpRequest.GET(VALIDATED)
             .accept("application/json")
-            .header(HttpHeaders.HOST, "client.example.org")
+            .header(HttpHeaders.HOST, "virtual-host.example.org")
             .header(HttpHeaders.CONNECTION, "close")
             .bearerAuth("token-fixture-not-a-secret")
             .header(HttpHeaders.COOKIE, "session=fixture")
@@ -42,10 +42,9 @@ class ClientMetadataRequestFilterTest {
         filter.filter(request);
 
         assertEquals(VALIDATED, request.getUri());
-        assertEquals(List.of("accept", "connection", "host"),
+        assertEquals(List.of("accept", "connection"),
             request.getHeaders().names().stream().map(name -> name.toLowerCase()).sorted().toList());
         assertEquals("application/json", request.getHeaders().get(HttpHeaders.ACCEPT));
-        assertEquals("client.example.org", request.getHeaders().get(HttpHeaders.HOST));
     }
 
     /**
@@ -53,7 +52,7 @@ class ClientMetadataRequestFilterTest {
      */
     @Test
     void keepsTheNecessaryHeadersWhateverTheirCase() {
-        MutableHttpRequest<?> request = HttpRequest.GET(VALIDATED).header("ACCEPT", "application/json").header("host", "client.example.org");
+        MutableHttpRequest<?> request = HttpRequest.GET(VALIDATED).header("ACCEPT", "application/json").header("connection", "close");
         request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, VALIDATED);
 
         filter.filter(request);

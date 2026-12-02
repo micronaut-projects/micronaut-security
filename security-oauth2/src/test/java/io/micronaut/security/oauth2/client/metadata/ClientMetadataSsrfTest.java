@@ -352,11 +352,14 @@ class ClientMetadataSsrfTest {
         try (ApplicationContext ctx = run(true, true, true, Map.of("test.credentials-filter", true))) {
             ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(url("127.0.0.1"));
             assertEquals(List.of("accept", "connection", "host"), headerNames());
+            // the HTTP client derives the Host header from the validated URL
+            assertEquals("127.0.0.1:" + target.getLocalPort(), host(head));
             assertTrue(head.startsWith("GET /client-metadata HTTP/1.1\r\n"), head);
 
             // control: the filter does apply to other requests, which keep their headers
             ctx.getBean(HttpClient.class).toBlocking().retrieve(url("127.0.0.1"));
             assertTrue(headerNames().containsAll(List.of("authorization", "cookie", "x-api-key", "x-legacy-token")), head);
+            assertEquals("virtual-host.test", host(head));
             String requestLine = head.lines().findFirst().orElseThrow();
             assertTrue(requestLine.contains("api_key=fixture") && requestLine.contains("legacy_key=fixture"), head);
         }
@@ -759,7 +762,7 @@ class ClientMetadataSsrfTest {
         @RequestFilter
         void filter(MutableHttpRequest<?> request) {
             request.getParameters().add("api_key", "fixture");
-            request.bearerAuth("token-fixture-not-a-secret").header("Cookie", "a=b").header("X-API-Key", "fixture");
+            request.bearerAuth("token-fixture-not-a-secret").header("Cookie", "a=b").header("X-API-Key", "fixture").header("Host", "virtual-host.test");
         }
     }
 
