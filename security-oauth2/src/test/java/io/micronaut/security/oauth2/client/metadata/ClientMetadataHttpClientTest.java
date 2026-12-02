@@ -168,6 +168,7 @@ class ClientMetadataHttpClientTest {
             () -> Mono.from(client.clientMetadata(server.getURL() + STATUS_PATH + status)).block());
         assertEquals(Reason.UNEXPECTED_STATUS, e.getReason());
         assertEquals("The client identifier URL responded with the status " + status + "; the status must be 200", e.getMessage());
+        assertEquals(status, e.getStatus());
     }
 
     /**
@@ -354,6 +355,7 @@ class ClientMetadataHttpClientTest {
             () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECT_PATH + status)).block());
         assertEquals(Reason.REDIRECT, e.getReason());
         assertEquals("The client identifier URL responded with a redirect (" + status + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself", e.getMessage());
+        assertEquals(status, e.getStatus());
         assertEquals(0, counter.redirectTargetRequests.get(), "The redirect target must not be requested");
     }
 
@@ -362,6 +364,26 @@ class ClientMetadataHttpClientTest {
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata(server.getURL() + REDIRECT_WITHOUT_LOCATION_PATH)).block());
         assertEquals(Reason.REDIRECT, e.getReason());
+    }
+
+    /**
+     * Section 6.1 of the draft: a caller can tell a temporary failure from a terminal one.
+     */
+    @Test
+    void tellsTheStatusApart(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        for (int status : List.of(503, 429, 404, 410)) {
+            String clientId = server.getURL() + STATUS_PATH + status;
+            assertEquals(status, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getStatus());
+            assertEquals(status, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getStatus());
+        }
+    }
+
+    @Test
+    void hasNoStatusWhenItIsNotTheReason(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
+        for (String path : List.of(CLAUDE_CODE_METADATA_PATH, BODY_PATH + "malformed", BODY_PATH + "missing-client-id")) {
+            assertNull(assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(server.getURL() + path)).block()).getStatus(), path);
+        }
+        assertNull(assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata("http://localhost:" + SocketUtils.findAvailableTcpPort() + METADATA_PATH)).block()).getStatus());
     }
 
     @ParameterizedTest
@@ -383,6 +405,7 @@ class ClientMetadataHttpClientTest {
             () -> Mono.from(client.clientMetadata(server.getURL() + path)).block());
         assertEquals(Reason.UNEXPECTED_STATUS, e.getReason());
         assertEquals("The client identifier URL responded with the status " + status + "; the status must be 200", e.getMessage());
+        assertEquals(status, e.getStatus());
         assertNull(e.getCause());
     }
 

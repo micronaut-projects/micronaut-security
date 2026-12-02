@@ -36,6 +36,8 @@ public final class InvalidClientMetadataException extends RuntimeException {
 
     private final @Nullable String documentClientId;
 
+    private final @Nullable Integer status;
+
     /**
      * @param reason Why the client metadata document cannot be used.
      * @param message The detail message.
@@ -54,9 +56,25 @@ public final class InvalidClientMetadataException extends RuntimeException {
                                           String message,
                                           @Nullable String documentClientId,
                                           @Nullable Throwable cause) {
+        this(reason, message, documentClientId, cause, null);
+    }
+
+    /**
+     * @param reason Why the client metadata document cannot be used.
+     * @param message The detail message.
+     * @param documentClientId The {@code client_id} of the document, if one was read.
+     * @param cause The cause.
+     * @param status The HTTP status of the response, if it is the reason.
+     */
+    public InvalidClientMetadataException(Reason reason,
+                                          String message,
+                                          @Nullable String documentClientId,
+                                          @Nullable Throwable cause,
+                                          @Nullable Integer status) {
         super(message, cause);
         this.reason = reason;
         this.documentClientId = documentClientId;
+        this.status = status;
     }
 
     /**
@@ -73,6 +91,18 @@ public final class InvalidClientMetadataException extends RuntimeException {
     @Nullable
     public String getDocumentClientId() {
         return documentClientId;
+    }
+
+    /**
+     * The HTTP status of the response, for the reasons {@link Reason#UNEXPECTED_STATUS} and {@link Reason#REDIRECT}. A caller
+     * can tell a temporary failure, such as 503 (Service Unavailable) or 429 (Too Many Requests), from a terminal one
+     * with it, as Section 6.1 of the OAuth Client ID Metadata Document draft asks, for example to keep using cached metadata.
+     *
+     * @return The HTTP status of the response, or {@code null} if the reason is not a status.
+     */
+    @Nullable
+    public Integer getStatus() {
+        return status;
     }
 
     /**

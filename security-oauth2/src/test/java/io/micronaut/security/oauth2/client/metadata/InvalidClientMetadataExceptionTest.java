@@ -23,6 +23,7 @@ class InvalidClientMetadataExceptionTest {
         assertEquals("message", e.getMessage());
         assertNull(e.getCause());
         assertNull(e.getDocumentClientId());
+        assertNull(e.getStatus());
     }
 
     @Test
@@ -34,6 +35,18 @@ class InvalidClientMetadataExceptionTest {
         assertEquals("message", e.getMessage());
         assertEquals("https://example.org/other", e.getDocumentClientId());
         assertSame(cause, e.getCause());
+        assertNull(e.getStatus());
+    }
+
+    @Test
+    void keepsTheStatus() {
+        InvalidClientMetadataException e = new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS, "message", null, null, 503);
+        assertEquals(503, e.getStatus());
+        assertSame(Reason.UNEXPECTED_STATUS, e.getReason());
+        assertEquals("message", e.getMessage());
+        assertNull(e.getDocumentClientId());
+        assertNull(e.getCause());
+        assertNull(new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS, "message", null, null, null).getStatus());
     }
 
     @Test

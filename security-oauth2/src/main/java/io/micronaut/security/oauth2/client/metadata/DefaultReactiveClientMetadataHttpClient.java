@@ -282,7 +282,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
 
     private static InvalidClientMetadataException unexpectedStatus(int status) {
         return new InvalidClientMetadataException(Reason.UNEXPECTED_STATUS,
-            "The client identifier URL responded with the status " + status + "; the status must be 200");
+            "The client identifier URL responded with the status " + status + "; the status must be 200", null, null, status);
     }
 
     private Document readDocument(HttpResponse<byte[]> response) {
@@ -290,7 +290,8 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (status >= REDIRECTION_MIN && status <= REDIRECTION_MAX) {
             throw new InvalidClientMetadataException(Reason.REDIRECT,
                 "The client identifier URL responded with a redirect (" + status
-                    + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself");
+                    + "). Redirects are not followed; publish the client metadata document at the client identifier URL itself",
+                null, null, status);
         }
         if (status != HttpStatus.OK.getCode()) {
             throw unexpectedStatus(status);
