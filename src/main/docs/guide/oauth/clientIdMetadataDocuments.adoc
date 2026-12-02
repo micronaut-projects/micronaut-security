@@ -1,0 +1,103 @@
+An authorization server which supports the https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03[OAuth Client ID Metadata Document] draft accepts a URL as the `client_id`, and fetches the client metadata published at that URL instead of requiring the client to be registered first. Micronaut Security provides the model of such a document and HTTP clients which fetch and validate it.
+
+NOTE: These APIs are experimental and may change in future releases. They follow draft 03 of the specification.
+
+This is discovery only. The rest of the specification is the authorization server's job: validating the redirect URIs, intersecting the grant and response types with those it supports, enforcing the selected client authentication method, and advertising `client_id_metadata_document_supported` in its metadata.
+
+== The model
+
+api:security.oauth2.client.metadata.ClientMetadata[] is a record of the client metadata of https://www.rfc-editor.org/rfc/rfc7591#section-2[RFC 7591, Section 2], plus `client_id`, `token_endpoint_auth_methods_supported` and `software_statement`. Every component is optional. The record and its builder can also be used to publish the document of your own client:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientMetadataDocsTest[tags="builder",languages="java"]
+
+- `tokenEndpointAuthMethodsSupported()` returns the client authentication methods the client supports. When a document has neither it nor `tokenEndpointAuthMethod()`, the method is `none`: the `client_secret_basic` default of RFC 7591 does not apply to client metadata documents.
+- `softwareStatement()` returns the `software_statement` exactly as it appears in the document. It is neither verified nor decoded: verify its signature and issuer before you trust it, and apply the restrictions of the draft, such as no shared secret, to its claims.
+
+== Fetching a document
+
+Inject api:security.oauth2.client.metadata.ReactiveClientMetadataHttpClient[] and pass it the client identifier:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientRegistration[tags="imports,clazz",languages="java"]
+
+<1> Inject the reactive client.
+<2> The publisher emits the metadata, whose `clientId()` is equal to the client identifier, or signals an error. It never completes without emitting.
+<3> Answer the client with a generic error, such as `invalid_client`, without the details of the exception.
+
+api:security.oauth2.client.metadata.ClientMetadataHttpClient[] is the blocking counterpart:
+
+snippet::io.micronaut.security.docs.clientmetadata.BlockingClientRegistration[tags="imports,clazz",languages="java"]
+
+<1> The call blocks until the document is fetched and validated.
+
+WARNING: Do not call the blocking client on a Netty event loop thread: it fails with an `IllegalStateException`. Call it from a blocking thread, for example in a controller annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`, or use the reactive client.
+
+== Errors
+
+Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadataException[] when the document cannot be used. `getReason()` says why:
+
+[cols="1,3"]
+|===
+|Reason |Description
+
+|`INVALID_CLIENT_ID_URL` |The client identifier is not a valid client metadata document URL.
+|`REDIRECT` |The client identifier URL responded with a redirect, which is not followed.
+|`UNREACHABLE` |The document cannot be fetched: the host does not exist, has an address which is not allowed, cannot be connected to, the request timed out, or too many requests are in flight. These are not told apart.
+|`UNEXPECTED_STATUS` |The response has a status which is neither 200 nor a redirect.
+|`TOO_LARGE` |The document is too large.
+|`UNSUPPORTED_CONTENT_TYPE` |The response does not have exactly one content type, or it is neither `application/json` nor `application/*+json`.
+|`NO_DOCUMENT` |No document was returned.
+|`UNREADABLE_DOCUMENT` |The document is not valid JSON, or a property does not have the type it is defined with.
+|`MISSING_CLIENT_ID` |The document has no `client_id`.
+|`CLIENT_ID_MISMATCH` |The `client_id` of the document is not exactly equal to the URL it was fetched from.
+|`SHARED_SECRET` |The document contains a shared secret, a symmetric key, or an authentication method based on a shared secret.
+|`PRIVATE_KEY` |A key of `jwks` contains private key material.
+|`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`.
+|`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
+|===
+
+`getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`, so that you can tell a temporary failure from a terminal one, for example to keep using metadata you cached:
+
+snippet::io.micronaut.security.docs.clientmetadata.TransientFailures[tags="clazz",languages="java"]
+
+<1> `null` unless the reason is a status.
+
+`getDocumentClientId()` returns the `client_id` of the document for `CLIENT_ID_MISMATCH`. It is untrusted input.
+
+WARNING: The client identifier usually comes from an unauthenticated request. Do not echo the reason, the message, the status or the cause of the exception to the user: they tell the user what your server found at a URL the user chose. The message never contains the client identifier or values of the document, so it is safe to log; the cause may contain text chosen by the remote host.
+
+== What the default client enforces
+
+The default implementation requires the Netty HTTP client (`micronaut-http-client`) and enforces:
+
+- *The URL*: an absolute `https` URL with a host and a path other than `/`, the default port, no user information, fragment, query, or `.` and `..` path segments, and at most 512 characters.
+- *Server-side request forgery*: no address of the host may be loopback, private, link-local, shared, multicast, reserved, or another special-use address of RFC 6890, NAT64 addresses included. The connection is made to the address that was checked, so a second DNS answer cannot replace it, and TLS still verifies the host name. No HTTP proxy is used; the client cannot be created if the default HTTP client configuration has one.
+- *The request*: redirects are not followed, the headers and URL changes of client filters are undone, and TLS uses the trusted certificates of the JDK and presents no client certificate, whatever the TLS settings of the default HTTP client.
+- *Limits*: the document is at most 64 KiB, a fetch takes at most 5 seconds including the DNS lookup, at most 64 fetches are in flight, and DNS lookups run on 16 threads of their own.
+- *The document*: status 200, one JSON content type, the `client_id` equal to the URL, the JSON types of the known properties, an inline `jwks` which is a JWK Set, no shared secret or private key material, not both `jwks` and `jwks_uri`, and a `token_endpoint_auth_method` which is one of the `token_endpoint_auth_methods_supported`.
+
+It leaves to you:
+
+- caching the document, as the draft allows, and rate limiting the fetches;
+- restricting the hosts, for example to a list of allowed domains;
+- verifying the `software_statement`, and the contents of the document at `jwks_uri`;
+- the end-to-end rules of the authorization server listed at the top of this page.
+
+== Configuration
+
+The default client can be relaxed for tests and local development:
+
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[]
+
+WARNING: Do not enable these properties in production. A warning is logged when one is enabled. `allow-loopback` allows a loopback address only when the addresses every listener of the running HTTP server is bound to can be established, which the default implementation cannot do, so it currently allows no loopback address.
+
+== Replacing the default implementation
+
+Provide a bean which replaces api:security.oauth2.client.metadata.ReactiveClientMetadataHttpClient[], for example to answer from pre-registered documents. The blocking client delegates to it:
+
+snippet::io.micronaut.security.docs.clientmetadata.PreRegisteredClientMetadataHttpClient[tags="imports,clazz",languages="java"]
+
+<1> Replace the default reactive client.
+<2> Documents registered in advance, built with the builder.
+<3> Signal an api:security.oauth2.client.metadata.InvalidClientMetadataException[] for an unknown client, as the default implementation does.
+
+A replacement does not get the checks of the default implementation.
