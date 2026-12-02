@@ -1,5 +1,9 @@
 package io.micronaut.security.x509;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.exceptions.ConfigurationException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -9,7 +13,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.List;
 import java.util.Optional;
+import org.slf4j.LoggerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -66,6 +72,44 @@ class X509AuthenticationFetcherTest {
 
         assertTrue(e.getMessage().contains(X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY));
         assertTrue(e.getMessage().contains(regex));
+    }
+
+    @Test
+    void aSubjectDnWhichDoesNotMatchIsLoggedAtDebug() {
+        List<String> messages = debugMessagesWhileExtractingName("OU=(.*?)(?:,|$)");
+
+        assertEquals(List.of("Client certificate subject DN [CN=x509test] did not match micronaut.security.x509.subject-dn-regex [OU=(.*?)(?:,|$)]; the certificate is not authenticated"), messages);
+    }
+
+    @Test
+    void aBlankCapturedNameIsLoggedAtDebug() {
+        List<String> messages = debugMessagesWhileExtractingName("CN=(.*?)");
+
+        assertEquals(List.of("micronaut.security.x509.subject-dn-regex [CN=(.*?)] matched client certificate subject DN [CN=x509test] but captured no name; the certificate is not authenticated"), messages);
+    }
+
+    @Test
+    void anExtractedNameIsNotLogged() {
+        assertEquals(List.of(), debugMessagesWhileExtractingName(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX));
+    }
+
+    private static List<String> debugMessagesWhileExtractingName(String regex) {
+        Logger logger = (Logger) LoggerFactory.getLogger(X509AuthenticationFetcher.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.setLevel(Level.DEBUG);
+        logger.addAppender(appender);
+        try {
+            extractName(regex);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(null);
+            appender.stop();
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.DEBUG)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     private static Optional<String> extractName(String regex) {

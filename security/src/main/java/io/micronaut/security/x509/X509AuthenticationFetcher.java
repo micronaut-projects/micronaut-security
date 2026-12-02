@@ -30,6 +30,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 /**
@@ -47,6 +49,8 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
      * The order of the fetcher.
      */
     public static final int ORDER = TokenAuthenticationFetcher.ORDER - 200;
+
+    private static final Logger LOG = LoggerFactory.getLogger(X509AuthenticationFetcher.class);
 
     private final Pattern subjectDnPattern;
 
@@ -121,9 +125,20 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
 
         Matcher matcher = subjectDnPattern.matcher(subjectDN);
         if (!matcher.find()) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Client certificate subject DN [{}] did not match {} [{}]; the certificate is not authenticated",
+                    subjectDN, X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern());
+            }
             return Optional.empty();
         }
         String name = matcher.group(1);
-        return StringUtils.hasText(name) ? Optional.of(name) : Optional.empty();
+        if (!StringUtils.hasText(name)) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("{} [{}] matched client certificate subject DN [{}] but captured no name; the certificate is not authenticated",
+                    X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern(), subjectDN);
+            }
+            return Optional.empty();
+        }
+        return Optional.of(name);
     }
 }
