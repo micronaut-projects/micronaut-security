@@ -77,13 +77,15 @@ class NimbusReactiveJsonWebTokenValidator<R> extends AbstractJsonWebTokenValidat
     @Override
     @SingleResult
     public Publisher<Authentication> validateToken(String token, R request) {
-        Mono<Authentication> authenticationMono = Mono.from(validate(token, request))
+        Mono<JWT> jwtMono = Mono.from(validate(token, request));
+        if (scheduler != null) {
+            jwtMono = jwtMono.subscribeOn(scheduler).publishOn(scheduler);
+        }
+
+        return jwtMono
                 .map(jwtAuthenticationFactory::createAuthentication)
                 .filter(Optional::isPresent)
                 .map(Optional::get);
-        return scheduler != null
-                ? authenticationMono.subscribeOn(scheduler)
-                : authenticationMono;
     }
 
     @NonNull
