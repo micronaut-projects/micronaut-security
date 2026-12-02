@@ -49,7 +49,7 @@ class ClientMetadataAddressResolverGroupTest {
     }
 
     private AddressResolver<InetSocketAddress> resolver(HostLookup lookup, boolean allowLoopback) {
-        group = new ClientMetadataAddressResolverGroup(lookup, DefaultReactiveClientMetadataHttpClientTest.configuration(false, false, allowLoopback));
+        group = new ClientMetadataAddressResolverGroup(lookup, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, allowLoopback));
         return group.getResolver(eventLoop);
     }
 
@@ -181,7 +181,7 @@ class ClientMetadataAddressResolverGroupTest {
         group = new ClientMetadataAddressResolverGroup(host -> {
             lookups.incrementAndGet();
             return List.of(InetAddress.ofLiteral("8.8.8.8"));
-        }, DefaultReactiveClientMetadataHttpClientTest.configuration(false, false, false), Duration.ofNanos(-1));
+        }, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), Duration.ofNanos(-1));
         assertUnavailable(group.getResolver(eventLoop).resolve(HOST));
         assertEquals(0, lookups.get());
     }

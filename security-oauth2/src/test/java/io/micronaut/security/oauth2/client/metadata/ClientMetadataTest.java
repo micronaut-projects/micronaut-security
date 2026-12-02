@@ -52,7 +52,7 @@ class ClientMetadataTest {
         "4NRB1-0XZABZI9E6-5SM3R",
         "2.0.1");
 
-    private static final String ALL_PROPERTIES_JSON = """
+    static final String ALL_PROPERTIES_JSON = """
         {
           "client_id": "https://client.example.org/client-metadata.json",
           "redirect_uris": [
@@ -179,46 +179,6 @@ class ClientMetadataTest {
             }
             """;
         JSONAssert.assertEquals(expected, jsonMapper.writeValueAsString(metadata), true);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"client_id", "token_endpoint_auth_method", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
-        "policy_uri", "jwks_uri", "software_id", "software_version"})
-    void stringPropertiesMustBeStrings(String property, JsonMapper jsonMapper) throws IOException {
-        assertTypes(jsonMapper, property, List.of("\"text\"", "null"), List.of("1", "true", "[\"text\"]", "{}"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"redirect_uris", "grant_types", "response_types", "contacts"})
-    void arrayPropertiesMustBeArraysOfStrings(String property, JsonMapper jsonMapper) throws IOException {
-        assertTypes(jsonMapper, property, List.of("[]", "[\"a\",\"b\"]", "null"), List.of("\"text\"", "1", "{}", "[1]", "[\"a\",null]", "[\"a\",[\"b\"]]"));
-    }
-
-    @Test
-    void jwksMustBeAnObject(JsonMapper jsonMapper) throws IOException {
-        assertTypes(jsonMapper, "jwks", List.of("{}", "{\"keys\":[]}", "null"), List.of("\"text\"", "1", "[]"));
-    }
-
-    /**
-     * Every property is checked, also one added later.
-     */
-    @Test
-    void everyPropertyIsChecked(JsonMapper jsonMapper) throws IOException {
-        for (Map.Entry<String, JsonNode> entry : jsonMapper.readValue(ALL_PROPERTIES_JSON, JsonNode.class).entries()) {
-            assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + entry.getKey() + "\":1}", JsonNode.class)), entry.getKey());
-        }
-        assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue(ALL_PROPERTIES_JSON, JsonNode.class)));
-        assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"extension\":1}", JsonNode.class)));
-        assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("[]", JsonNode.class)));
-    }
-
-    private static void assertTypes(JsonMapper jsonMapper, String property, List<String> valid, List<String> invalid) throws IOException {
-        for (String value : valid) {
-            assertTrue(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + property + "\":" + value + "}", JsonNode.class)), value);
-        }
-        for (String value : invalid) {
-            assertFalse(ClientMetadataTypes.areValid(jsonMapper.readValue("{\"" + property + "\":" + value + "}", JsonNode.class)), value);
-        }
     }
 
     @Test

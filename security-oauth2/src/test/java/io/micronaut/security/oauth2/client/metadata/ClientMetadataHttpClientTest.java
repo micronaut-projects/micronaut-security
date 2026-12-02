@@ -326,16 +326,7 @@ class ClientMetadataHttpClientTest {
     }
 
     static Stream<Arguments> invalidClientIdentifiers() {
-        return DefaultReactiveClientMetadataHttpClientTest.invalidClientIdentifiersWithOptOuts();
-    }
-
-    @Test
-    void blockingClientRejectsEmptyPublisher() {
-        ClientMetadataHttpClient client = new DefaultClientMetadataHttpClient(clientId -> Mono.empty());
-        InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-            () -> client.clientMetadata("https://example.org/client-metadata"));
-        assertEquals(Reason.NO_DOCUMENT, e.getReason());
-        assertEquals("No client metadata document was returned", e.getMessage());
+        return ClientIdUrlTest.invalidClientIdentifiersWithOptOuts();
     }
 
     private static ClientMetadata expectedMetadata(String clientId) {

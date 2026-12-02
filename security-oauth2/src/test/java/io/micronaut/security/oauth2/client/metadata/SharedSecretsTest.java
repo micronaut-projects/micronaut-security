@@ -102,13 +102,6 @@ class SharedSecretsTest {
         assertFalse(SharedSecrets.isPresent(jsonMapper.readValue("{" + properties + "}", ClientMetadata.class)));
     }
 
-    @Test
-    void theMethodsSupportedAreStrings(JsonMapper jsonMapper) throws IOException {
-        for (String value : List.of("\"client_secret_basic\"", "{}", "[[\"client_secret_basic\"]]", "[null]")) {
-            assertFalse(ClientMetadataTypes.areValid(json(jsonMapper, "\"token_endpoint_auth_methods_supported\":" + value)), value);
-        }
-    }
-
     /**
      * Without {@link ClientMetadataTypes}, it finds nothing but does not fail either.
      */
@@ -157,6 +150,6 @@ class SharedSecretsTest {
             return client;
         });
         return Mono.from(new DefaultReactiveClientMetadataHttpClient(beanContext, new DefaultHttpClientConfiguration(),
-            DefaultReactiveClientMetadataHttpClientTest.configuration(false, false, false), jsonMapper).clientMetadata(clientId)).block();
+            ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), jsonMapper).clientMetadata(clientId)).block();
     }
 }
