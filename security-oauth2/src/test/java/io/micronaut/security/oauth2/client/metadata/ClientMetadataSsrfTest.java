@@ -88,6 +88,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import reactor.core.publisher.Flux;
 import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -360,6 +361,54 @@ class ClientMetadataSsrfTest {
             defaultClient.toBlocking().retrieve(clientId);
             defaultClient.toBlocking().retrieve(clientId);
             assertEquals(1, accepted.get());
+        }
+    }
+
+    /**
+     * The limit of connections per host of the default client configuration still applies with allow-loopback.
+     */
+    @Test
+    void keepsTheLimitOfConnectionsPerHostWithTheLoopbackOptOut() throws Exception {
+        AtomicInteger open = new AtomicInteger();
+        AtomicInteger maxOpen = new AtomicInteger();
+        try (ServerSocket slow = new ServerSocket(0, 50, InetAddress.ofLiteral("127.0.0.1"));
+             ApplicationContext ctx = run(true, true, true, Map.of("micronaut.http.client.pool.max-concurrent-http1-connections", 1))) {
+            Thread.ofVirtual().start(() -> {
+                while (!slow.isClosed()) {
+                    try {
+                        Socket socket = slow.accept();
+                        maxOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
+                        Thread.ofVirtual().start(() -> {
+                            try (socket) {
+                                String head = readHead(socket.getInputStream());
+                                Thread.sleep(200);
+                                byte[] body = ("{\"client_id\":\"http://" + host(head) + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
+                                socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                    + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                                socket.getOutputStream().write(body);
+                                socket.getOutputStream().flush();
+                                // the client closes the connection, which is not reused
+                                while (socket.getInputStream().read() != -1) {
+                                    // wait
+                                }
+                            } catch (IOException | InterruptedException _) {
+                                // closed
+                            } finally {
+                                open.decrementAndGet();
+                            }
+                        });
+                    } catch (IOException _) {
+                        // closed
+                    }
+                }
+            });
+            String clientId = "http://127.0.0.1:" + slow.getLocalPort() + "/client-metadata";
+            ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
+            List<ClientMetadata> fetched = Flux.range(0, 3)
+                .flatMap(i -> client.clientMetadata(clientId))
+                .collectList().block(Duration.ofSeconds(20));
+            assertEquals(3, fetched.size());
+            assertEquals(1, maxOpen.get(), "connections open at the same time");
         }
     }
 
