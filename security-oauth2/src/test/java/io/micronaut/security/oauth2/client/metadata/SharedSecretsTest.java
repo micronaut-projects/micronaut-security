@@ -154,6 +154,6 @@ class SharedSecretsTest {
             return client;
         });
         return Mono.from(new DefaultReactiveClientMetadataHttpClient(beanContext, new DefaultHttpClientConfiguration(),
-            ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), jsonMapper).clientMetadata(clientId)).block();
+            ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), jsonMapper, new DefaultClientMetadataSsl()).clientMetadata(clientId)).block();
     }
 }

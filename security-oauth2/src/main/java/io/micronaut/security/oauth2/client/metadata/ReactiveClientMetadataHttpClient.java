@@ -68,10 +68,12 @@ import org.reactivestreams.Publisher;
  *     <li>Restricting the hosts, for example to a list of allowed domains, and limiting the rate of fetches, also to
  *     protect the availability of this client against slow hosts and name servers.</li>
  *     <li>Internal services which have a public address, such as those only a firewall protects.</li>
- *     <li>The settings of the default HTTP client, which also apply to these requests, such as a TLS client certificate.
+ *     <li>The settings of the default HTTP client, which also apply to these requests, except for TLS: the default
+ *     implementation verifies certificates with the trusted certificates of the JDK and presents no client certificate,
+ *     whatever the TLS settings of the default HTTP client.
  *     Its client filters run too. The headers they add and their changes to the URL are undone, except by a filter which
- *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to trust all
- *     certificates, or to log requests and responses, apply too.</li>
+ *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to log requests
+ *     and responses apply too.</li>
  *     <li>Choosing the authentication method. A document with neither {@code token_endpoint_auth_method} nor
  *     {@code token_endpoint_auth_methods_supported} must not be read as {@code client_secret_basic}, the default of RFC
  *     7591: Section 5 of the draft requires {@code none}.</li>

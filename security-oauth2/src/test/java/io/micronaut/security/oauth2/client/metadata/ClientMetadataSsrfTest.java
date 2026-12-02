@@ -6,8 +6,11 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsExchange;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
@@ -21,6 +24,8 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.netty.NettyClientCustomizer;
 import io.micronaut.http.filter.ClientFilterChain;
+import io.micronaut.http.ssl.ClientSslConfiguration;
+import io.micronaut.http.ssl.SslConfiguration;
 import io.micronaut.http.filter.HttpClientFilter;
 import io.micronaut.http.uri.UriBuilder;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
@@ -45,6 +50,10 @@ import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
 
 import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.ExtendedSSLSession;
@@ -62,7 +71,10 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -78,6 +90,7 @@ import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -453,20 +466,19 @@ class ClientMetadataSsrfTest {
 
     @Test
     void warnsAboutInsecureSettings() {
-        assertEquals(List.of(), warnings(false, false, false, false));
+        assertEquals(List.of(), warnings(false, false, false));
         String prefix = "Protections of the client metadata requests against server-side request forgery are switched off: ";
-        assertEquals(List.of(prefix + "allow-http=true, allow-custom-ports=false, allow-loopback=false"), warnings(true, false, false, false));
-        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=true, allow-loopback=false"), warnings(false, true, false, false));
-        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=false, allow-loopback=true"), warnings(false, false, true, false));
-        assertEquals(List.of("The client metadata requests trust all certificates, because the default HTTP client does"), warnings(false, false, false, true));
+        assertEquals(List.of(prefix + "allow-http=true, allow-custom-ports=false, allow-loopback=false"), warnings(true, false, false));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=true, allow-loopback=false"), warnings(false, true, false));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=false, allow-loopback=true"), warnings(false, false, true));
     }
 
-    private List<String> warnings(boolean http, boolean ports, boolean loopback, boolean trustAll) {
+    private List<String> warnings(boolean http, boolean ports, boolean loopback) {
         Logger logger = (Logger) LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
-        try (ApplicationContext ctx = run(http, ports, loopback, Map.of("micronaut.http.client.ssl.insecure-trust-all-certificates", trustAll))) {
+        try (ApplicationContext ctx = run(http, ports, loopback, Map.of("micronaut.http.client.ssl.insecure-trust-all-certificates", true))) {
             ctx.getBean(ReactiveClientMetadataHttpClient.class);
         } finally {
             logger.detachAppender(appender);
@@ -500,35 +512,55 @@ class ClientMetadataSsrfTest {
         }
     }
 
-    /**
-     * The connection goes to the vetted address, with the host of the client identifier in SNI and in the Host header, and
-     * the certificate is verified for that host.
-     */
-    @Test
-    void tlsUsesTheHostOfTheClientIdentifier(@TempDir Path dir) throws Exception {
-        Path keyStore = dir.resolve("server.p12");
+    private static Path keyStore(Path dir, String name, String host) throws IOException, InterruptedException {
+        Path keyStore = dir.resolve(name + ".p12");
         assertEquals(0, new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
-            "-genkeypair", "-alias", "test", "-keyalg", "EC", "-dname", "CN=client.test", "-ext", "san=dns:client.test",
+            "-genkeypair", "-alias", name, "-keyalg", "EC", "-dname", "CN=" + host, "-ext", "san=dns:" + host,
             "-storetype", "PKCS12", "-keystore", keyStore.toString(), "-storepass", PASSWORD).inheritIO().start().waitFor());
+        return keyStore;
+    }
+
+    private static Path trustStore(Path dir, Path keyStore, String alias) throws GeneralSecurityException, IOException {
         KeyStore keys = KeyStore.getInstance(keyStore.toFile(), PASSWORD.toCharArray());
         KeyStore trust = KeyStore.getInstance("PKCS12");
         trust.load(null, null);
-        trust.setCertificateEntry("test", keys.getCertificate("test"));
-        Path trustStore = dir.resolve("trust.p12");
+        trust.setCertificateEntry(alias, keys.getCertificate(alias));
+        Path trustStore = dir.resolve("trust-" + alias + ".p12");
         try (OutputStream out = Files.newOutputStream(trustStore)) {
             trust.store(out, PASSWORD.toCharArray());
         }
+        return trustStore;
+    }
+
+    /**
+     * An HTTPS server for client.test, which asks for a client certificate and accepts any, and records the Host header,
+     * the server name and the client certificate of each request.
+     */
+    private static HttpsServer httpsServer(Path serverKeyStore, List<String> seen) throws GeneralSecurityException, IOException {
         KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        keyManagers.init(keys, PASSWORD.toCharArray());
+        keyManagers.init(KeyStore.getInstance(serverKeyStore.toFile(), PASSWORD.toCharArray()), PASSWORD.toCharArray());
         SSLContext sslContext = SSLContext.getInstance("TLS");
-        sslContext.init(keyManagers.getKeyManagers(), null, null);
-        List<String> seen = new CopyOnWriteArrayList<>();
+        sslContext.init(keyManagers.getKeyManagers(), new TrustManager[] {new AnyClientCertificate()}, null);
         HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+        server.setHttpsConfigurator(new HttpsConfigurator(sslContext) {
+            @Override
+            public void configure(HttpsParameters params) {
+                SSLParameters parameters = getSSLContext().getDefaultSSLParameters();
+                parameters.setWantClientAuth(true);
+                params.setSSLParameters(parameters);
+            }
+        });
         server.createContext("/", exchange -> {
             String host = exchange.getRequestHeaders().getFirst("Host");
-            List<SNIServerName> sni = ((ExtendedSSLSession) ((com.sun.net.httpserver.HttpsExchange) exchange).getSSLSession()).getRequestedServerNames();
-            seen.add(host + " " + (sni.isEmpty() ? "" : new String(sni.getFirst().getEncoded(), StandardCharsets.US_ASCII)));
+            ExtendedSSLSession session = (ExtendedSSLSession) ((HttpsExchange) exchange).getSSLSession();
+            List<SNIServerName> sni = session.getRequestedServerNames();
+            String clientCertificate;
+            try {
+                clientCertificate = ((X509Certificate) session.getPeerCertificates()[0]).getSubjectX500Principal().getName();
+            } catch (SSLPeerUnverifiedException _) {
+                clientCertificate = "none";
+            }
+            seen.add(host + " " + (sni.isEmpty() ? "" : new String(sni.getFirst().getEncoded(), StandardCharsets.US_ASCII)) + " " + clientCertificate);
             byte[] body = ("{\"client_id\":\"https://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -537,23 +569,128 @@ class ClientMetadataSsrfTest {
             }
         });
         server.start();
+        return server;
+    }
+
+    /**
+     * The connection goes to the vetted address, with the host of the client identifier in SNI and in the Host header, and
+     * the certificate is verified for that host.
+     */
+    @Test
+    void tlsUsesTheHostOfTheClientIdentifier(@TempDir Path dir) throws Exception {
+        Path serverKeyStore = keyStore(dir, "server", "client.test");
+        Path trustStore = trustStore(dir, serverKeyStore, "server");
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpsServer server = httpsServer(serverKeyStore, seen);
         int port = server.getAddress().getPort();
-        try (ApplicationContext ctx = run(false, true, true, Map.of(
-            "micronaut.http.client.ssl.trust-store.path", "file:" + trustStore,
-            "micronaut.http.client.ssl.trust-store.type", "PKCS12",
-            "micronaut.http.client.ssl.trust-store.password", PASSWORD))) {
+        try (ApplicationContext ctx = run(false, true, true, Map.of("test.trust-store", trustStore.toString()))) {
             FakeHostLookup lookup = ctx.getBean(FakeHostLookup.class);
             lookup.answer("client.test", "127.0.0.1");
             lookup.answer("other.test", "127.0.0.1");
             String clientId = "https://client.test:" + port + "/client-metadata";
             assertEquals(clientId, ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId).clientId());
-            assertEquals(List.of("client.test:" + port + " client.test"), seen);
+            assertEquals(List.of("client.test:" + port + " client.test none"), seen);
 
             // the certificate is not valid for this host
             assertUnreachable(ctx, "https://other.test:" + port + "/client-metadata");
             assertEquals(1, seen.size());
         } finally {
             server.stop(0);
+        }
+    }
+
+    /**
+     * The client certificate and the trust settings of the default HTTP client are not used for the hosts of client
+     * identifiers.
+     */
+    @Test
+    void doesNotUseTheTlsSettingsOfTheDefaultClient(@TempDir Path dir) throws Exception {
+        Path serverKeyStore = keyStore(dir, "server", "client.test");
+        Path clientKeyStore = keyStore(dir, "client", "application.test");
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpsServer server = httpsServer(serverKeyStore, seen);
+        int port = server.getAddress().getPort();
+        Map<String, Object> defaultClientTls = Map.of(
+            "micronaut.http.client.ssl.insecure-trust-all-certificates", true,
+            "micronaut.http.client.ssl.key-store.path", "file:" + clientKeyStore,
+            "micronaut.http.client.ssl.key-store.type", "PKCS12",
+            "micronaut.http.client.ssl.key-store.password", PASSWORD);
+        try (ApplicationContext ctx = run(false, true, true, defaultClientTls)) {
+            ctx.getBean(FakeHostLookup.class).answer("client.test", "127.0.0.1");
+            String clientId = "https://client.test:" + port + "/client-metadata";
+
+            HttpClientConfiguration defaultConfiguration = ctx.getBean(HttpClientConfiguration.class);
+            SslConfiguration defaultSsl = defaultConfiguration.getSslConfiguration();
+
+            // control: the default client presents its certificate, and trusts the certificate of the server
+            assertTrue(ctx.getBean(HttpClient.class).toBlocking().retrieve("https://127.0.0.1:" + port + "/client-metadata").contains("client_id"));
+            assertEquals(List.of("127.0.0.1:" + port + "  CN=application.test"), seen);
+
+            // the certificate of the server is not trusted by the JDK
+            assertUnreachable(ctx, clientId);
+            assertEquals(1, seen.size());
+
+            // the default client, and its configuration, are unchanged
+            assertSame(defaultSsl, defaultConfiguration.getSslConfiguration());
+            assertTrue(((ClientSslConfiguration) defaultSsl).isInsecureTrustAllCertificates());
+            ctx.getBean(HttpClient.class).toBlocking().retrieve("https://127.0.0.1:" + port + "/client-metadata");
+            assertEquals(List.of("127.0.0.1:" + port + "  CN=application.test", "127.0.0.1:" + port + "  CN=application.test"), seen);
+        }
+        try (ApplicationContext ctx = run(false, true, true, Map.of("test.trust-store", trustStore(dir, serverKeyStore, "server").toString(),
+            "micronaut.http.client.ssl.key-store.path", "file:" + clientKeyStore,
+            "micronaut.http.client.ssl.key-store.type", "PKCS12",
+            "micronaut.http.client.ssl.key-store.password", PASSWORD))) {
+            ctx.getBean(FakeHostLookup.class).answer("client.test", "127.0.0.1");
+            String clientId = "https://client.test:" + port + "/client-metadata";
+            assertEquals(clientId, ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId).clientId());
+            assertEquals("client.test:" + port + " client.test none", seen.getLast());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Accepts any client certificate, so that the server can tell whether one was presented.
+     */
+    private static final class AnyClientCertificate implements X509TrustManager {
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) {
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            throw new CertificateException("not a client");
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
+        }
+    }
+
+    /**
+     * Trusts the certificate of the test server, as the JDK does not.
+     */
+    @Requires(property = "test.trust-store")
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Replaces(DefaultClientMetadataSsl.class)
+    @Singleton
+    static class TestServerSsl implements ClientMetadataSsl {
+        private final String trustStore;
+
+        TestServerSsl(@Property(name = "test.trust-store") String trustStore) {
+            this.trustStore = trustStore;
+        }
+
+        @Override
+        public SslConfiguration sslConfiguration() {
+            ClientSslConfiguration configuration = new ClientSslConfiguration();
+            SslConfiguration.TrustStoreConfiguration trust = new SslConfiguration.TrustStoreConfiguration();
+            trust.setPath("file:" + trustStore);
+            trust.setType("PKCS12");
+            trust.setPassword(PASSWORD);
+            configuration.setTrustStore(trust);
+            return configuration;
         }
     }
 

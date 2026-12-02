@@ -34,7 +34,6 @@ import io.micronaut.http.client.exceptions.ContentLengthExceededException;
 import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.http.client.netty.DefaultHttpClient;
-import io.micronaut.http.ssl.AbstractClientSslConfiguration;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
@@ -66,6 +65,9 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>This relies on how the Netty HTTP client of Micronaut Core connects, which no API of Micronaut Core promises. It was
  * verified with Micronaut Core 5.2.26, and the tests run with the version this project is built with.</p>
+ *
+ * <p>It does not use the TLS settings of the default configuration: it verifies certificates with the trusted
+ * certificates of the JDK, and presents no client certificate (see {@link ClientMetadataSsl}).</p>
  *
  * <p>The client identifier, and so the host, usually comes from an unauthenticated request, while a client metadata
  * document is a few kilobytes. The copy caps the settings below, keeping a stricter value of the default configuration:</p>
@@ -125,26 +127,26 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      *                                   client created from it never follows redirects. It is not modified.
      * @param configuration The client metadata configuration.
      * @param jsonMapper Reads the document.
+     * @param ssl The TLS settings, which replace those of the default client configuration.
      */
     DefaultReactiveClientMetadataHttpClient(BeanContext beanContext,
                                             HttpClientConfiguration defaultClientConfiguration,
                                             ClientMetadataHttpClientConfiguration configuration,
-                                            JsonMapper jsonMapper) {
+                                            JsonMapper jsonMapper,
+                                            ClientMetadataSsl ssl) {
         HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration);
+        clientConfiguration.setSslConfiguration(ssl.sslConfiguration());
         this.httpClient = new RecyclingHttpClient(() -> createGuardedClient(beanContext, clientConfiguration));
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
         this.configuration = configuration;
         this.jsonMapper = jsonMapper;
-        warnAboutInsecureSettings(configuration, clientConfiguration);
+        warnAboutInsecureSettings(configuration);
     }
 
-    private static void warnAboutInsecureSettings(ClientMetadataHttpClientConfiguration configuration, HttpClientConfiguration clientConfiguration) {
+    private static void warnAboutInsecureSettings(ClientMetadataHttpClientConfiguration configuration) {
         if (configuration.isAllowHttp() || configuration.isAllowCustomPorts() || configuration.isAllowLoopback()) {
             LOG.warn("Protections of the client metadata requests against server-side request forgery are switched off: allow-http={}, allow-custom-ports={}, allow-loopback={}",
                 configuration.isAllowHttp(), configuration.isAllowCustomPorts(), configuration.isAllowLoopback());
-        }
-        if (clientConfiguration.getSslConfiguration() instanceof AbstractClientSslConfiguration ssl && ssl.isInsecureTrustAllCertificates()) {
-            LOG.warn("The client metadata requests trust all certificates, because the default HTTP client does");
         }
     }
 
