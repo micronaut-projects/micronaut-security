@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Objects;
 
 /**
  * Builds the absolute URLs published in the OAuth 2.0 Authorization Server Metadata.
@@ -35,6 +36,8 @@ import java.net.URISyntaxException;
 public final class AuthorizationServerMetadataUrls {
 
     private static final String SLASH = "/";
+    private static final String SCHEME_SEPARATOR = "://";
+    private static final String PLACEHOLDER_ORIGIN = "http://placeholder.invalid";
 
     private AuthorizationServerMetadataUrls() {
     }
@@ -54,26 +57,97 @@ public final class AuthorizationServerMetadataUrls {
     public static String absoluteUrl(@NonNull String issuer,
                                      @Nullable String pathOrUrl,
                                      @NonNull ServerContextPathProvider serverContextPathProvider) {
+        return prepare(pathOrUrl, serverContextPathProvider.getContextPath()).resolve(origin(issuer));
+    }
+
+    /**
+     * Returns the origin of an issuer: its scheme, {@code ://} and its authority, without parsing it as a URI.
+     *
+     * @param issuer The issuer identifier, an absolute URI with a host
+     * @return The origin, for example {@code https://as.example.com:8443}
+     */
+    @NonNull
+    public static String origin(@NonNull String issuer) {
+        int start = issuer.indexOf(SCHEME_SEPARATOR) + SCHEME_SEPARATOR.length();
+        int end = issuer.length();
+        for (int i = start; i < issuer.length(); i++) {
+            char c = issuer.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        return issuer.substring(0, end);
+    }
+
+    /**
+     * Returns a route path with a leading slash. Micronaut serves a controller path such as {@code oauth/access_token} at
+     * {@code /oauth/access_token}.
+     *
+     * @param routePath The path of a route of the application
+     * @return The path with a leading slash
+     */
+    @NonNull
+    public static String withLeadingSlash(@NonNull String routePath) {
+        return routePath.startsWith(SLASH) ? routePath : SLASH + routePath;
+    }
+
+    /**
+     * Validates a configured value and computes the part which does not depend on the issuer.
+     *
+     * @param pathOrUrl An absolute URL or a path
+     * @param contextPath The server context path
+     * @return The prepared value
+     */
+    @NonNull
+    static Prepared prepare(@Nullable String pathOrUrl, @Nullable String contextPath) {
         if (!StringUtils.hasText(pathOrUrl)) {
-            return null;
+            return new Prepared(pathOrUrl, contextPath, null, null, false);
         }
         URI uri;
         try {
             uri = new URI(pathOrUrl);
         } catch (URISyntaxException e) {
-            return null;
+            return new Prepared(pathOrUrl, contextPath, null, null, true);
         }
         if (uri.isAbsolute()) {
-            return uri.getHost() != null ? pathOrUrl : null;
+            return uri.getHost() != null
+                ? new Prepared(pathOrUrl, contextPath, pathOrUrl, null, false)
+                : new Prepared(pathOrUrl, contextPath, null, null, true);
         }
         if (!pathOrUrl.startsWith(SLASH) || pathOrUrl.startsWith(SLASH + SLASH)) {
-            return null;
+            return new Prepared(pathOrUrl, contextPath, null, null, true);
         }
-        URI issuerUri = URI.create(issuer);
-        String origin = issuerUri.getScheme() + "://" + issuerUri.getRawAuthority();
-        return UriBuilder.of(origin)
-            .path(ServerContextPathProviderUtils.prependContextPath(pathOrUrl, serverContextPathProvider))
-            .build()
-            .toString();
+        String path = ServerContextPathProviderUtils.prependContextPath(pathOrUrl, () -> contextPath);
+        String suffix = UriBuilder.of(PLACEHOLDER_ORIGIN).path(path).build().toString().substring(PLACEHOLDER_ORIGIN.length());
+        return new Prepared(pathOrUrl, contextPath, null, suffix, false);
+    }
+
+    /**
+     * A configured value, validated once.
+     *
+     * @param raw The configured value
+     * @param contextPath The server context path the suffix was computed with
+     * @param absolute The value, when it is an absolute URL
+     * @param suffix The context path and path appended to the origin of the issuer, when the value is a path
+     * @param invalid Whether the value is neither blank, an absolute URL with a host nor a path starting with a slash
+     */
+    record Prepared(@Nullable String raw,
+                    @Nullable String contextPath,
+                    @Nullable String absolute,
+                    @Nullable String suffix,
+                    boolean invalid) {
+
+        boolean preparedFor(@Nullable String value, @Nullable String currentContextPath) {
+            return Objects.equals(raw, value) && Objects.equals(contextPath, currentContextPath);
+        }
+
+        @Nullable
+        String resolve(@NonNull String origin) {
+            if (absolute != null) {
+                return absolute;
+            }
+            return suffix != null ? origin + suffix : null;
+        }
     }
 }

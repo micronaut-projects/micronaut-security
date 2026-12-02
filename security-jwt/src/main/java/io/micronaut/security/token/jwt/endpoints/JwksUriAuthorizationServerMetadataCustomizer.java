@@ -25,8 +25,11 @@ import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadata;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataConfiguration;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataCustomizer;
 import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataUrls;
+import io.micronaut.security.endpoints.metadata.PreparedEndpointUrl;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Publishes the URL of the {@link KeysController} as the {@code jwks_uri} of the OAuth 2.0 Authorization Server Metadata,
@@ -42,8 +45,11 @@ import org.jspecify.annotations.NonNull;
 @Singleton
 final class JwksUriAuthorizationServerMetadataCustomizer implements AuthorizationServerMetadataCustomizer<HttpRequest<?>> {
 
+    private static final Logger LOG = LoggerFactory.getLogger(JwksUriAuthorizationServerMetadataCustomizer.class);
+
     private final KeysControllerConfiguration keysControllerConfiguration;
     private final ServerContextPathProvider serverContextPathProvider;
+    private final PreparedEndpointUrl jwksUri = new PreparedEndpointUrl();
 
     JwksUriAuthorizationServerMetadataCustomizer(KeysControllerConfiguration keysControllerConfiguration,
                                                  ServerContextPathProvider serverContextPathProvider) {
@@ -62,6 +68,7 @@ final class JwksUriAuthorizationServerMetadataCustomizer implements Authorizatio
         if (builder.getJwksUri() != null || issuer == null) {
             return;
         }
-        builder.jwksUri(AuthorizationServerMetadataUrls.absoluteUrl(issuer, keysControllerConfiguration.getPath(), serverContextPathProvider));
+        builder.jwksUri(jwksUri.resolve(AuthorizationServerMetadataUrls.withLeadingSlash(keysControllerConfiguration.getPath()), AuthorizationServerMetadataUrls.origin(issuer),
+            serverContextPathProvider, invalid -> LOG.warn("The keys endpoint path [{}] is not a valid path. jwks_uri is omitted.", invalid)));
     }
 }

@@ -38,9 +38,6 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -63,7 +60,7 @@ import java.util.function.Supplier;
 public class DefaultAuthorizationServerMetadataProvider implements AuthorizationServerMetadataProvider<HttpRequest<?>> {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultAuthorizationServerMetadataProvider.class);
-    private static final String SLASH = "/";
+    private static final char SLASH = '/';
     private static final String GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
     private static final String AUTH_METHOD_NONE = "none";
 
@@ -85,8 +82,15 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     private final List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers;
     private final Supplier<@Nullable String> tokenEndpointPath;
     private final Supplier<@Nullable String> introspectionEndpointPath;
-    private final AtomicBoolean invalidConfiguredIssuerLogged = new AtomicBoolean();
-    private final Set<String> invalidPropertiesLogged = ConcurrentHashMap.newKeySet();
+    private final PreparedEndpointUrl authorizationEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl tokenEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl jwksUri = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl registrationEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl revocationEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl introspectionEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl derivedTokenEndpoint = new PreparedEndpointUrl();
+    private final PreparedEndpointUrl derivedIntrospectionEndpoint = new PreparedEndpointUrl();
+    private volatile ParsedIssuer parsedIssuer = new ParsedIssuer(null, null);
 
     /**
      * Creates the provider.
@@ -163,12 +167,13 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
      * @return A builder
      */
     protected AuthorizationServerMetadata.@NonNull Builder builder(@NonNull String issuer, @NonNull HttpRequest<?> request) {
+        String origin = AuthorizationServerMetadataUrls.origin(issuer);
         AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder()
             .issuer(issuer)
-            .authorizationEndpoint(configuredUrl(issuer, "authorization-endpoint", configuration.getAuthorizationEndpoint()))
-            .tokenEndpoint(configuredUrl(issuer, "token-endpoint", configuration.getTokenEndpoint()))
-            .jwksUri(configuredUrl(issuer, "jwks-uri", configuration.getJwksUri()))
-            .registrationEndpoint(configuredUrl(issuer, "registration-endpoint", configuration.getRegistrationEndpoint()))
+            .authorizationEndpoint(configuredUrl(authorizationEndpoint, origin, "authorization-endpoint", configuration.getAuthorizationEndpoint()))
+            .tokenEndpoint(configuredUrl(tokenEndpoint, origin, "token-endpoint", configuration.getTokenEndpoint()))
+            .jwksUri(configuredUrl(jwksUri, origin, "jwks-uri", configuration.getJwksUri()))
+            .registrationEndpoint(configuredUrl(registrationEndpoint, origin, "registration-endpoint", configuration.getRegistrationEndpoint()))
             .scopesSupported(configuration.getScopesSupported())
             .responseTypesSupported(configuration.getResponseTypesSupported())
             .responseModesSupported(configuration.getResponseModesSupported())
@@ -179,34 +184,32 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             .uiLocalesSupported(configuration.getUiLocalesSupported())
             .opPolicyUri(configuration.getOpPolicyUri())
             .opTosUri(configuration.getOpTosUri())
-            .revocationEndpoint(configuredUrl(issuer, "revocation-endpoint", configuration.getRevocationEndpoint()))
+            .revocationEndpoint(configuredUrl(revocationEndpoint, origin, "revocation-endpoint", configuration.getRevocationEndpoint()))
             .revocationEndpointAuthMethodsSupported(configuration.getRevocationEndpointAuthMethodsSupported())
             .revocationEndpointAuthSigningAlgValuesSupported(configuration.getRevocationEndpointAuthSigningAlgValuesSupported())
-            .introspectionEndpoint(configuredUrl(issuer, "introspection-endpoint", configuration.getIntrospectionEndpoint()))
+            .introspectionEndpoint(configuredUrl(introspectionEndpoint, origin, "introspection-endpoint", configuration.getIntrospectionEndpoint()))
             .introspectionEndpointAuthMethodsSupported(configuration.getIntrospectionEndpointAuthMethodsSupported())
             .introspectionEndpointAuthSigningAlgValuesSupported(configuration.getIntrospectionEndpointAuthSigningAlgValuesSupported())
             .codeChallengeMethodsSupported(configuration.getCodeChallengeMethodsSupported());
-        deriveTokenEndpoint(builder, issuer);
-        deriveIntrospectionEndpoint(builder, issuer);
+        deriveTokenEndpoint(builder, origin);
+        deriveIntrospectionEndpoint(builder, origin);
         return builder;
     }
 
     @Nullable
-    private String configuredUrl(@NonNull String issuer, @NonNull String property, @Nullable String value) {
-        String url = absoluteUrl(issuer, value);
-        if (url == null && value != null && invalidPropertiesLogged.add(property)) {
+    private String configuredUrl(@NonNull PreparedEndpointUrl url, @NonNull String origin, @NonNull String property, @Nullable String value) {
+        return url.resolve(value, origin, serverContextPathProvider, invalid ->
             LOG.warn("{}.{} [{}] is neither an absolute URL with a host nor a path starting with /. The claim is omitted.",
-                AuthorizationServerMetadataConfiguration.PREFIX, property, value);
-        }
-        return url;
+                AuthorizationServerMetadataConfiguration.PREFIX, property, invalid));
     }
 
     @Nullable
-    private String absoluteUrl(@NonNull String issuer, @Nullable String pathOrUrl) {
-        return AuthorizationServerMetadataUrls.absoluteUrl(issuer, pathOrUrl, serverContextPathProvider);
+    private String derivedUrl(@NonNull PreparedEndpointUrl url, @NonNull String origin, @NonNull String path) {
+        return url.resolve(AuthorizationServerMetadataUrls.withLeadingSlash(path), origin, serverContextPathProvider, invalid ->
+            LOG.warn("The path [{}] of an endpoint of the application is not a valid path. The claim is omitted.", invalid));
     }
 
-    private void deriveTokenEndpoint(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull String issuer) {
+    private void deriveTokenEndpoint(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull String origin) {
         if (builder.getTokenEndpoint() != null) {
             return;
         }
@@ -214,7 +217,7 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         if (path == null) {
             return;
         }
-        builder.tokenEndpoint(absoluteUrl(issuer, path));
+        builder.tokenEndpoint(derivedUrl(derivedTokenEndpoint, origin, path));
         if (CollectionUtils.isEmpty(builder.getGrantTypesSupported())) {
             builder.grantTypesSupported(List.of(GRANT_TYPE_REFRESH_TOKEN));
         }
@@ -223,13 +226,13 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         }
     }
 
-    private void deriveIntrospectionEndpoint(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull String issuer) {
+    private void deriveIntrospectionEndpoint(AuthorizationServerMetadata.@NonNull Builder builder, @NonNull String origin) {
         if (builder.getIntrospectionEndpoint() != null) {
             return;
         }
         String path = introspectionEndpointPath.get();
         if (path != null) {
-            builder.introspectionEndpoint(absoluteUrl(issuer, path));
+            builder.introspectionEndpoint(derivedUrl(derivedIntrospectionEndpoint, origin, path));
         }
     }
 
@@ -242,6 +245,10 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
      */
     @Nullable
     private URI parseIssuer(@NonNull String issuer) {
+        ParsedIssuer cached = parsedIssuer;
+        if (issuer.equals(cached.raw())) {
+            return cached.uri();
+        }
         URI uri;
         try {
             uri = new URI(issuer);
@@ -249,13 +256,14 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             uri = null;
         }
         if (uri != null && uri.getScheme() != null && uri.getHost() != null) {
+            parsedIssuer = new ParsedIssuer(issuer, uri);
             return uri;
         }
         if (configuration.getIssuer() != null) {
-            if (invalidConfiguredIssuerLogged.compareAndSet(false, true)) {
-                LOG.warn("{}.issuer [{}] is not an absolute URI with a host, for example https://as.example.com/tenant1. {} answers 404.",
-                    AuthorizationServerMetadataConfiguration.PREFIX, issuer, AuthorizationServerMetadataConfiguration.PATH);
-            }
+            // The configured issuer is cached, so the warning is logged once per configured value.
+            parsedIssuer = new ParsedIssuer(issuer, null);
+            LOG.warn("{}.issuer [{}] is not an absolute URI with a host, for example https://as.example.com/tenant1. {} answers 404.",
+                AuthorizationServerMetadataConfiguration.PREFIX, issuer, AuthorizationServerMetadataConfiguration.PATH);
         } else {
             LOG.debug("The issuer derived from the request is not an absolute URI with a host. {} answers 404.",
                 AuthorizationServerMetadataConfiguration.PATH);
@@ -263,20 +271,31 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         return null;
     }
 
+    /**
+     * Compares the path components, ignoring trailing slashes, in linear time and without allocating: the requested path is
+     * controlled by the client.
+     */
     private static boolean matchesIssuerPath(@NonNull URI issuer, @Nullable String requestedPath) {
         String issuerPath = issuer.getPath();
-        return withoutTrailingSlash(issuerPath).equals(withoutTrailingSlash(requestedPath));
+        String path = requestedPath == null ? "" : requestedPath;
+        int issuerEnd = endWithoutTrailingSlashes(issuerPath);
+        return issuerEnd == endWithoutTrailingSlashes(path) && issuerPath.regionMatches(0, path, 0, issuerEnd);
     }
 
-    @NonNull
-    private static String withoutTrailingSlash(@Nullable String path) {
-        if (path == null) {
-            return "";
+    private static int endWithoutTrailingSlashes(@NonNull String path) {
+        int end = path.length();
+        while (end > 0 && path.charAt(end - 1) == SLASH) {
+            end--;
         }
-        String result = path;
-        while (result.endsWith(SLASH)) {
-            result = result.substring(0, result.length() - 1);
-        }
-        return result;
+        return end;
+    }
+
+    /**
+     * The last issuer parsed. The configured issuer is the same on every request, so it is parsed once per value.
+     *
+     * @param raw The issuer
+     * @param uri The parsed issuer, or {@code null} if it is invalid
+     */
+    private record ParsedIssuer(@Nullable String raw, @Nullable URI uri) {
     }
 }

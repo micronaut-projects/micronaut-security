@@ -410,6 +410,6 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
         if (values == null) {
             return List.of();
         }
-        return values.stream().filter(StringUtils::hasText).toList();
+        return List.copyOf(values.stream().filter(StringUtils::hasText).toList());
     }
 }

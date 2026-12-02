@@ -112,6 +112,21 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
         }
     }
 
+    @Test
+    void keysPathWithoutLeadingSlashIsNormalisedAndAnInvalidOneIsOmitted() {
+        KeysControllerConfigurationProperties keys = new KeysControllerConfigurationProperties();
+        keys.setPath("jwks");
+        JwksUriAuthorizationServerMetadataCustomizer customizer = new JwksUriAuthorizationServerMetadataCustomizer(keys, () -> "/");
+        AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder().issuer("https://as.example.com/tenant1");
+        customizer.customize(builder, HttpRequest.GET("/"));
+        assertEquals("https://as.example.com/jwks", builder.getJwksUri());
+
+        keys.setPath("/a b");
+        AuthorizationServerMetadata.Builder invalid = AuthorizationServerMetadata.builder().issuer("https://as.example.com");
+        customizer.customize(invalid, HttpRequest.GET("/"));
+        assertNull(invalid.getJwksUri());
+    }
+
     private static <T> BeanProvider<T> absent() {
         return new BeanProvider<>() {
             @Override

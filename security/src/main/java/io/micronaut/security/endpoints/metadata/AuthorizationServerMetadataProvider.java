@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  * Provides the OAuth 2.0 Authorization Server Metadata served at {@value AuthorizationServerMetadataConfiguration#PATH}.
  * Replace the default implementation to serve, for example, a different document per issuer.
  * <p>
+ * The provider is called for every request to the endpoint, on the server's event loop. It must not block; cache expensive values.
+ * <p>
  * Unlike the Protected Resource Metadata provider of micronaut-security-oauth2, there is a single method, which may return {@code null}:
  * the path component selects the issuer, and an unknown issuer must be answered with 404.
  *

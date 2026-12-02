@@ -163,7 +163,9 @@ public final class AuthorizationServerMetadata {
         this.introspectionEndpointAuthMethodsSupported = builder.introspectionEndpointAuthMethodsSupported;
         this.introspectionEndpointAuthSigningAlgValuesSupported = builder.introspectionEndpointAuthSigningAlgValuesSupported;
         this.codeChallengeMethodsSupported = builder.codeChallengeMethodsSupported;
-        this.additionalClaims = Collections.unmodifiableMap(new LinkedHashMap<>(builder.additionalClaims));
+        this.additionalClaims = builder.additionalClaims.isEmpty()
+            ? Map.of()
+            : Collections.unmodifiableMap(new LinkedHashMap<>(builder.additionalClaims));
     }
 
     /**

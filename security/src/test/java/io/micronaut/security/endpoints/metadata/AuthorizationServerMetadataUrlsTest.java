@@ -34,4 +34,23 @@ class AuthorizationServerMetadataUrlsTest {
         ServerContextPathProvider contextPathProvider = () -> contextPath;
         assertEquals(expected, AuthorizationServerMetadataUrls.absoluteUrl(issuer, value, contextPathProvider));
     }
+
+    @ParameterizedTest(name = "origin of {0} is {1}")
+    @CsvSource({
+        "https://as.example.com, https://as.example.com",
+        "https://as.example.com/tenant1, https://as.example.com",
+        "https://as.example.com:8443/a/b, https://as.example.com:8443",
+        "https://as.example.com?x=1, https://as.example.com",
+        "https://as.example.com#f, https://as.example.com",
+        "https://user@as.example.com/t, https://user@as.example.com",
+    })
+    void origin(String issuer, String expected) {
+        assertEquals(expected, AuthorizationServerMetadataUrls.origin(issuer));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/keys, /keys", "keys, /keys", "a/b, /a/b"})
+    void withLeadingSlash(String path, String expected) {
+        assertEquals(expected, AuthorizationServerMetadataUrls.withLeadingSlash(path));
+    }
 }
