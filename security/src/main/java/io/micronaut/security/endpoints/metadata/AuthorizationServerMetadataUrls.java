@@ -24,6 +24,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 
 /**
  * Builds the absolute URLs published in the OAuth 2.0 Authorization Server Metadata.
@@ -33,17 +34,20 @@ import java.net.URI;
 @Internal
 public final class AuthorizationServerMetadataUrls {
 
+    private static final String SLASH = "/";
+
     private AuthorizationServerMetadataUrls() {
     }
 
     /**
-     * Resolves an endpoint against the issuer. An absolute URL is returned as is.
-     * A path is resolved against the origin (scheme, host and port) of the issuer, prefixed with the server context path.
+     * Resolves an endpoint against the issuer. An absolute URL with a scheme and a host is returned as is.
+     * A path starting with a slash is resolved against the origin (scheme, host and port) of the issuer, prefixed with the server context path.
+     * Any other value, for example {@code as.example.com/token}, {@code localhost:8080/token} or a value with an illegal character, is invalid.
      *
-     * @param issuer The issuer identifier
+     * @param issuer The issuer identifier, an absolute URI with a host
      * @param pathOrUrl An absolute URL or a path
      * @param serverContextPathProvider Server context path provider
-     * @return An absolute URL, or {@code null} if {@code pathOrUrl} is blank
+     * @return An absolute URL, or {@code null} if {@code pathOrUrl} is blank or invalid
      */
     @Nullable
     public static String absoluteUrl(@NonNull String issuer,
@@ -52,8 +56,17 @@ public final class AuthorizationServerMetadataUrls {
         if (!StringUtils.hasText(pathOrUrl)) {
             return null;
         }
-        if (URI.create(pathOrUrl).isAbsolute()) {
-            return pathOrUrl;
+        URI uri;
+        try {
+            uri = new URI(pathOrUrl);
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        if (uri.isAbsolute()) {
+            return uri.getHost() != null ? pathOrUrl : null;
+        }
+        if (!pathOrUrl.startsWith(SLASH)) {
+            return null;
         }
         URI issuerUri = URI.create(issuer);
         String origin = issuerUri.getScheme() + "://" + issuerUri.getRawAuthority();

@@ -38,6 +38,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -84,6 +86,7 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     private final Supplier<@Nullable String> tokenEndpointPath;
     private final Supplier<@Nullable String> introspectionEndpointPath;
     private final AtomicBoolean invalidConfiguredIssuerLogged = new AtomicBoolean();
+    private final Set<String> invalidPropertiesLogged = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates the provider.
@@ -125,7 +128,12 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     public AuthorizationServerMetadata get(@Nullable String path, @NonNull HttpRequest<?> request) {
         String issuer = issuer(request);
         URI issuerUri = parseIssuer(issuer);
-        if (issuerUri == null || !matchesIssuerPath(issuerUri, path)) {
+        if (issuerUri == null) {
+            return null;
+        }
+        if (!matchesIssuerPath(issuerUri, path)) {
+            LOG.debug("The requested path does not match the path component [{}] of the issuer. {} answers 404.",
+                issuerUri.getPath(), AuthorizationServerMetadataConfiguration.PATH);
             return null;
         }
         AuthorizationServerMetadata.Builder builder = builder(issuer, request);
@@ -157,10 +165,10 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     protected AuthorizationServerMetadata.@NonNull Builder builder(@NonNull String issuer, @NonNull HttpRequest<?> request) {
         AuthorizationServerMetadata.Builder builder = AuthorizationServerMetadata.builder()
             .issuer(issuer)
-            .authorizationEndpoint(absoluteUrl(issuer, configuration.getAuthorizationEndpoint()))
-            .tokenEndpoint(absoluteUrl(issuer, configuration.getTokenEndpoint()))
-            .jwksUri(absoluteUrl(issuer, configuration.getJwksUri()))
-            .registrationEndpoint(absoluteUrl(issuer, configuration.getRegistrationEndpoint()))
+            .authorizationEndpoint(configuredUrl(issuer, "authorization-endpoint", configuration.getAuthorizationEndpoint()))
+            .tokenEndpoint(configuredUrl(issuer, "token-endpoint", configuration.getTokenEndpoint()))
+            .jwksUri(configuredUrl(issuer, "jwks-uri", configuration.getJwksUri()))
+            .registrationEndpoint(configuredUrl(issuer, "registration-endpoint", configuration.getRegistrationEndpoint()))
             .scopesSupported(configuration.getScopesSupported())
             .responseTypesSupported(configuration.getResponseTypesSupported())
             .responseModesSupported(configuration.getResponseModesSupported())
@@ -171,16 +179,26 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
             .uiLocalesSupported(configuration.getUiLocalesSupported())
             .opPolicyUri(configuration.getOpPolicyUri())
             .opTosUri(configuration.getOpTosUri())
-            .revocationEndpoint(absoluteUrl(issuer, configuration.getRevocationEndpoint()))
+            .revocationEndpoint(configuredUrl(issuer, "revocation-endpoint", configuration.getRevocationEndpoint()))
             .revocationEndpointAuthMethodsSupported(configuration.getRevocationEndpointAuthMethodsSupported())
             .revocationEndpointAuthSigningAlgValuesSupported(configuration.getRevocationEndpointAuthSigningAlgValuesSupported())
-            .introspectionEndpoint(absoluteUrl(issuer, configuration.getIntrospectionEndpoint()))
+            .introspectionEndpoint(configuredUrl(issuer, "introspection-endpoint", configuration.getIntrospectionEndpoint()))
             .introspectionEndpointAuthMethodsSupported(configuration.getIntrospectionEndpointAuthMethodsSupported())
             .introspectionEndpointAuthSigningAlgValuesSupported(configuration.getIntrospectionEndpointAuthSigningAlgValuesSupported())
             .codeChallengeMethodsSupported(configuration.getCodeChallengeMethodsSupported());
         deriveTokenEndpoint(builder, issuer);
         deriveIntrospectionEndpoint(builder, issuer);
         return builder;
+    }
+
+    @Nullable
+    private String configuredUrl(@NonNull String issuer, @NonNull String property, @Nullable String value) {
+        String url = absoluteUrl(issuer, value);
+        if (url == null && value != null && invalidPropertiesLogged.add(property)) {
+            LOG.warn("{}.{} [{}] is neither an absolute URL with a host nor a path starting with /. The claim is omitted.",
+                AuthorizationServerMetadataConfiguration.PREFIX, property, value);
+        }
+        return url;
     }
 
     @Nullable
@@ -235,8 +253,8 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         }
         if (configuration.getIssuer() != null) {
             if (invalidConfiguredIssuerLogged.compareAndSet(false, true)) {
-                LOG.warn("The configured issuer of the OAuth 2.0 Authorization Server Metadata is not an absolute URI with a host. {} answers 404.",
-                    AuthorizationServerMetadataConfiguration.PATH);
+                LOG.warn("{}.issuer [{}] is not an absolute URI with a host, for example https://as.example.com/tenant1. {} answers 404.",
+                    AuthorizationServerMetadataConfiguration.PREFIX, issuer, AuthorizationServerMetadataConfiguration.PATH);
             }
         } else {
             LOG.debug("The issuer derived from the request is not an absolute URI with a host. {} answers 404.",

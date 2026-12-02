@@ -553,7 +553,8 @@ public final class AuthorizationServerMetadata {
     }
 
     /**
-     * Builder of {@link AuthorizationServerMetadata}. Empty lists and blank strings are treated as absent values.
+     * Builder of {@link AuthorizationServerMetadata}. Empty lists and blank strings are treated as absent values,
+     * so the getters of the builder return {@code null}, never an empty list or a blank string.
      */
     public static final class Builder {
         @Nullable
@@ -607,7 +608,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the issuer. A null or blank value unsets it.
          *
          * @param issuer The authorization server's issuer identifier, a URL that uses the https scheme and has no query or fragment components.
          * @return This builder
@@ -629,7 +630,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the authorization endpoint. A null or blank value unsets it.
          *
          * @param authorizationEndpoint URL of the authorization server's authorization endpoint.
          * @return This builder
@@ -651,7 +652,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the token endpoint. A null or blank value unsets it.
          *
          * @param tokenEndpoint URL of the authorization server's token endpoint.
          * @return This builder
@@ -673,7 +674,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the JWKS URI. A null or blank value unsets it.
          *
          * @param jwksUri URL of the authorization server's JSON Web Key Set document.
          * @return This builder
@@ -695,7 +696,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the registration endpoint. A null or blank value unsets it.
          *
          * @param registrationEndpoint URL of the authorization server's OAuth 2.0 Dynamic Client Registration endpoint.
          * @return This builder
@@ -717,7 +718,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the scopes supported. A null or empty list unsets it.
          *
          * @param scopesSupported OAuth 2.0 scope values that this authorization server supports.
          * @return This builder
@@ -739,7 +740,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the response types supported. A null or empty list unsets it.
          *
          * @param responseTypesSupported OAuth 2.0 response type values that this authorization server supports.
          * @return This builder
@@ -761,7 +762,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the response modes supported. A null or empty list unsets it.
          *
          * @param responseModesSupported OAuth 2.0 response mode values that this authorization server supports.
          * @return This builder
@@ -783,7 +784,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the grant types supported. A null or empty list unsets it.
          *
          * @param grantTypesSupported OAuth 2.0 grant type values that this authorization server supports.
          * @return This builder
@@ -805,7 +806,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the token endpoint auth methods supported. A null or empty list unsets it.
          *
          * @param tokenEndpointAuthMethodsSupported Client authentication methods supported by the token endpoint.
          * @return This builder
@@ -827,7 +828,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the token endpoint auth signing alg values supported. A null or empty list unsets it.
          *
          * @param tokenEndpointAuthSigningAlgValuesSupported JWS signing algorithms supported by the token endpoint for the signature on the JWT used to authenticate the client.
          * @return This builder
@@ -849,7 +850,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the service documentation. A null or blank value unsets it.
          *
          * @param serviceDocumentation URL of a page containing human-readable information that developers might want or need to know when using the authorization server.
          * @return This builder
@@ -871,7 +872,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the UI locales supported. A null or empty list unsets it.
          *
          * @param uiLocalesSupported Languages and scripts supported for the user interface, represented as BCP 47 language tag values.
          * @return This builder
@@ -893,7 +894,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the OP policy URI. A null or blank value unsets it.
          *
          * @param opPolicyUri URL of the authorization server's policy about how a client can use the data provided by the authorization server.
          * @return This builder
@@ -915,7 +916,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the OP terms of service URI. A null or blank value unsets it.
          *
          * @param opTosUri URL of the authorization server's terms of service.
          * @return This builder
@@ -937,7 +938,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the revocation endpoint. A null or blank value unsets it.
          *
          * @param revocationEndpoint URL of the authorization server's OAuth 2.0 revocation endpoint.
          * @return This builder
@@ -959,7 +960,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the revocation endpoint auth methods supported. A null or empty list unsets it.
          *
          * @param revocationEndpointAuthMethodsSupported Client authentication methods supported by the revocation endpoint.
          * @return This builder
@@ -981,7 +982,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the revocation endpoint auth signing alg values supported. A null or empty list unsets it.
          *
          * @param revocationEndpointAuthSigningAlgValuesSupported JWS signing algorithms supported by the revocation endpoint for the signature on the JWT used to authenticate the client.
          * @return This builder
@@ -1003,7 +1004,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the introspection endpoint. A null or blank value unsets it.
          *
          * @param introspectionEndpoint URL of the authorization server's OAuth 2.0 introspection endpoint.
          * @return This builder
@@ -1025,7 +1026,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the introspection endpoint auth methods supported. A null or empty list unsets it.
          *
          * @param introspectionEndpointAuthMethodsSupported Client authentication methods supported by the introspection endpoint.
          * @return This builder
@@ -1047,7 +1048,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the introspection endpoint auth signing alg values supported. A null or empty list unsets it.
          *
          * @param introspectionEndpointAuthSigningAlgValuesSupported JWS signing algorithms supported by the introspection endpoint for the signature on the JWT used to authenticate the client.
          * @return This builder
@@ -1069,7 +1070,7 @@ public final class AuthorizationServerMetadata {
         }
 
         /**
-         * This builder
+         * Sets the code challenge methods supported. A null or empty list unsets it.
          *
          * @param codeChallengeMethodsSupported Proof Key for Code Exchange (PKCE) code challenge methods supported by this authorization server.
          * @return This builder

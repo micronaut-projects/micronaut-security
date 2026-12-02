@@ -27,6 +27,8 @@ import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.rules.SecurityRule;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Serves the OAuth 2.0 Authorization Server Metadata at {@value AuthorizationServerMetadataConfiguration#PATH},
@@ -42,6 +44,8 @@ import org.jspecify.annotations.Nullable;
 @Requires(beans = AuthorizationServerMetadataProvider.class)
 @Controller
 class AuthorizationServerMetadataController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AuthorizationServerMetadataController.class);
 
     private final AuthorizationServerMetadataProvider<HttpRequest<?>> provider;
 
@@ -63,6 +67,7 @@ class AuthorizationServerMetadataController {
     @Nullable
     AuthorizationServerMetadata metadata(@NonNull @PathVariable String path, @NonNull HttpRequest<?> request) {
         if (!path.startsWith("/")) {
+            LOG.debug("The requested path does not continue {} with a slash. It answers 404.", AuthorizationServerMetadataConfiguration.PATH);
             return null;
         }
         return provider.get(path, request);

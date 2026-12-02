@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.endpoints.metadata;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.order.Ordered;
 import org.jspecify.annotations.NonNull;
 
@@ -30,6 +31,7 @@ import org.jspecify.annotations.NonNull;
  * @param <T> The request type
  * @since 5.6.0
  */
+@Experimental
 @FunctionalInterface
 public interface AuthorizationServerMetadataCustomizer<T> extends Ordered {
 

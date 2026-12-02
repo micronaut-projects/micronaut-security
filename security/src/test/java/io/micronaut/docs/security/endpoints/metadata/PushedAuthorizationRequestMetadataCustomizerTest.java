@@ -22,8 +22,7 @@ class PushedAuthorizationRequestMetadataCustomizerTest {
         JSONAssert.assertEquals("""
             {
               "issuer": "https://as.example.com",
-              "pushed_authorization_request_endpoint": "https://as.example.com/par",
-              "require_pushed_authorization_requests": true
+              "pushed_authorization_request_endpoint": "https://as.example.com/par"
             }""", json, true);
     }
 }

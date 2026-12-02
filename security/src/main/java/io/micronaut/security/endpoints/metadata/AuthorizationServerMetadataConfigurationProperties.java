@@ -104,7 +104,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * The authorization server's issuer identifier, a URL that uses the https scheme and has no query or fragment components. When it is not set, the issuer is derived from the request host. Default value null.
+     * The authorization server's issuer identifier, a URL that uses the https scheme and has no query or fragment components. When it is not set, the issuer is derived from the Host and forwarded request headers, which clients control, so set it in production. Default value null.
      * @param issuer The value. A blank value unsets it.
      */
     public void setIssuer(@Nullable String issuer) {
@@ -118,7 +118,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the authorization endpoint. A path is resolved against the origin of the issuer and the server context path. Default value null.
+     * URL of the authorization endpoint. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null.
      * @param authorizationEndpoint The value. A blank value unsets it.
      */
     public void setAuthorizationEndpoint(@Nullable String authorizationEndpoint) {
@@ -132,7 +132,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the token endpoint. A path is resolved against the origin of the issuer and the server context path. Default value null, which publishes the path of the refresh token endpoint when it is enabled.
+     * URL of the token endpoint. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null, which publishes the path of the refresh token endpoint when it is enabled.
      * @param tokenEndpoint The value. A blank value unsets it.
      */
     public void setTokenEndpoint(@Nullable String tokenEndpoint) {
@@ -146,7 +146,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the JSON Web Key Set document. A path is resolved against the origin of the issuer and the server context path. Default value null, which publishes the path of the keys endpoint when it is enabled.
+     * URL of the JSON Web Key Set document. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null, which publishes the path of the keys endpoint when it is enabled.
      * @param jwksUri The value. A blank value unsets it.
      */
     public void setJwksUri(@Nullable String jwksUri) {
@@ -160,7 +160,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the dynamic client registration endpoint. A path is resolved against the origin of the issuer and the server context path. Default value null.
+     * URL of the dynamic client registration endpoint. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null.
      * @param registrationEndpoint The value. A blank value unsets it.
      */
     public void setRegistrationEndpoint(@Nullable String registrationEndpoint) {
@@ -258,7 +258,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of a page with human-readable information that developers might need when using the authorization server. Default value null.
+     * URL of a page with human-readable information that developers might need when using the authorization server. It must be an absolute URL; it is published as is. Default value null.
      * @param serviceDocumentation The value. A blank value unsets it.
      */
     public void setServiceDocumentation(@Nullable String serviceDocumentation) {
@@ -286,7 +286,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the authorization server's policy about how a client can use the data it provides. Default value null.
+     * URL of the authorization server's policy about how a client can use the data it provides. It must be an absolute URL; it is published as is. Default value null.
      * @param opPolicyUri The value. A blank value unsets it.
      */
     public void setOpPolicyUri(@Nullable String opPolicyUri) {
@@ -300,7 +300,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the authorization server's terms of service. Default value null.
+     * URL of the authorization server's terms of service. It must be an absolute URL; it is published as is. Default value null.
      * @param opTosUri The value. A blank value unsets it.
      */
     public void setOpTosUri(@Nullable String opTosUri) {
@@ -314,7 +314,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the token revocation endpoint. A path is resolved against the origin of the issuer and the server context path. Default value null.
+     * URL of the token revocation endpoint. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null.
      * @param revocationEndpoint The value. A blank value unsets it.
      */
     public void setRevocationEndpoint(@Nullable String revocationEndpoint) {
@@ -356,7 +356,7 @@ class AuthorizationServerMetadataConfigurationProperties implements Authorizatio
     }
 
     /**
-     * URL of the token introspection endpoint. A path is resolved against the origin of the issuer and the server context path. Default value null, which publishes the path of the introspection endpoint when it is enabled.
+     * URL of the token introspection endpoint. An absolute URL with a host, or a path starting with / which is resolved against the origin of the issuer and the server context path. Any other value is logged and omitted. Default value null, which publishes the path of the introspection endpoint when it is enabled.
      * @param introspectionEndpoint The value. A blank value unsets it.
      */
     public void setIntrospectionEndpoint(@Nullable String introspectionEndpoint) {

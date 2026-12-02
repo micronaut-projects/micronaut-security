@@ -15,17 +15,22 @@
  */
 package io.micronaut.security.endpoints.metadata;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Provides the OAuth 2.0 Authorization Server Metadata served at {@value AuthorizationServerMetadataConfiguration#PATH}.
  * Replace the default implementation to serve, for example, a different document per issuer.
+ * <p>
+ * Unlike the Protected Resource Metadata provider of micronaut-security-oauth2, there is a single method, which may return {@code null}:
+ * the path component selects the issuer, and an unknown issuer must be answered with 404.
  *
  * @param <T> The request type
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-3">RFC 8414 Section 3, Obtaining Authorization Server Metadata</a>
  * @since 5.6.0
  */
+@Experimental
 @FunctionalInterface
 public interface AuthorizationServerMetadataProvider<T> {
 

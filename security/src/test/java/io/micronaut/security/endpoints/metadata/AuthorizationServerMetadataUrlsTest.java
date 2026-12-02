@@ -17,6 +17,11 @@ class AuthorizationServerMetadataUrlsTest {
         "https://as.example.com, /ctx, https://other.example.com/token, https://other.example.com/token",
         "https://as.example.com, NULL, NULL, NULL",
         "https://as.example.com, NULL, ' ', NULL",
+        "https://as.example.com, NULL, as.example.com/token, NULL",
+        "https://as.example.com, NULL, localhost:8080/token, NULL",
+        "https://as.example.com, NULL, https://as.example.com/{tenant}/token, NULL",
+        "https://as.example.com, NULL, /a b, NULL",
+        "https://as.example.com, NULL, urn:example:token, NULL",
     })
     void absoluteUrl(String issuer, String contextPath, String value, String expected) {
         ServerContextPathProvider contextPathProvider = () -> contextPath;

@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.endpoints.metadata;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.util.Toggleable;
 import io.micronaut.security.config.SecurityConfigurationProperties;
 import org.jspecify.annotations.NonNull;
@@ -29,6 +30,7 @@ import java.util.List;
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2">RFC 8414 Section 2, Authorization Server Metadata</a>
  * @since 5.6.0
  */
+@Experimental
 public interface AuthorizationServerMetadataConfiguration extends Toggleable {
 
     /**
