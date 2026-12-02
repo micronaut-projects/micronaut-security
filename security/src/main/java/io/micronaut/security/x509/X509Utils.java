@@ -30,8 +30,6 @@ import org.jspecify.annotations.NonNull;
  */
 final class X509Utils {
 
-    private static final String SUBJECT_DN_REGEX_PROPERTY = X509ConfigurationProperties.PREFIX + ".subject-dn-regex";
-
     private X509Utils() {
     }
 
@@ -60,6 +58,6 @@ final class X509Utils {
     }
 
     private static String invalidSubjectDnRegexMessage(String subjectDnRegex, String reason) {
-        return "Invalid value \"" + subjectDnRegex + "\" for " + SUBJECT_DN_REGEX_PROPERTY + ": " + reason;
+        return "Invalid value \"" + subjectDnRegex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + ": " + reason;
     }
 }

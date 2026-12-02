@@ -17,8 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class X509AuthenticationFetcherTest {
 
-    private static final String PROPERTY = X509ConfigurationProperties.PREFIX + ".subject-dn-regex";
-
     /**
      * Certificate whose subject DN is {@code CN=x509test}.
      */
@@ -66,7 +64,7 @@ class X509AuthenticationFetcherTest {
     void aCustomConfigurationWithAnInvalidRegexIsRejected(String regex) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> new X509AuthenticationFetcher(configuration(regex)));
 
-        assertTrue(e.getMessage().contains(PROPERTY));
+        assertTrue(e.getMessage().contains(X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY));
         assertTrue(e.getMessage().contains(regex));
     }
 

@@ -17,8 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class X509SubjectDnRegexValidationTest {
 
-    private static final String PROPERTY = X509ConfigurationProperties.PREFIX + ".subject-dn-regex";
-
     private static final String ZERO_CAPTURING_GROUPS = "CN=.*?(?:,|$)";
     private static final String TWO_CAPTURING_GROUPS = "(CN)=(.*?)(?:,|$)";
     private static final String INVALID_SYNTAX = "CN=(.*?";
@@ -55,7 +53,7 @@ class X509SubjectDnRegexValidationTest {
     @ParameterizedTest
     @ValueSource(strings = {ZERO_CAPTURING_GROUPS, TWO_CAPTURING_GROUPS, INVALID_SYNTAX})
     void applicationContextStartsWithAnInvalidSubjectDnRegexIfX509IsDisabled(String regex) {
-        try (ApplicationContext ctx = ApplicationContext.run(Map.of(PROPERTY, regex))) {
+        try (ApplicationContext ctx = ApplicationContext.run(Map.of(X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, regex))) {
             assertFalse(ctx.containsBean(X509Configuration.class));
             assertFalse(ctx.containsBean(X509AuthenticationFetcher.class));
         }
@@ -64,7 +62,7 @@ class X509SubjectDnRegexValidationTest {
     private static Map<String, Object> configuration(String regex) {
         return Map.of(
                 X509ConfigurationProperties.PREFIX + ".enabled", true,
-                PROPERTY, regex
+                X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, regex
         );
     }
 
@@ -74,7 +72,7 @@ class X509SubjectDnRegexValidationTest {
             current = current.getCause();
         }
         assertNotNull(current, "expected a ConfigurationException in the cause chain of " + t);
-        assertTrue(current.getMessage().contains(PROPERTY));
+        assertTrue(current.getMessage().contains(X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY));
         assertTrue(current.getMessage().contains(regex));
     }
 }

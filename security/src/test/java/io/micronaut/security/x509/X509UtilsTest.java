@@ -18,7 +18,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class X509UtilsTest {
 
-    private static final String PROPERTY = X509ConfigurationProperties.PREFIX + ".subject-dn-regex";
+    @Test
+    void subjectDnRegexPropertyIsTheDocumentedPropertyName() {
+        assertEquals("micronaut.security.x509.subject-dn-regex", X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -52,7 +55,7 @@ class X509UtilsTest {
     void regexWithoutExactlyOneCapturingGroupIsRejected(String regex, int groupCount) {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
-        assertEquals("Invalid value \"" + regex + "\" for " + PROPERTY
+        assertEquals("Invalid value \"" + regex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY
                 + ": the regular expression must contain exactly one capturing group but contains " + groupCount, e.getMessage());
     }
 
@@ -63,6 +66,6 @@ class X509UtilsTest {
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> X509Utils.compileSubjectDnRegex(regex));
 
         PatternSyntaxException cause = assertInstanceOf(PatternSyntaxException.class, e.getCause());
-        assertEquals("Invalid value \"" + regex + "\" for " + PROPERTY + ": " + cause.getMessage(), e.getMessage());
+        assertEquals("Invalid value \"" + regex + "\" for " + X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY + ": " + cause.getMessage(), e.getMessage());
     }
 }
