@@ -65,7 +65,7 @@ public class X509ConfigurationProperties implements X509Configuration {
 
     /**
      * Set the Subject DN regex. Default value {@value #DEFAULT_SUBJECT_DN_REGEX}.
-     * The regex must contain exactly one capturing group, which is used to extract the name from the certificate subject DN.
+     * The regex must contain exactly one capturing group, which is used to extract the name from the certificate subject DN. Use non-capturing groups (?:...) for any other group.
      *
      * @param subjectDnRegex the regex
      * @throws io.micronaut.context.exceptions.ConfigurationException if the regex is not a valid regular expression with exactly one capturing group
