@@ -22,6 +22,8 @@ import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,7 +51,12 @@ class ClientMetadataAddressResolverGroupTest {
     }
 
     private AddressResolver<InetSocketAddress> resolver(HostLookup lookup, boolean allowLoopback) {
-        group = new ClientMetadataAddressResolverGroup(lookup, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, allowLoopback));
+        return resolver(lookup, allowLoopback, "127.0.0.1", "::1");
+    }
+
+    private AddressResolver<InetSocketAddress> resolver(HostLookup lookup, boolean allowLoopback, String... serverAddresses) {
+        group = new ClientMetadataAddressResolverGroup(lookup, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, allowLoopback),
+            () -> Stream.of(serverAddresses).map(InetAddress::ofLiteral).collect(Collectors.toSet()));
         return group.getResolver(eventLoop);
     }
 
@@ -89,6 +96,42 @@ class ClientMetadataAddressResolverGroupTest {
     void theLoopbackOptOutAllowsLoopback() {
         AddressResolver<InetSocketAddress> resolver = resolver(answers("127.0.0.1", "::1"), true);
         assertEquals(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 443), resolver.resolve(HOST).awaitUninterruptibly().getNow());
+    }
+
+    /**
+     * Section 10.7 of the draft: only the loopback address the server runs on.
+     */
+    @Test
+    void theLoopbackOptOutAllowsOnlyTheAddressesOfTheServer() {
+        assertUnavailable(resolver(answers("127.0.0.2"), true, "127.0.0.1").resolve(HOST));
+        group.shutdown();
+        assertUnavailable(resolver(answers("::1"), true, "127.0.0.1").resolve(HOST));
+        group.shutdown();
+        assertUnavailable(resolver(answers("127.0.0.1"), true, "::1").resolve(HOST));
+        group.shutdown();
+        assertEquals(new InetSocketAddress(InetAddress.ofLiteral("::1"), 443), resolver(answers("::1"), true, "::1").resolve(HOST).awaitUninterruptibly().getNow());
+    }
+
+    @Test
+    void withoutTheOptOutTheAddressOfTheServerIsForbidden() {
+        assertUnavailable(resolver(answers("127.0.0.1"), false, "127.0.0.1").resolve(HOST));
+    }
+
+    @Test
+    void theLoopbackOptOutIsIgnoredWithoutALoopbackServer() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ClientMetadataAddressResolverGroup.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertUnavailable(resolver(answers("127.0.0.1"), true, new String[0]).resolve(HOST));
+            group.shutdown();
+            resolver(answers("127.0.0.1"), false, new String[0]);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertEquals(List.of("allow-loopback is ignored: micronaut.server.host must be a loopback address, on which the HTTP server runs"),
+            appender.list.stream().filter(event -> event.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList());
     }
 
     /**
@@ -181,7 +224,7 @@ class ClientMetadataAddressResolverGroupTest {
         group = new ClientMetadataAddressResolverGroup(host -> {
             lookups.incrementAndGet();
             return List.of(InetAddress.ofLiteral("8.8.8.8"));
-        }, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), Duration.ofNanos(-1));
+        }, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), Set::of, Duration.ofNanos(-1));
         assertUnavailable(group.getResolver(eventLoop).resolve(HOST));
         assertEquals(0, lookups.get());
     }

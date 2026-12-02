@@ -35,6 +35,7 @@ import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -80,28 +81,35 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
 
     private final RateLimitedWarning tooManyLookups = new RateLimitedWarning(LOG, "Too many lookups of client metadata document hosts are in progress");
     private final HostLookup hostLookup;
-    private final boolean allowLoopback;
+    private final Set<InetAddress> allowedLoopbackAddresses;
     private final long maxQueueNanos;
     private final ExecutorService lookupExecutor;
 
     /**
      * @param hostLookup Looks hosts up
      * @param configuration The configuration
+     * @param serverLoopbackAddresses The loopback addresses of the HTTP server
      */
     @Inject
-    ClientMetadataAddressResolverGroup(HostLookup hostLookup, ClientMetadataHttpClientConfiguration configuration) {
-        this(hostLookup, configuration, DefaultReactiveClientMetadataHttpClient.REQUEST_TIMEOUT);
+    ClientMetadataAddressResolverGroup(HostLookup hostLookup, ClientMetadataHttpClientConfiguration configuration,
+                                       ServerLoopbackAddresses serverLoopbackAddresses) {
+        this(hostLookup, configuration, serverLoopbackAddresses, DefaultReactiveClientMetadataHttpClient.REQUEST_TIMEOUT);
     }
 
     /**
      * @param hostLookup Looks hosts up
      * @param configuration The configuration
+     * @param serverLoopbackAddresses The loopback addresses of the HTTP server
      * @param maxQueueTime How long a lookup may wait for a thread
      */
-    ClientMetadataAddressResolverGroup(HostLookup hostLookup, ClientMetadataHttpClientConfiguration configuration, Duration maxQueueTime) {
+    ClientMetadataAddressResolverGroup(HostLookup hostLookup, ClientMetadataHttpClientConfiguration configuration,
+                                       ServerLoopbackAddresses serverLoopbackAddresses, Duration maxQueueTime) {
         this.maxQueueNanos = maxQueueTime.toNanos();
         this.hostLookup = hostLookup;
-        this.allowLoopback = configuration.isAllowLoopback();
+        this.allowedLoopbackAddresses = configuration.isAllowLoopback() ? serverLoopbackAddresses.addresses() : Set.of();
+        if (configuration.isAllowLoopback() && allowedLoopbackAddresses.isEmpty()) {
+            LOG.warn("allow-loopback is ignored: micronaut.server.host must be a loopback address, on which the HTTP server runs");
+        }
         ThreadPoolExecutor executor = new ThreadPoolExecutor(LOOKUP_THREADS, LOOKUP_THREADS, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(LOOKUP_QUEUE),
             Thread.ofPlatform().name("oauth2-client-metadata-lookup-", 1).daemon(true).factory(),
@@ -122,6 +130,13 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
     void shutdown() {
         close();
         lookupExecutor.shutdownNow();
+    }
+
+    /**
+     * Section 10.7 of the draft allows loopback addresses only when the server runs on the same loopback address.
+     */
+    private boolean isForbidden(InetAddress address) {
+        return !allowedLoopbackAddresses.contains(address) && ForbiddenAddresses.isForbidden(address);
     }
 
     /**
@@ -175,7 +190,7 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
         private List<InetAddress> vettedAddresses(String host) {
             try {
                 List<InetAddress> addresses = hostLookup.lookup(host);
-                if (addresses.stream().anyMatch(address -> ForbiddenAddresses.isForbidden(address, allowLoopback))) {
+                if (addresses.stream().anyMatch(ClientMetadataAddressResolverGroup.this::isForbidden)) {
                     LOG.debug("The host of a client identifier has a forbidden address");
                     return List.of();
                 }

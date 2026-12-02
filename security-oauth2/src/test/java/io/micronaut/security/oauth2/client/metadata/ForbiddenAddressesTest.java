@@ -28,11 +28,11 @@ class ForbiddenAddressesTest {
         "2001:db8::", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff", "3fff::", "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff",
         "2002::", "2002:808:808::1", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
         "2001:1::1", "2001:2::", "2001:3::", "2001:4:112::", "2001:10::", "2001:20::", "2001:30::", "100:0:0:1::", "100::",
-        "64:ff9b::c000:201", "64:ff9b::c633:6401", "64:ff9b::cb00:7101", "64:ff9b::c058:6301",
+        "64:ff9b::808:808", "64:ff9b::101:101", "64:ff9b::", "64:ff9b::ffff:ffff", "64:ff9b::c000:201", "64:ff9b::c633:6401", "64:ff9b::cb00:7101", "64:ff9b::c058:6301",
         "2002:7f00:1::", "2002:a00:1::1", "2002:c0a8:101::", "2002:a9fe:a9fe::"
     })
     void forbidsAddressesWhichAreNotPublic(String address) {
-        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address), false));
+        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address)));
     }
 
     @ParameterizedTest
@@ -47,32 +47,29 @@ class ForbiddenAddressesTest {
         "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff", "2001:db9::", "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "3fff:1000::",
         // globally reachable, and not in RFC 6890
         "192.31.196.1", "192.52.193.1", "192.175.48.1", "2620:4f:8000::1",
-        "64:ff9b::808:808"
+        "2001:4860:4860::8889"
     })
     void allowsPublicAddresses(String address) {
-        assertFalse(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address), false));
+        assertFalse(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address)));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1"})
     void forbidsIpv4MappedAddresses(String address) throws UnknownHostException {
-        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.getByName("::ffff:" + address), false));
+        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.getByName("::ffff:" + address)));
         byte[] bytes = new byte[16];
         bytes[10] = (byte) 0xFF;
         bytes[11] = (byte) 0xFF;
         System.arraycopy(InetAddress.ofLiteral(address).getAddress(), 0, bytes, 12, 4);
-        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.getByAddress(bytes), false));
+        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.getByAddress(bytes)));
     }
 
+    /**
+     * Loopback addresses are allowed only by {@link ClientMetadataAddressResolverGroup}, for the address of the server.
+     */
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "127.255.255.255", "::1"})
-    void allowsLoopbackWithTheOptOut(String address) {
-        assertFalse(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address), true));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"0.0.0.0", "10.0.0.1", "169.254.169.254", "192.168.0.1", "100.64.0.1", "::", "fd00::1", "fe80::1", "64:ff9b::a00:1", "::10.0.0.1"})
-    void theLoopbackOptOutAllowsNoOtherAddress(String address) {
-        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address), true));
+    void forbidsLoopbackAddresses(String address) {
+        assertTrue(ForbiddenAddresses.isForbidden(InetAddress.ofLiteral(address)));
     }
 }

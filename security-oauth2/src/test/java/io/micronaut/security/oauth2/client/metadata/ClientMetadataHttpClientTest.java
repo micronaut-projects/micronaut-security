@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Property(name = "micronaut.security.oauth2.client-metadata.allow-http", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.oauth2.client-metadata.allow-custom-ports", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.oauth2.client-metadata.allow-loopback", value = StringUtils.TRUE)
+@Property(name = "micronaut.server.host", value = "localhost")
 @MicronautTest
 class ClientMetadataHttpClientTest {
 

@@ -32,8 +32,8 @@ import org.reactivestreams.Publisher;
  *     segments. It allows a port, and discourages a query: rejecting them is stricter.</li>
  *     <li>No address of the host is loopback, private, link-local, shared, multicast, reserved, or another special-use address
  *     of RFC 6890, as Section 10.7 of the draft requires. The connection is made to the address that was checked, so a
- *     second DNS answer cannot replace it. TLS still verifies the host name. One deviation: a NAT64 address (64:ff9b::/96)
- *     is checked by the IPv4 address it embeds, so that IPv6-only networks with DNS64 can be used.</li>
+ *     second DNS answer cannot replace it. TLS still verifies the host name. NAT64 addresses (64:ff9b::/96) are special-use
+ *     addresses too, so hosts with only IPv4 addresses cannot be fetched from IPv6-only networks with DNS64.</li>
  *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
  *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed (Section 6).</li>
@@ -61,7 +61,9 @@ import org.reactivestreams.Publisher;
  * </ul>
  *
  * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
- * local development. Section 10.7 forbids to allow loopback addresses in production.</p>
+ * local development. Section 10.7 forbids to allow loopback addresses in production, and in development allows only the
+ * loopback address the server itself runs on: {@code allow-loopback} allows only the addresses of
+ * {@code micronaut.server.host}, when all of them are loopback addresses.</p>
  *
  * <p>It leaves these to the caller:</p>
  * <ul>

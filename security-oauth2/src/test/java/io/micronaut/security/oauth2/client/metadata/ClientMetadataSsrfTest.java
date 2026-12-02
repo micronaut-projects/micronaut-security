@@ -162,6 +162,8 @@ class ClientMetadataSsrfTest {
         config.put(PREFIX + "allow-custom-ports", ports);
         config.put(PREFIX + "allow-loopback", loopback);
         config.putIfAbsent("micronaut.http.client.connect-timeout", "500ms");
+        // allow-loopback allows only the loopback address the server runs on
+        config.putIfAbsent("micronaut.server.host", "127.0.0.1");
         return ApplicationContext.run(config);
     }
 
@@ -275,6 +277,20 @@ class ClientMetadataSsrfTest {
     /**
      * A control for the tests above: a host with only public addresses is connected to.
      */
+    /**
+     * Section 10.7 of the draft allows loopback addresses in development only when the server runs on the same address.
+     */
+    @Test
+    void theLoopbackOptOutRequiresALoopbackServer() {
+        for (String serverHost : List.of("0.0.0.0", "127.0.0.2", "::1")) {
+            try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.server.host", serverHost))) {
+                assertUnreachable(ctx, url("127.0.0.1"));
+                assertEquals(List.of(), ConnectionInterceptor.of(ctx), serverHost);
+                assertEquals(0, connections.get());
+            }
+        }
+    }
+
     @Test
     void attemptsToConnectToPublicAddresses() {
         try (ApplicationContext ctx = run(false)) {

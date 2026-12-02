@@ -27,11 +27,9 @@ import java.net.InetAddress;
  *
  * <p>IPv4 addresses are public unless they belong to a listed range. IPv6 addresses are forbidden unless they are global
  * unicast (2000::/3), so loopback, unspecified, unique local, link-local, site-local, multicast, discard-only,
- * IPv4-compatible and local-use NAT64 addresses are all forbidden. The JDK represents IPv4-mapped addresses as
- * {@link Inet4Address}.</p>
- *
- * <p>NAT64 addresses (64:ff9b::/96) deviate from RFC 6890, which lists them: they are forbidden only if the IPv4 address they
- * embed is. Otherwise no IPv4-only host could be reached from an IPv6-only network with DNS64.</p>
+ * IPv4-compatible and NAT64 (64:ff9b::/96 and 64:ff9b:1::/48) addresses are all forbidden. The JDK represents IPv4-mapped
+ * addresses as {@link Inet4Address}. Hosts with only IPv4 addresses cannot be fetched from an IPv6-only network with
+ * DNS64.</p>
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7">OAuth Client ID Metadata Document, Section 10.7. Server Side Request Forgery (SSRF) Attacks</a>
  * @see <a href="https://www.rfc-editor.org/rfc/rfc6890#section-2.2">RFC 6890, Section 2.2. Information Requirements</a>
@@ -45,22 +43,18 @@ final class ForbiddenAddresses {
 
     /**
      * @param address An address
-     * @param allowLoopback Whether loopback addresses are allowed
      * @return Whether a client metadata document must not be fetched from the address
      */
-    static boolean isForbidden(InetAddress address, boolean allowLoopback) {
-        if (allowLoopback && address.isLoopbackAddress()) {
-            return false;
-        }
+    static boolean isForbidden(InetAddress address) {
         byte[] bytes = address.getAddress();
-        return address instanceof Inet4Address ? isForbiddenIpv4(bytes, 0) : isForbiddenIpv6(bytes);
+        return address instanceof Inet4Address ? isForbiddenIpv4(bytes) : isForbiddenIpv6(bytes);
     }
 
-    private static boolean isForbiddenIpv4(byte[] bytes, int offset) {
-        int first = unsigned(bytes, offset);
-        int second = unsigned(bytes, offset + 1);
-        int third = unsigned(bytes, offset + 2);
-        int fourth = unsigned(bytes, offset + 3);
+    private static boolean isForbiddenIpv4(byte[] bytes) {
+        int first = unsigned(bytes, 0);
+        int second = unsigned(bytes, 1);
+        int third = unsigned(bytes, 2);
+        int fourth = unsigned(bytes, 3);
         return switch (first) {
             case 0, 10, 127 -> true; // this network, private, loopback
             case 100 -> second >= 64 && second <= 127; // shared address space
@@ -80,22 +74,10 @@ final class ForbiddenAddresses {
     private static boolean isForbiddenIpv6(byte[] bytes) {
         int first = group(bytes, 0);
         int second = group(bytes, 1);
-        if (first == 0x64 && second == 0xFF9B && isZero(bytes, 2, 6)) { // NAT64
-            return isForbiddenIpv4(bytes, 12);
-        }
         return (first & 0xE000) != 0x2000 // not global unicast
             || first == 0x2001 && (second < 0x200 || second == 0xDB8) // IETF protocol assignments, documentation
             || first == 0x2002 // 6to4
             || first == 0x3FFF && second < 0x1000; // documentation
-    }
-
-    private static boolean isZero(byte[] bytes, int fromGroup, int toGroup) {
-        for (int i = fromGroup; i < toGroup; i++) {
-            if (group(bytes, i) != 0) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static int group(byte[] bytes, int index) {
