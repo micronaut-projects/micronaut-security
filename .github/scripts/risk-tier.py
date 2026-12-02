@@ -53,11 +53,20 @@ changed files and the body through the GitHub API, and the rules from the base b
 reads the Jev API key from ``TYPESAFE_API_KEY``, and fails when it is missing or Jev does not answer, instead of
 guessing a tier.
 
-The ``review`` command is the review-policy check, run after the labels are set and again on each review: T0 needs
-no person's review, T1 one approval from a maintainer, and T2 one approval plus, for files that CODEOWNERS assigns,
-one of their owners. With ``--request`` it asks the maintainer with the fewest open review requests to review a T1 or
+The ``review`` command is the review-policy check, run after the labels are set and again on each review. Every tier
+waits for the AI reviewer's pass on the latest commit (``[review] require_ai_pass``, except for bots); then T0 needs
+the AI reviewer's approval or a maintainer's, T1 one approval from a maintainer, and T2 one approval plus, for files
+that CODEOWNERS assigns, one of their owners. With ``--request`` it asks the maintainer with the fewest open review requests to review a T1 or
 T2 pull request that nobody has been asked to review yet. Both apply only where ``[review] enforce`` is true;
 elsewhere the check reports what it would need and passes.
+
+The ``kpi2`` command measures KPI 2: of the merged pull requests the AI reviewer reviewed, the share where people
+found a correctness defect after the AI pass, as Jev judges their comments against the AI reviewer's. kpi-report.yml
+in the template runs it every week.
+
+The ``automerge`` command, run on a schedule by t0-automerge.yml in the template, merges the open T0 pull requests of
+the ``[automerge] repositories`` once an AI reviewer approved their head commit and every check passed (see
+t0_merge_verdict).
 
 The ``issue`` command, run by the issue-type workflow on new and edited issues, sets the issue's ``type:`` label from
 Jev's choice over ``[issues.criteria]``, with the same rules for labels that people added as for pull requests. For an
@@ -68,8 +77,10 @@ the owners of ``*`` in CODEOWNERS).
 Only the Python standard library (3.11 or later, for tomllib) is used.
 """
 import argparse
+import calendar
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -113,6 +124,14 @@ SUPPLY_CHAIN_PATHS = [".github/workflows/**", ".github/actions/**", ".github/scr
                       "buildSrc/**", "gradle/wrapper/**", "gradlew", "gradlew.bat", "settings.gradle",
                       "settings.gradle.kts"]
 PROTECTED_PATHS = CLASSIFIER_PATHS + SUPPLY_CHAIN_PATHS
+MERGE_METHODS = ("merge", "squash", "rebase")
+# Check run conclusions that let a T0 pull request merge itself.
+PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
+# The GitHub Actions app, which reports the jobs of workflows.
+GITHUB_ACTIONS_APP_ID = 15368
+# The checks a T0 pull request must have passed on its head commit, whatever the branch rules require, with the app
+# that must report them.
+AUTOMERGE_CHECKS = (("risk-tier", GITHUB_ACTIONS_APP_ID), ("review-policy", GITHUB_ACTIONS_APP_ID))
 # Repository permissions that may relabel a pull request to a lower tier. Anyone who can label may raise it.
 LOWERING_PERMISSIONS = {"admin", "maintain", "write"}
 
@@ -222,6 +241,8 @@ def validate_rules(rules):
     if renovate_type is not None and (not isinstance(renovate_type, str) or renovate_type in UNSET_TYPES):
         errors.append("[bots.renovate] type must be a type name other than breaking")
     errors += validate_issue_rules(rules.get("issues"))
+    errors += validate_automerge_rules(rules.get("automerge"))
+    errors += validate_kpi_rules(rules.get("kpi"))
     if errors:
         raise ValueError("Invalid risk tier rules: " + "; ".join(errors))
     return rules
@@ -246,6 +267,22 @@ def validate_issue_rules(issues):
     leads = issues.get("lead_maintainers", [])
     if not isinstance(leads, list) or not all(isinstance(login, str) for login in leads):
         errors.append("[issues] lead_maintainers must be a list of logins")
+    return errors
+
+
+def validate_automerge_rules(automerge):
+    """The [automerge] table is optional; when present, it must be complete."""
+    if automerge is None:
+        return []
+    if not isinstance(automerge, dict):
+        return ["[automerge] must be a table"]
+    errors = []
+    for key in ("repositories",):
+        value = automerge.get(key)
+        if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+            errors.append(f"[automerge] {key} must be a list of names")
+    if automerge.get("merge_method") not in MERGE_METHODS:
+        errors.append(f"[automerge] merge_method must be one of {', '.join(MERGE_METHODS)}")
     return errors
 
 
@@ -797,8 +834,20 @@ class GitHub:
         self.repository = repository
         self.api_url = api_url.rstrip("/")
 
-    def request(self, method, path, data=None):
+    def api_location(self, path):
+        """The URL of a path in the repository, or of an absolute URL such as a Link header's next page. The URL must
+        stay on the API host and must not climb out of its path, so that the token is never sent anywhere else."""
         url = path if path.startswith("http") else f"{self.api_url}/repos/{self.repository}/{path}"
+        target = urllib.parse.urlsplit(url)
+        base = urllib.parse.urlsplit(self.api_url)
+        segments = urllib.parse.unquote(target.path).split("/")
+        if (target.scheme, target.netloc) != (base.scheme, base.netloc) or ".." in segments \
+                or not target.path.startswith(base.path.rstrip("/") + "/"):
+            raise ValueError(f"Refusing a GitHub API request outside {self.api_url}: {url}")
+        return url
+
+    def request(self, method, path, data=None):
+        url = self.api_location(path)
         request = urllib.request.Request(url, method=method, data=None if data is None else json.dumps(data).encode())
         request.add_header("Accept", "application/vnd.github+json")
         request.add_header("X-GitHub-Api-Version", "2022-11-28")
@@ -870,6 +919,31 @@ class GitHub:
 
     def events(self, number):
         return self.paginate(f"issues/{number}/events")
+
+    def same_changes(self, reviewed, head, base):
+        """Whether the pull request makes exactly the same changes at ``head`` as it did at ``reviewed``, each measured
+        from where it leaves the ``base`` branch: patches are compared whole, hunk headers included, so a change that
+        moves to other lines never counts as the same. True after a clean merge or rebase onto the base branch that did
+        not touch the files the pull request changes; false as soon as a commit, or a merge that resolves conflicts,
+        changes anything of its own, or when the base branch changed those files. False when it cannot be told, such as
+        for binary files or very large changes."""
+        def changes(commit):
+            answer, _ = self.request("GET", f"compare/{urllib.parse.quote(base, safe='')}...{commit}")
+            files = (answer or {}).get("files", [])
+            if len(files) >= 300:
+                return None
+            result = {}
+            for change in files:
+                if change.get("patch") is None and change.get("status") != "removed":
+                    return None
+                result[change["filename"]] = (change.get("status"), change.get("previous_filename"), change.get("patch"))
+            return result
+        try:
+            before, after = changes(reviewed), changes(head)
+        except urllib.error.URLError as error:
+            print(f"::warning::Could not compare {reviewed} with {head}: {error}")
+            return False
+        return before is not None and before == after
 
     def label_exists(self, name):
         try:
@@ -1180,6 +1254,87 @@ def run_issue(args):
     return 0
 
 
+def has_type_label(issue):
+    return any(label["name"].startswith("type: ") for label in issue.get("labels", []))
+
+
+def backfill_cursor(issue):
+    """Where an issue sits in the newest-first listing: its creation time, then its number for issues created in the
+    same second. An issue transferred in keeps its creation time, so its number says nothing about its place."""
+    return issue["created_at"], issue["number"]
+
+
+def parse_backfill_cursor(text):
+    created, _, number = (text or "").rpartition(",")
+    try:
+        # The same UTC form GitHub uses for created_at, so the cursor compares with the listed issues.
+        time.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        created = None
+    if not created or not number.isdigit():
+        raise ValueError(f"--after must look like 2024-05-01T10:00:00Z,123, not {text!r}")
+    return created, int(number)
+
+
+def untyped_open_issues(github, rules, after=None):
+    """Open issues, newest first, that have no type: label and were not opened by a bot; with ``after`` (a cursor from
+    backfill_cursor), only issues listed after it, so a run can start where the previous one stopped. Pages are
+    fetched as they are needed. GitHub does not say how it orders issues created in the same second, so each such
+    group is put in descending number order, the order the cursor assumes, even when it spans two pages."""
+    def listed():
+        url = "issues?state=open&sort=created&direction=desc&per_page=100"
+        while url:
+            page, link = github.request("GET", url)
+            yield from page
+            match = re.search(r'<([^>]+)>;\s*rel="next"', link)
+            url = match.group(1) if match else None
+
+    for _, group in itertools.groupby(listed(), key=lambda issue: issue["created_at"]):
+        for issue in sorted(group, key=lambda issue: issue["number"], reverse=True):
+            if after is not None and backfill_cursor(issue) >= after:
+                continue
+            if issue.get("pull_request") or bot_author(issue.get("user") or {}, rules) or has_type_label(issue):
+                continue
+            yield issue
+
+
+def run_backfill(args):
+    """Sets the type: label of open issues that have none, newest first, at most --limit of them, starting after
+    --after when given. Only the type is asked: the safety check and the lead maintainers' assignment stay with newly
+    opened issues. The summary names the --after that continues past the last issue this run looked at."""
+    rules = load_rules(args.rules, args.repository_rules)
+    github = GitHub(os.environ.get("GITHUB_TOKEN"), os.environ["GITHUB_REPOSITORY"],
+                    os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    api_key = os.environ.get("TYPESAFE_API_KEY")
+    lines = [f"## Issue type backfill{' (dry run)' if args.dry_run else ''}", ""]
+    counts, last = {}, None
+    after = parse_backfill_cursor(args.after) if args.after else None
+    for issue in itertools.islice(untyped_open_issues(github, rules, after), args.limit):
+        number = issue["number"]
+        last = backfill_cursor(issue)
+        result = classify_issue(issue, github.events(number), rules, api_key, False)
+        warnings = []
+        if not args.dry_run and result["wanted"]:
+            # Someone may have labelled or closed the issue since the list was read: read it again before writing.
+            current, _ = github.request("GET", f"issues/{number}")
+            if (current or {}).get("state") != "open" or has_type_label(current or {}):
+                lines.append(f"- #{number}: skipped, closed or typed meanwhile")
+                continue
+            labels = {label["name"] for label in current.get("labels", [])}
+            warnings = sync_labels(github, number, labels, result["wanted"], result["managed"])
+        counts[result["type"] or "none"] = counts.get(result["type"] or "none", 0) + 1
+        lines.append(f"- #{number}: {result['type'] or 'no type: label set'}"
+                     + "".join(f" ({warning})" for warning in warnings))
+    lines[1:1] = ["Types: " + (", ".join(f"{name} {count}" for name, count in sorted(counts.items())) or "none"),
+                  "", f"Next run: --after {last[0]},{last[1]}" if last is not None else "No more untyped open issues.", ""]
+    text = "\n".join(lines)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary_file:
+            summary_file.write(text + "\n")
+    return 0
+
+
 CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 # Review states that count, the last one of each reviewer wins. A dismissed review counts as none.
 REVIEW_STATES = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
@@ -1187,14 +1342,24 @@ APPROVING_PERMISSIONS = {"admin", "maintain", "write"}
 
 
 def review_rules(rules):
-    """The [review] table: the maintainers rotation, and whether the review-policy check enforces the policy."""
+    """The [review] table: the maintainers rotation, the AI reviewers whose pass every tier needs, and whether the
+    review-policy check enforces the policy."""
     review = rules.get("review", {})
     maintainers = review.get("maintainers", [])
     if not isinstance(maintainers, list) or not all(isinstance(login, str) for login in maintainers):
         raise ValueError("Invalid risk tier rules: [review] maintainers must be a list of logins")
     if not isinstance(review.get("enforce", False), bool):
         raise ValueError("Invalid risk tier rules: [review] enforce must be true or false")
-    return {"maintainers": [login.lower() for login in maintainers], "enforce": review.get("enforce", False)}
+    ai_reviewers = review.get("ai_reviewers", [])
+    if not isinstance(ai_reviewers, list) or not all(isinstance(login, str) for login in ai_reviewers):
+        raise ValueError("Invalid risk tier rules: [review] ai_reviewers must be a list of logins")
+    if not isinstance(review.get("require_ai_pass", False), bool):
+        raise ValueError("Invalid risk tier rules: [review] require_ai_pass must be true or false")
+    if review.get("require_ai_pass", False) and not ai_reviewers:
+        raise ValueError("Invalid risk tier rules: [review] require_ai_pass needs ai_reviewers")
+    return {"maintainers": [login.lower() for login in maintainers], "enforce": review.get("enforce", False),
+            "ai_reviewers": [login.lower() for login in ai_reviewers],
+            "require_ai_pass": review.get("require_ai_pass", False)}
 
 
 def parse_codeowners(text):
@@ -1233,20 +1398,35 @@ def latest_reviews(reviews, author):
     return {login: state for login, state in states.items() if state != "DISMISSED"}
 
 
-def review_verdict(tier, paths, codeowners, approvers, blockers):
+def review_verdict(tier, paths, codeowners, approvers, blockers, ai=None):
     """Whether a pull request has the reviews its tier needs, and why.
 
     T0 needs no person: the AI first pass is enough. T1 needs one approval from a maintainer. T2 needs one approval,
     and for each changed file that CODEOWNERS assigns, an approval from one of its owners. A change request from a
     maintainer blocks every tier until it is dismissed or followed by an approval. Team owners (org/team) cannot be
-    resolved with the workflow's token, so any maintainer's approval covers their files."""
+    resolved with the workflow's token, so any maintainer's approval covers their files.
+
+    ``ai`` is the AI pass from ai_review_state, or None where it is not required (bots, or ``require_ai_pass`` off).
+    When required, every tier waits for it, and T0 then needs the AI reviewer's approval, or a maintainer's when the AI
+    reviewer asked for changes or only commented. The AI reviewer's change requests never block T1 or T2: a person
+    reviews those anyway."""
     reasons = []
     if blockers:
         return False, [f"changes requested by {', '.join(sorted(blockers))}"]
     if tier is None:
         return False, ["no risk tier yet: the risk-tier check labels the pull request first"]
+    if ai is not None and not ai["reviewed"]:
+        return False, [ai["reason"]]
     if tier == "T0":
-        return True, ["T0 needs no person's review"]
+        if ai is None:
+            return True, ["T0 needs no person's review"]
+        if ai["state"] == "APPROVED":
+            return True, [ai["reason"]]
+        if approvers:
+            return True, [f"{ai['reason']}, approved by {', '.join(sorted(approvers))}"]
+        return False, [f"{ai['reason']}: T0 needs its approval, or a maintainer's"]
+    if ai is not None:
+        reasons.append(ai["reason"])
     if not approvers:
         return False, [f"{tier} needs one approval from a maintainer"]
     reasons.append(f"approved by {', '.join(sorted(approvers))}")
@@ -1313,10 +1493,19 @@ def run_review(args):
     def may_approve(login):
         return login in policy["maintainers"] or github.permission(login) in APPROVING_PERMISSIONS
 
-    states = latest_reviews(github.paginate(f"pulls/{number}/reviews"), author)
+    reviews = github.paginate(f"pulls/{number}/reviews")
+    states = latest_reviews(reviews, author)
     approvers = {login for login, state in states.items() if state == "APPROVED" and may_approve(login)}
     blockers = {login for login, state in states.items() if state == "CHANGES_REQUESTED" and may_approve(login)}
-    passed, reasons = review_verdict(tier, paths, codeowners, approvers, blockers)
+    ai = None
+    if policy["require_ai_pass"] and not bot_author(pull_request.get("user"), rules):
+        head = (pull_request.get("head") or {}).get("sha")
+        base = (pull_request.get("base") or {}).get("ref")
+        ai = ai_review_state(reviews, policy["ai_reviewers"], head,
+                             lambda commit: bool(base) and github.same_changes(commit, head, base))
+        if not ai["reviewed"] and head:
+            ai = ai_unavailable(check_runs(github, head), policy["ai_reviewers"]) or ai
+    passed, reasons = review_verdict(tier, paths, codeowners, approvers, blockers, ai)
 
     notes = []
     requested = [user["login"] for user in pull_request.get("requested_reviewers", [])]
@@ -1363,6 +1552,478 @@ def run_review(args):
     if not passed and policy["enforce"]:
         print(f"::error title=Review policy not met::{'; '.join(reasons)}")
         return 1
+    return 0
+
+
+AI_REVIEW_STATES = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
+
+
+def ai_review_state(reviews, ai_reviewers, head, same_changes=lambda commit: False):
+    """The AI pass of a pull request: the last review by one of ``ai_reviewers`` that approves or asks for changes, or,
+    when it has given none, its last comment-only review. Replies in review threads are comment-only reviews, so they
+    never take back a verdict. The pass covers the head commit when the review was made on it, or when
+    ``same_changes(commit)`` says that the pull request still changes the same lines, as after a merge of the base branch,
+    which the AI reviewer does not review again. Dismissed reviews do not count. Returns a dict with ``reviewed`` (it
+    covers the head), ``state`` (the review's state, or None) and ``reason``."""
+    verdict = comment = None
+    for review in reviews:
+        login = ((review.get("user") or {}).get("login") or "").lower()
+        if login not in ai_reviewers:
+            continue
+        if review.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
+            verdict = review
+        elif review.get("state") == "COMMENTED":
+            comment = review
+    last = verdict or comment
+    if last is None:
+        return {"reviewed": False, "state": None, "reason": "waiting for the AI reviewer's pass"}
+    commit = last.get("commit_id")
+    if commit != head and not (commit and same_changes(commit)):
+        return {"reviewed": False, "state": last["state"],
+                "reason": "waiting for the AI reviewer's pass on the latest commit; mention the AI reviewer if it "
+                          "does not come"}
+    words = {"APPROVED": "approved by the AI reviewer", "CHANGES_REQUESTED": "the AI reviewer asked for changes",
+             "COMMENTED": "reviewed by the AI reviewer"}
+    return {"reviewed": True, "state": last["state"], "reason": words[last["state"]]}
+
+
+def ai_unavailable(check_runs, ai_reviewers):
+    """The AI pass when the AI reviewer declined to review the head commit: its newest check run there completed as
+    neutral, as it does for a change too large to review. Every tier then needs a maintainer's approval instead, T0
+    included, and such a pull request never merges on its own. None when the AI reviewer has not declined."""
+    runs = [run for run in check_runs
+            if f"{((run.get('app') or {}).get('slug') or '').lower()}[bot]" in ai_reviewers]
+    if not runs:
+        return None
+    run = max(runs, key=lambda run: run.get("id", 0))
+    if run.get("status") != "completed" or run.get("conclusion") != "neutral":
+        return None
+    title = ((run.get("output") or {}).get("title") or "").strip()
+    return {"reviewed": True, "state": None, "unavailable": True,
+            "reason": "the AI reviewer did not review this commit" + (f" ({title})" if title else "")
+                      + ", so a maintainer's approval stands in for it"}
+
+
+def ai_approval(reviews, ai_reviewers, head, same_changes=lambda commit: False):
+    """Whether the AI reviewer's last verdict approves the head commit (see ai_review_state). A comment is not an
+    approval, and an approval of an earlier commit covers the head only when the changes are the same."""
+    ai = ai_review_state(reviews, ai_reviewers, head, same_changes)
+    if ai["state"] is None:
+        return False, "no AI reviewer has approved it"
+    if ai["state"] == "CHANGES_REQUESTED":
+        return False, "an AI reviewer asked for changes"
+    if ai["state"] == "APPROVED" and ai["reviewed"]:
+        return True, ai["reason"]
+    if ai["state"] == "APPROVED":
+        return False, "the AI reviewer approved an earlier commit"
+    return False, "no AI reviewer has approved it"
+
+
+def checks_verdict(check_runs, statuses, required, must_succeed=()):
+    """Whether every check on the head commit passed and every required one ran. Check runs count by app and name, the
+    newest run of each, so that a rerun replaces a failed run but a run of another app never hides it; commit statuses
+    count by context. ``required`` holds (name, app id) pairs: a required check bound to an app is met only by a
+    passing run of that app, and one with no app by any passing run or status of that name. ``must_succeed`` holds
+    (name, app id) pairs that only a run concluding success meets: a skipped or neutral run of them did no work. Returns
+    (state, reason) with state passed, waiting or failed."""
+    runs = {}
+    for run in sorted(check_runs, key=lambda run: run.get("id", 0)):
+        runs[((run.get("app") or {}).get("id"), run.get("name"))] = run
+    results = [(name, "pending" if run.get("status") != "completed" else
+                "passed" if run.get("conclusion") in PASSING_CONCLUSIONS else "failed")
+               for (_, name), run in runs.items()]
+    for status in statuses:
+        state = status.get("state")
+        results.append((status.get("context"), "passed" if state == "success" else
+                        "pending" if state == "pending" else "failed"))
+    failed = sorted({name for name, result in results if result == "failed"})
+    if failed:
+        return "failed", f"{', '.join(failed)} failed"
+    pending = sorted({name for name, result in results if result == "pending"})
+    if pending:
+        return "waiting", f"{', '.join(pending)} still running"
+    passed = {(name, app) for (app, name), run in runs.items()
+              if run.get("status") == "completed" and run.get("conclusion") in PASSING_CONCLUSIONS}
+    passed |= {(status.get("context"), None) for status in statuses if status.get("state") == "success"}
+    passed_names = {name for name, _ in passed}
+    missing = sorted({name for name, app in required
+                      if ((name, app) not in passed if app is not None else name not in passed_names)})
+    if missing:
+        return "waiting", f"{', '.join(missing)} not reported yet"
+    unfinished = sorted({name for name, app in must_succeed
+                         if (runs.get((app, name)) or {}).get("conclusion") != "success"})
+    if unfinished:
+        return "failed", f"{', '.join(unfinished)} did not succeed"
+    return "passed", "every check passed"
+
+
+def t0_merge_verdict(pull_request, paths, reviews, check_runs, statuses, required, rules, may_approve, events,
+                     same_changes=lambda commit: False, has_write=None):
+    """Whether a T0 pull request may merge without a person's review. Returns (state, reason): merge, waiting
+    (look again on the next run) or skip (a person has to act, or the pull request is not one for this workflow).
+
+    It needs exactly the T0 label, added last by the risk-tier workflow or by a maintainer other than the author (a
+    writer may relabel their own pull request, but not to skip review), an author with write access who is not a bot (bots merge their own updates), no
+    file on the fixed T2 paths, no change request from a maintainer, an AI reviewer's approval of the head commit, the
+    risk-tier and review-policy checks and every other check passed, and the checks the branch rules require.
+
+    ``may_approve(login)`` says whether a login is a maintainer, ``has_write(login)`` whether it has write access to the
+    repository (by default the same); both should raise rather than answer no when they cannot tell. A change request
+    from any person but the author blocks it, whoever they are."""
+    has_write = has_write or may_approve
+    config = rules["automerge"]
+    labels = {label["name"] for label in pull_request.get("labels", [])}
+    tiers = [tier for tier, name in TIER_LABELS.items() if name in labels]
+    if tiers != ["T0"]:
+        return "skip", "not labelled T0 alone"
+    if pull_request.get("draft"):
+        return "skip", "draft"
+    user = pull_request.get("user") or {}
+    author = (user.get("login") or "").lower()
+    labelled_by = (relabel_actor(events, labels, TIER_LABELS["T0"]) or "").lower()
+    if labelled_by != WORKFLOW_ACTOR and (not labelled_by or labelled_by == author or not may_approve(labelled_by)):
+        return "skip", f"labelled T0 by {labelled_by or 'nobody known'}, not by the risk-tier check or another maintainer"
+    if bot_author(user, rules):
+        return "skip", "opened by a bot, which merges its own updates"
+    if not has_write(author):
+        return "skip", "the author has no write access, so a maintainer merges it"
+    protected = [path for path in paths if matches_any(path, PROTECTED_PATHS)]
+    if protected:
+        return "skip", f"changes `{protected[0]}`, which is always T2"
+    blockers = sorted(login for login, state in latest_reviews(reviews, author).items() if state == "CHANGES_REQUESTED")
+    if blockers:
+        return "skip", f"changes requested by {', '.join(blockers)}"
+    approved, reason = ai_approval(reviews, review_rules(rules)["ai_reviewers"], pull_request["head"]["sha"],
+                                   same_changes)
+    if not approved:
+        return "waiting", reason
+    state, checks = checks_verdict(check_runs, statuses, set(required) | set(AUTOMERGE_CHECKS), AUTOMERGE_CHECKS)
+    if state != "passed":
+        return ("waiting" if state == "waiting" else "skip"), checks
+    return "merge", f"T0, {reason}, {checks}"
+
+
+def check_runs(github, sha):
+    """Every check run on a commit, page by page: the endpoint wraps its list, so paginate does not apply."""
+    runs, page = [], 1
+    while True:
+        answer, _ = github.request("GET", f"commits/{sha}/check-runs?per_page=100&page={page}")
+        batch = (answer or {}).get("check_runs", [])
+        runs.extend(batch)
+        if not batch or len(runs) >= (answer or {}).get("total_count", 0):
+            return runs
+        page += 1
+
+
+def commit_statuses(github, sha):
+    """Every commit status context of a commit, from the combined status, page by page."""
+    statuses, page = [], 1
+    while True:
+        answer, _ = github.request("GET", f"commits/{sha}/status?per_page=100&page={page}")
+        batch = (answer or {}).get("statuses", [])
+        statuses.extend(batch)
+        if len(batch) < 100 or len(statuses) >= (answer or {}).get("total_count", 0):
+            return statuses
+        page += 1
+
+
+def strict_permission(github, login):
+    """A user's permission on the repository, raising when it cannot be read, so that automerge leaves the pull
+    request open instead of guessing. A user GitHub does not know has none."""
+    try:
+        answer, _ = github.request("GET", f"collaborators/{urllib.parse.quote(login, safe='')}/permission")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return "none"
+        raise
+    return (answer or {}).get("role_name") or (answer or {}).get("permission") or "none"
+
+
+def required_checks(github, branch):
+    """The checks a branch requires, as (name, app id) pairs, from its rulesets and from classic branch protection.
+    The app id is None when any app may report the check."""
+    quoted = urllib.parse.quote(branch, safe="")
+    required = [(check["context"], check.get("integration_id")) for rule in github.paginate(f"rules/branches/{quoted}")
+                if rule.get("type") == "required_status_checks"
+                for check in rule.get("parameters", {}).get("required_status_checks", [])]
+    try:
+        classic, _ = github.request("GET", f"branches/{quoted}/protection/required_status_checks")
+        checks = (classic or {}).get("checks")
+        if checks:
+            required += [(check["context"], check.get("app_id")) for check in checks]
+        else:
+            required += [(context, None) for context in (classic or {}).get("contexts", [])]
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+    return required
+
+
+def run_automerge(args):
+    """Merges the T0 pull requests of the [automerge] repositories that t0_merge_verdict lets through. Only the
+    global rules count, so a repository cannot add itself."""
+    rules = load_rules(args.rules, None)
+    config = rules.get("automerge")
+    if not config:
+        print("No [automerge] table in the rules: nothing to merge.")
+        return 0
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    maintainers = set(review_rules(rules)["maintainers"])
+    rows, failed = [], 0
+    for name in config["repositories"]:
+        github = GitHub(token, f"{args.owner}/{name}", api_url)
+        try:
+            pulls = github.paginate("pulls?state=open")
+        except urllib.error.URLError as error:
+            rows.append((name, f"could not list pull requests: {error}"))
+            failed = 1
+            continue
+        permissions = {}
+
+        def has_write(login):
+            if login not in permissions:
+                permissions[login] = strict_permission(github, login) in APPROVING_PERMISSIONS
+            return permissions[login]
+
+        def may_approve(login):
+            return login in maintainers or has_write(login)
+
+        for pull_request in pulls:
+            if TIER_LABELS["T0"] not in {label["name"] for label in pull_request.get("labels", [])}:
+                continue
+            where = f"{name}#{pull_request.get('number')}"
+            try:
+                number, sha, base = pull_request["number"], pull_request["head"]["sha"], pull_request["base"]["ref"]
+                paths = changed_paths(github.changed_files(number))
+                reviews = github.paginate(f"pulls/{number}/reviews")
+                events = github.events(number)
+                runs = check_runs(github, sha)
+                statuses = commit_statuses(github, sha)
+                required = required_checks(github, base)
+                same = lambda commit: github.same_changes(commit, sha, base)
+                state, reason = t0_merge_verdict(pull_request, paths, reviews, runs, statuses, required, rules,
+                                                 may_approve, events, same, has_write)
+                if state == "merge" and args.dry_run:
+                    reason = f"would merge: {reason}"
+                elif state == "merge":
+                    # Labels, reviews or the base may have changed while the checks were read: look again just before.
+                    fresh, _ = github.request("GET", f"pulls/{number}")
+                    again, why = t0_merge_verdict(fresh, paths, github.paginate(f"pulls/{number}/reviews"),
+                                                  check_runs(github, sha), commit_statuses(github, sha),
+                                                  required_checks(github, base), rules, may_approve,
+                                                  github.events(number), same, has_write)
+                    if again != "merge" or fresh["head"]["sha"] != sha or fresh["base"]["ref"] != base:
+                        state, reason = "waiting", f"changed while it was checked ({why}); looking again next run"
+                    else:
+                        github.request("PUT", f"pulls/{number}/merge",
+                                       {"sha": sha, "merge_method": config["merge_method"]})
+                        reason = f"merged: {reason}"
+                if state != "merge":
+                    reason = f"{'waiting' if state == 'waiting' else 'left open'}: {reason}"
+            except urllib.error.HTTPError as error:
+                reason = f"left open: GitHub answered {error.code} ({error.reason})"
+                if error.code not in (405, 409, 422):
+                    failed = 1
+            except Exception as error:  # one odd pull request must not stop the others
+                reason = f"could not read: {error}"
+                failed = 1
+            rows.append((where, reason))
+    cell = lambda text: str(text).replace("|", "\\|").replace("\n", " ")
+    lines = ["| Pull request | Result |", "|---|---|"] + [f"| {cell(where)} | {cell(reason)} |" for where, reason in rows]
+    if not rows:
+        lines.append("| none | no open T0 pull requests |")
+    text = "\n".join(lines)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary_file:
+            summary_file.write(text + "\n")
+    return failed
+
+
+KPI2_INSTRUCTIONS = (
+    "These are the comments of an AI code reviewer on a pull request to a Micronaut framework module, followed by the "
+    "comments that people made on it after the AI review. Each comment starts with the time it was made. Does any "
+    "comment by a person point out a correctness defect in the change that no AI reviewer comment made before it had "
+    "already raised? An AI comment that repeats a defect after a person reported it does not count as raising it. A correctness defect is wrong behaviour: a "
+    "bug, a case the code mishandles, a broken contract, a concurrency, security or data-loss problem. Style, naming, "
+    "documentation, tests to add, refactorings and design preferences are not correctness defects, and neither are "
+    "questions that do not show a defect.")
+
+
+def validate_kpi_rules(kpi):
+    """The [kpi] table is optional; when present, it must be complete."""
+    if kpi is None:
+        return []
+    if not isinstance(kpi, dict):
+        return ["[kpi] must be a table"]
+    value = kpi.get("correctness_at")
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value <= 1:
+        return ["[kpi] correctness_at must be a number above 0 and at most 1"]
+    return []
+
+
+def comment_time(comment):
+    return comment.get("submitted_at") or comment.get("created_at") or ""
+
+
+def review_conversation(pull_request, reviews, comments, ai_reviewers, rules):
+    """What the KPI 2 question reads about a merged pull request: the AI reviewer's comments, and the comments people
+    other than the author made after the first AI review, from review bodies and inline comments. None when no AI
+    reviewer reviewed it, so that it does not count. ``human`` is empty when nobody commented after the AI pass."""
+    author = ((pull_request.get("user") or {}).get("login") or "").lower()
+    ai_times = [comment_time(review) for review in reviews
+                if ((review.get("user") or {}).get("login") or "").lower() in ai_reviewers
+                and review.get("state") in AI_REVIEW_STATES]
+    if not ai_times:
+        return None
+    first = min(ai_times)
+    ai, human = [], []
+    for item in sorted(list(reviews) + list(comments), key=comment_time):
+        user = item.get("user") or {}
+        login = (user.get("login") or "").lower()
+        text = (item.get("body") or "").strip()
+        if not text:
+            continue
+        entry = f"[{comment_time(item)}] " + (f"{item['path']}: {text}" if item.get("path") else text)
+        if login in ai_reviewers:
+            ai.append(entry)
+        elif login != author and not bot_author(user, rules) and comment_time(item) >= first:
+            human.append(entry)
+    return {"ai": ai, "human": human}
+
+
+KPI2_MAX_COMMENT = 2000
+
+
+def fit_conversation(title, conversation, limit=JEV_MAX_STATE):
+    """The KPI 2 state, short enough for Jev: each comment is cut to KPI2_MAX_COMMENT characters, then the AI reviewer's
+    later comments go first and the oldest comments by people after them, always keeping the AI reviewer's first
+    comment, its main review, and the last comment by a person."""
+    cut = lambda text: text if len(text) <= KPI2_MAX_COMMENT else text[:KPI2_MAX_COMMENT] + " [cut]"
+    ai = [cut(text) for text in conversation["ai"]]
+    human = [cut(text) for text in conversation["human"]]
+    while True:
+        state = {"title": title[:300], "ai_reviewer_comments": ai, "comments_by_people_after_the_ai_review": human}
+        if len(json.dumps(state)) <= limit:
+            return state
+        if len(ai) > 1:
+            ai.pop(1)
+        elif len(human) > 1:
+            human.pop(0)
+        else:
+            return state
+
+
+def ask_correctness(state, api_key, rules, url=JEV_URL, opener=urllib.request.urlopen):
+    """Jev's probability that people found a correctness defect after the AI pass."""
+    if not api_key:
+        raise RuntimeError("TYPESAFE_API_KEY is not set, so review comments cannot be classified.")
+    question = {"correctness": {"type": "noul", "instructions": KPI2_INSTRUCTIONS + UNTRUSTED}}
+    reply = jev_request(rules["jev"]["model"], state, question, api_key, url, opener)
+    return reply["answers"]["correctness"]["noul"]
+
+
+def kpi2_summary(results, measured=True):
+    """The KPI 2 table: of the merged pull requests the AI reviewer reviewed, the share where people found a correctness
+    defect afterwards, overall and per tier. When Jev was not asked (``measured`` false), the table shows how many pull
+    requests would need classifying instead, and no share."""
+    reviewed = [result for result in results if result["ai_pass"] and not result.get("error")]
+    if measured:
+        lines = ["| Scope | Merged with an AI pass | Correctness found by people after it | Share |", "|---|---|---|---|"]
+    else:
+        lines = ["| Scope | Merged with an AI pass | With comments by people after it, not classified | Share |",
+                 "|---|---|---|---|"]
+    scopes = [("All tiers", reviewed)] + [(tier, [r for r in reviewed if r["tier"] == tier]) for tier in TIERS]
+    for name, group in scopes:
+        if not measured:
+            pending = sum(1 for result in group if result.get("comments_after_ai"))
+            lines.append(f"| {name} | {len(group)} | {pending} | not measured |")
+            continue
+        found = sum(1 for result in group if result["finding"])
+        share = f"{100 * found / len(group):.1f}%" if group else "n/a"
+        lines.append(f"| {name} | {len(group)} | {found} | {share} |")
+    lines.append("")
+    errors = [result for result in results if result.get("error")]
+    lines.append(f"{len(results)} merged pull requests by people; "
+                 f"{len(results) - len(reviewed) - len(errors)} had no AI pass and do not count.")
+    if errors:
+        lines.append(f"{len(errors)} could not be read and do not count: "
+                     + ", ".join(result["url"] for result in errors) + ".")
+    flagged = [result for result in reviewed if result["finding"]]
+    if flagged:
+        lines += ["", "Pull requests where people found a correctness defect after the AI pass:", ""]
+        lines += [f"- {result['url']} ({result['tier'] or 'no tier'}, {result['probability']:.2f})" for result in flagged]
+    return "\n".join(lines)
+
+
+def run_kpi2(args):
+    """KPI 2: the share of merged pull requests where people found a correctness defect after the AI pass."""
+    rules = load_rules(args.rules, None)
+    threshold = rules.get("kpi", {}).get("correctness_at", 0.5)
+    ai_reviewers = review_rules(rules)["ai_reviewers"]
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    api_key = os.environ.get("TYPESAFE_API_KEY")
+    search = GitHub(token, f"{args.owner}/search", api_url)
+    since = time.strptime(args.since, "%Y-%m-%d")
+    until = time.strptime(args.until, "%Y-%m-%d")
+    day, results = calendar.timegm(since), []
+    while day <= calendar.timegm(until):
+        date = time.strftime("%Y-%m-%d", time.gmtime(day))
+        day += 86400
+        # Public repositories only: the report is public, and private pull requests must not reach it or Jev.
+        query = f"org:{args.owner} is:public is:pr is:merged merged:{date}"
+        page = 1
+        while True:
+            found, _ = search.request("GET", f"{api_url}/search/issues?q={urllib.parse.quote(query)}&per_page=100"
+                                             f"&page={page}")
+            items = (found or {}).get("items", [])
+            for item in items:
+                if bot_author(item.get("user"), rules):
+                    continue
+                name = item["repository_url"].rsplit("/", 1)[1]
+                if args.repository and name not in args.repository:
+                    continue
+                github = GitHub(token, f"{args.owner}/{name}", api_url)
+                number = item["number"]
+                labels = {label["name"] for label in item.get("labels", [])}
+                tiers = [tier for tier, label in TIER_LABELS.items() if label in labels]
+                result = {"url": item["html_url"], "tier": max(tiers, key=TIERS.index) if tiers else None,
+                          "ai_pass": False, "finding": False, "probability": 0.0}
+                try:
+                    comments = github.paginate(f"pulls/{number}/comments") + github.paginate(f"issues/{number}/comments")
+                    conversation = review_conversation(item, github.paginate(f"pulls/{number}/reviews"), comments,
+                                                       ai_reviewers, rules)
+                    if conversation is not None:
+                        result["ai_pass"] = True
+                        if conversation["human"] and not args.no_jev:
+                            result["probability"] = ask_correctness(fit_conversation(item["title"], conversation),
+                                                                    api_key, rules)
+                            result["finding"] = result["probability"] >= threshold
+                        elif conversation["human"]:
+                            result["comments_after_ai"] = len(conversation["human"])
+                except Exception as error:  # one unreadable pull request must not lose the week's report
+                    print(f"::warning::Could not measure {item['html_url']}: {error}")
+                    result["error"] = str(error)
+                results.append(result)
+            if len(items) < 100 or page == 10:
+                break
+            page += 1
+            time.sleep(2)
+        time.sleep(2)
+    text = kpi2_summary(results, measured=not args.no_jev)
+    if args.no_jev:
+        candidates = sum(1 for result in results if result.get("comments_after_ai"))
+        text += (f"\n\nWithout Jev: {candidates} pull requests have comments by people after the AI pass, so they "
+                 f"would be classified.")
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary_file:
+            summary_file.write(f"## KPI 2, {args.since} to {args.until}\n\n{text}\n")
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as output_file:
+            json.dump(results, output_file, indent=2)
     return 0
 
 
@@ -1415,8 +2076,26 @@ def main(argv=None):
     issue = sub.add_parser("issue", help="label the issue of the current GitHub Actions event with its type, and assign "
                                          "the lead maintainers to a safe issue from someone outside the maintainers")
     issue.add_argument("--dry-run", action="store_true", help="compute and report, without changing the issue")
+    backfill = sub.add_parser("backfill", help="label the type of open issues that have no type: label, newest first")
+    backfill.add_argument("--limit", type=int, default=50, help="issues to classify in this run, default 50")
+    backfill.add_argument("--after", help="continue past this issue in the newest-first listing, as the previous run's "
+                                           "summary gives it: <created_at>,<number>")
+    backfill.add_argument("--dry-run", action="store_true", help="compute and report, without changing labels")
+    automerge = sub.add_parser("automerge", help="merge the T0 pull requests of the [automerge] repositories that an AI "
+                                                 "reviewer approved and whose checks passed")
+    automerge.add_argument("--owner", default="micronaut-projects", help="organisation, default micronaut-projects")
+    automerge.add_argument("--dry-run", action="store_true", help="report what would merge, without merging")
+    kpi2 = sub.add_parser("kpi2", help="KPI 2: the share of merged pull requests where people found a correctness "
+                                       "defect after the AI pass")
+    kpi2.add_argument("--since", required=True, help="first merge date, YYYY-MM-DD")
+    kpi2.add_argument("--until", required=True, help="last merge date, YYYY-MM-DD")
+    kpi2.add_argument("--owner", default="micronaut-projects", help="organisation, default micronaut-projects")
+    kpi2.add_argument("--repository", action="append", help="only this repository, by name; may be repeated")
+    kpi2.add_argument("--output", help="write each pull request's result to this JSON file")
+    kpi2.add_argument("--no-jev", action="store_true", help="count the pull requests to classify, without asking Jev")
     args = parser.parse_args(argv)
-    return {"event": run_event, "replay": run_replay, "review": run_review, "issue": run_issue}[args.command](args)
+    return {"event": run_event, "replay": run_replay, "review": run_review, "issue": run_issue,
+            "backfill": run_backfill, "automerge": run_automerge, "kpi2": run_kpi2}[args.command](args)
 
 
 if __name__ == "__main__":
