@@ -34,7 +34,7 @@ import org.slf4j.LoggerFactory;
  * Serves the OAuth 2.0 Authorization Server Metadata at {@value AuthorizationServerMetadataConfiguration#PATH},
  * and, for issuers with a path component, at {@value AuthorizationServerMetadataConfiguration#PATH} followed by the path component.
  * A {@code null} metadata is answered with 404, and so is a path which does not continue the well-known path with a slash,
- * such as {@code /.well-known/oauth-authorization-serverXYZ}.
+ * such as {@code /.well-known/oauth-authorization-serverXYZ}, and so is the well-known path followed by a single slash.
  *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-3">RFC 8414 Section 3, Obtaining Authorization Server Metadata</a>
  * @since 5.6.0
@@ -58,6 +58,11 @@ class AuthorizationServerMetadataController {
     @Get(AuthorizationServerMetadataConfiguration.PATH)
     @Nullable
     AuthorizationServerMetadata metadata(@NonNull HttpRequest<?> request) {
+        if (request.getPath().endsWith("/")) {
+            // The router also matches this route with a trailing slash; that form is not the well-known URL of a root issuer.
+            LOG.debug("The requested path ends with a slash. It answers 404.");
+            return null;
+        }
         return provider.get(null, request);
     }
 

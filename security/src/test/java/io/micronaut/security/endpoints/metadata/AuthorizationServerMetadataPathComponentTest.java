@@ -35,7 +35,9 @@ class AuthorizationServerMetadataPathComponentTest {
         "https://as.example.com/a/b, /.well-known/oauth-authorization-server/a/b, 200",
         "https://as.example.com/a/b, /.well-known/oauth-authorization-server/a, 404",
         "https://as.example.com, /.well-known/oauth-authorization-server, 200",
-        "https://as.example.com, /.well-known/oauth-authorization-server/, 200",
+        // An issuer without a path component is served only at the well-known path itself.
+        "https://as.example.com, /.well-known/oauth-authorization-server/, 404",
+        "https://as.example.com/, /.well-known/oauth-authorization-server/, 404",
         "https://as.example.com, /.well-known/oauth-authorization-server/tenant1, 404",
         "https://as.example.com/, /.well-known/oauth-authorization-server, 200",
         "https://as.example.com/ten%20ant, /.well-known/oauth-authorization-server/ten%20ant, 200",

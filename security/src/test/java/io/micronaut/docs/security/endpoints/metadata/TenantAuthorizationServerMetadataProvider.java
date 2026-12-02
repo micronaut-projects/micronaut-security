@@ -5,6 +5,7 @@ import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerContextPathProvider;
+import io.micronaut.http.server.HttpServerConfiguration;
 import io.micronaut.http.server.util.HttpHostResolver;
 import io.micronaut.security.endpoints.OauthController;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
@@ -15,7 +16,9 @@ import io.micronaut.security.endpoints.metadata.AuthorizationServerMetadataCusto
 import io.micronaut.security.endpoints.metadata.DefaultAuthorizationServerMetadataProvider;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -38,9 +41,10 @@ class TenantAuthorizationServerMetadataProvider extends DefaultAuthorizationServ
                                               BeanProvider<OauthControllerConfiguration> oauthControllerConfiguration,
                                               BeanProvider<IntrospectionController> introspectionController,
                                               BeanProvider<IntrospectionConfiguration> introspectionConfiguration,
-                                              List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers) {
+                                              List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers,
+                                              HttpServerConfiguration.@Nullable HostResolutionConfiguration hostResolutionConfiguration) {
         super(configuration, httpHostResolver, serverContextPathProvider, oauthController, oauthControllerConfiguration,
-            introspectionController, introspectionConfiguration, customizers);
+            introspectionController, introspectionConfiguration, customizers, hostResolutionConfiguration);
     }
 
     @Override
@@ -48,6 +52,11 @@ class TenantAuthorizationServerMetadataProvider extends DefaultAuthorizationServ
     protected String issuer(@NonNull HttpRequest<?> request) {
         String pathComponent = request.getPath().substring(AuthorizationServerMetadataConfiguration.PATH.length());
         return TENANT_ISSUERS.getOrDefault(pathComponent, ROOT_ISSUER); // <3>
+    }
+
+    @Override
+    protected boolean acceptsNonConfiguredIssuer(@NonNull URI issuer) {
+        return ROOT_ISSUER.equals(issuer.toString()) || TENANT_ISSUERS.containsValue(issuer.toString()); // <4>
     }
 }
 //end::clazz[]

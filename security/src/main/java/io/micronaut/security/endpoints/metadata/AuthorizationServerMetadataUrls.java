@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -36,6 +37,8 @@ import java.util.Objects;
 public final class AuthorizationServerMetadataUrls {
 
     private static final String SLASH = "/";
+    private static final String HTTP = "http";
+    private static final String HTTPS = "https";
     private static final String SCHEME_SEPARATOR = "://";
     private static final String PLACEHOLDER_ORIGIN = "http://placeholder.invalid";
 
@@ -43,10 +46,11 @@ public final class AuthorizationServerMetadataUrls {
     }
 
     /**
-     * Resolves an endpoint against the issuer. An absolute URL with a scheme and a host is returned as is.
+     * Resolves an endpoint against the issuer. An absolute {@code http} or {@code https} URL with a host and without user information
+     * is returned as is.
      * A path starting with a slash is resolved against the origin (scheme, host and port) of the issuer, prefixed with the server context path.
      * Any other value, for example {@code as.example.com/token}, {@code localhost:8080/token}, a network-path reference such as
-     * {@code //other.example/token} or a value with an illegal character, is invalid.
+     * {@code //other.example/token}, a URL with another scheme or with user information, or a value with an illegal character, is invalid.
      *
      * @param issuer The issuer identifier, an absolute URI with a host
      * @param pathOrUrl An absolute URL or a path
@@ -111,7 +115,7 @@ public final class AuthorizationServerMetadataUrls {
             return new Prepared(pathOrUrl, contextPath, null, null, true);
         }
         if (uri.isAbsolute()) {
-            return uri.getHost() != null
+            return isHttpUrlWithoutUserInfo(uri)
                 ? new Prepared(pathOrUrl, contextPath, pathOrUrl, null, false)
                 : new Prepared(pathOrUrl, contextPath, null, null, true);
         }
@@ -123,6 +127,11 @@ public final class AuthorizationServerMetadataUrls {
         return new Prepared(pathOrUrl, contextPath, null, suffix, false);
     }
 
+    private static boolean isHttpUrlWithoutUserInfo(@NonNull URI uri) {
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        return (HTTP.equals(scheme) || HTTPS.equals(scheme)) && uri.getHost() != null && uri.getRawUserInfo() == null;
+    }
+
     /**
      * A configured value, validated once.
      *
@@ -130,7 +139,8 @@ public final class AuthorizationServerMetadataUrls {
      * @param contextPath The server context path the suffix was computed with
      * @param absolute The value, when it is an absolute URL
      * @param suffix The context path and path appended to the origin of the issuer, when the value is a path
-     * @param invalid Whether the value is neither blank, an absolute URL with a host nor a path starting with a slash
+     * @param invalid Whether the value is neither blank, an absolute http or https URL with a host and without user information,
+     *                nor a path starting with a slash
      */
     record Prepared(@Nullable String raw,
                     @Nullable String contextPath,

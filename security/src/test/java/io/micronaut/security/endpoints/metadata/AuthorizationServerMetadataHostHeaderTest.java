@@ -9,6 +9,7 @@ import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -89,7 +90,7 @@ class AuthorizationServerMetadataHostHeaderTest {
 
     /**
      * Documented mitigation when the issuer is not configured: micronaut.server.host-resolution.allowed-hosts makes the host resolver
-     * replace a host which does not match with http://localhost, so a forged forwarded host never reaches the document.
+     * replace a host which does not match with http://localhost, and the endpoint answers 404 for that fallback.
      */
     @Test
     void allowedHostsRejectAForgedForwardedHost() throws IOException {
@@ -99,9 +100,9 @@ class AuthorizationServerMetadataHostHeaderTest {
         properties.put("micronaut.server.host-resolution.allowed-hosts", List.of("https://as\\.example\\.com"));
         try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, properties);
              HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
-            Map<?, ?> forged = fetchWithForgedHeaders(server, httpClient);
-            assertEquals("http://localhost", forged.get("issuer"));
-            assertEquals("http://localhost/token", forged.get("token_endpoint"));
+            HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
+                () -> fetchWithForgedHeaders(server, httpClient));
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
 
             String json = httpClient.toBlocking().retrieve(HttpRequest.GET(AuthorizationServerMetadataConfiguration.PATH)
                 .header("X-Forwarded-Host", "as.example.com")
@@ -109,6 +110,39 @@ class AuthorizationServerMetadataHostHeaderTest {
             Map<?, ?> allowed = server.getApplicationContext().getBean(JsonMapper.class).readValue(json, Map.class);
             assertEquals("https://as.example.com", allowed.get("issuer"));
             assertEquals("https://as.example.com/token", allowed.get("token_endpoint"));
+        }
+    }
+
+    /**
+     * The host resolver builds the issuer from the forwarded headers without validating the authority. Only an http or https origin
+     * is published; anything else answers 404, including values which a wildcard allowed-hosts pattern would let through.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "as.example.com@evil.example | https | ",
+        "evil.example | javascript | ",
+        "as.example.com?x=1#frag | https | ",
+        "evil.test#.example.com | https | ",
+        "evil.test?.example.com | https | ",
+        "evil.test/x.example.com | https | /x.example.com",
+    })
+    void craftedForwardedHostIsAnswered404(String host, String proto, String pathComponent) {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put(PREFIX + ".enabled", true);
+        properties.put("micronaut.server.host-resolution.allowed-hosts", List.of("https?://.*\\.example(\\.com)?"));
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, properties);
+             HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            String path = AuthorizationServerMetadataConfiguration.PATH + (pathComponent == null ? "" : pathComponent);
+            HttpClientResponseException ex = assertThrows(HttpClientResponseException.class,
+                () -> httpClient.toBlocking().exchange(HttpRequest.GET(path)
+                    .header("X-Forwarded-Host", host)
+                    .header("X-Forwarded-Proto", proto)));
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+
+            ex = assertThrows(HttpClientResponseException.class,
+                () -> httpClient.toBlocking().exchange(HttpRequest.GET(path)
+                    .header("Forwarded", "host=\"" + host + "\";proto=" + proto)));
+            assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
         }
     }
 

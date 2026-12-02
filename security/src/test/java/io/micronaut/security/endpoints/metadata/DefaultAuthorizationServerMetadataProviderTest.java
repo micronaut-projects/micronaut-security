@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.BeanProvider;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.server.HttpServerConfiguration;
 import io.micronaut.http.server.util.HttpHostResolver;
 import io.micronaut.security.endpoints.OauthController;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
@@ -15,10 +16,13 @@ import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -141,7 +145,7 @@ class DefaultAuthorizationServerMetadataProviderTest {
         BeanProvider absent = absent();
         @SuppressWarnings("unchecked")
         DefaultAuthorizationServerMetadataProvider provider = new DefaultAuthorizationServerMetadataProvider(configuration,
-            request -> "http://localhost", () -> contextPath[0], absent, absent, absent, absent, List.of());
+            request -> "http://localhost", () -> contextPath[0], absent, absent, absent, absent, List.of(), null);
         assertEquals("https://as.example.com/token", provider.get(null, HttpRequest.GET("/")).getTokenEndpoint());
         contextPath[0] = "/ctx";
         assertEquals("https://as.example.com/ctx/token", provider.get(null, HttpRequest.GET("/")).getTokenEndpoint());
@@ -155,7 +159,7 @@ class DefaultAuthorizationServerMetadataProviderTest {
         when(introspectionConfiguration.getPath()).thenReturn("/a b");
         DefaultAuthorizationServerMetadataProvider provider = new DefaultAuthorizationServerMetadataProvider(configuration("https://as.example.com"),
             request -> "http://localhost", () -> "/", present(mock(OauthController.class)), present(oauthConfiguration),
-            present(mock(IntrospectionController.class)), present(introspectionConfiguration), List.of());
+            present(mock(IntrospectionController.class)), present(introspectionConfiguration), List.of(), null);
         AuthorizationServerMetadata metadata = provider.get(null, HttpRequest.GET("/"));
         assertEquals("https://as.example.com/oauth/token", metadata.getTokenEndpoint());
         assertNull(metadata.getIntrospectionEndpoint());
@@ -178,6 +182,76 @@ class DefaultAuthorizationServerMetadataProviderTest {
         return absent;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "https://as.example.com@evil.example",
+        "javascript://evil.example",
+        "ftp://evil.example",
+        "https://as.example.com?x=1#frag",
+        "https://evil.test#.example.com",
+        "https://evil.test?.example.com",
+        "https://evil.test/x.example.com",
+        "https://as.example.com/",
+    })
+    void derivedIssuerMustBeAnOrigin(String derived) {
+        DefaultAuthorizationServerMetadataProvider provider = provider(configuration(null), List.of(), request -> derived);
+        assertNull(provider.get(null, HttpRequest.GET("/")));
+        assertNull(provider.get("/x.example.com", HttpRequest.GET("/")));
+        assertTrue(appender.list.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://as.example.com", "http://localhost:8080", "HTTPS://as.example.com"})
+    void derivedOriginIsAccepted(String derived) {
+        DefaultAuthorizationServerMetadataProvider provider = provider(configuration(null), List.of(), request -> derived);
+        assertEquals(derived, provider.get(null, HttpRequest.GET("/")).getIssuer());
+    }
+
+    @Test
+    void hostResolverFallbackForAHostWhichIsNotAllowedIsAnswered404() {
+        HttpServerConfiguration.HostResolutionConfiguration hostResolution = mock(HttpServerConfiguration.HostResolutionConfiguration.class);
+        when(hostResolution.getAllowedHosts()).thenReturn(List.of(Pattern.compile("https://as\\.example\\.com")));
+        assertNull(provider(configuration(null), List.of(), request -> "http://localhost", hostResolution).get(null, HttpRequest.GET("/")));
+        assertNotNull(provider(configuration(null), List.of(), request -> "https://as.example.com", hostResolution).get(null, HttpRequest.GET("/")));
+
+        HttpServerConfiguration.HostResolutionConfiguration localhostAllowed = mock(HttpServerConfiguration.HostResolutionConfiguration.class);
+        when(localhostAllowed.getAllowedHosts()).thenReturn(List.of(Pattern.compile("https://as\\.example\\.com"), Pattern.compile("http://localhost")));
+        assertNotNull(provider(configuration(null), List.of(), request -> "http://localhost", localhostAllowed).get(null, HttpRequest.GET("/")));
+
+        HttpServerConfiguration.HostResolutionConfiguration noAllowedHosts = mock(HttpServerConfiguration.HostResolutionConfiguration.class);
+        when(noAllowedHosts.getAllowedHosts()).thenReturn(List.of());
+        assertNotNull(provider(configuration(null), List.of(), request -> "http://localhost", noAllowedHosts).get(null, HttpRequest.GET("/")));
+
+        // A configured http://localhost issuer is not the host resolver fallback.
+        assertNotNull(provider(configuration("http://localhost"), List.of(), request -> "http://localhost", hostResolution).get(null, HttpRequest.GET("/")));
+    }
+
+    @Test
+    void issuerIsRecheckedWhenTheConfiguredIssuerChanges() {
+        AuthorizationServerMetadataConfigurationProperties configuration = configuration("https://as.example.com/tenant1");
+        DefaultAuthorizationServerMetadataProvider provider = provider(configuration, List.of(), request -> "https://as.example.com/tenant1");
+        assertNotNull(provider.get("/tenant1", HttpRequest.GET("/")));
+        configuration.setIssuer(null);
+        // The same value, derived from the request, is no longer the configured issuer, and a derived issuer must be an origin.
+        assertNull(provider.get("/tenant1", HttpRequest.GET("/")));
+    }
+
+    @Test
+    void invalidIssuerWhichIsNotTheConfiguredOneIsNotWarned() {
+        AuthorizationServerMetadataConfigurationProperties configuration = configuration("https://as.example.com");
+        @SuppressWarnings("unchecked")
+        DefaultAuthorizationServerMetadataProvider provider = new DefaultAuthorizationServerMetadataProvider(configuration,
+            request -> "http://localhost", () -> "/", absent(), absent(), absent(), absent(), List.of(), null) {
+            @Override
+            protected String issuer(HttpRequest<?> request) {
+                return "https://as.example.com/" + request.getPath().substring(1);
+            }
+        };
+        assertNull(provider.get("/a", HttpRequest.GET("/a%7C")));
+        assertNull(provider.get("/a", HttpRequest.GET("/a")));
+        assertTrue(appender.list.isEmpty());
+    }
+
     private static AuthorizationServerMetadataConfigurationProperties configuration(String issuer) {
         AuthorizationServerMetadataConfigurationProperties configuration = new AuthorizationServerMetadataConfigurationProperties();
         configuration.setEnabled(true);
@@ -190,14 +264,21 @@ class DefaultAuthorizationServerMetadataProviderTest {
         return provider(configuration, customizers, request -> "http://localhost");
     }
 
-    @SuppressWarnings("unchecked")
     private static DefaultAuthorizationServerMetadataProvider provider(AuthorizationServerMetadataConfiguration configuration,
                                                                        List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers,
                                                                        HttpHostResolver hostResolver) {
+        return provider(configuration, customizers, hostResolver, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DefaultAuthorizationServerMetadataProvider provider(AuthorizationServerMetadataConfiguration configuration,
+                                                                       List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers,
+                                                                       HttpHostResolver hostResolver,
+                                                                       HttpServerConfiguration.HostResolutionConfiguration hostResolution) {
         BeanProvider absent = mock(BeanProvider.class);
         when(absent.isPresent()).thenReturn(false);
         return new DefaultAuthorizationServerMetadataProvider(configuration, hostResolver, () -> "/",
-            absent, absent, absent, absent, customizers);
+            absent, absent, absent, absent, customizers, hostResolution);
     }
 
     private record AppendingCustomizer(String name, int order) implements AuthorizationServerMetadataCustomizer<HttpRequest<?>> {

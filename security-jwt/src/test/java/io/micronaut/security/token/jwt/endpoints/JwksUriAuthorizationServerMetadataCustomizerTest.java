@@ -106,7 +106,7 @@ class JwksUriAuthorizationServerMetadataCustomizerTest {
                 request -> "http://localhost", () -> "/",
                 JwksUriAuthorizationServerMetadataCustomizerTest.<OauthController>absent(), JwksUriAuthorizationServerMetadataCustomizerTest.<OauthControllerConfiguration>absent(),
                 JwksUriAuthorizationServerMetadataCustomizerTest.<IntrospectionController>absent(), JwksUriAuthorizationServerMetadataCustomizerTest.<IntrospectionConfiguration>absent(),
-                customizers);
+                customizers, null);
             AuthorizationServerMetadata metadata = provider.get(null, HttpRequest.GET("/"));
             assertEquals("https://as.example.com/keys", metadata.getAdditionalClaims().get("seen_jwks_uri"));
         }

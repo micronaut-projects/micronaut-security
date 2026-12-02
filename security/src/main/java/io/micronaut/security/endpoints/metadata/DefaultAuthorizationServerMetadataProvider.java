@@ -20,9 +20,11 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.order.OrderUtil;
 import io.micronaut.core.util.CollectionUtils;
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerContextPathProvider;
+import io.micronaut.http.server.HttpServerConfiguration;
 import io.micronaut.http.server.util.HttpHostResolver;
 import io.micronaut.security.endpoints.OauthController;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
@@ -38,7 +40,10 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Default implementation of {@link AuthorizationServerMetadataProvider}.
@@ -61,6 +66,9 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultAuthorizationServerMetadataProvider.class);
     private static final char SLASH = '/';
+    private static final String HTTP = "http";
+    private static final String HTTPS = "https";
+    private static final String HOST_RESOLVER_FALLBACK = "http://localhost";
     private static final String GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
     private static final String AUTH_METHOD_NONE = "none";
 
@@ -90,7 +98,8 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     private final PreparedEndpointUrl introspectionEndpoint = new PreparedEndpointUrl();
     private final PreparedEndpointUrl derivedTokenEndpoint = new PreparedEndpointUrl();
     private final PreparedEndpointUrl derivedIntrospectionEndpoint = new PreparedEndpointUrl();
-    private volatile ParsedIssuer parsedIssuer = new ParsedIssuer(null, null);
+    private volatile ParsedIssuer parsedIssuer = new ParsedIssuer(null, null, null);
+    private final List<Pattern> allowedHosts;
 
     /**
      * Creates the provider.
@@ -103,6 +112,8 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
      * @param introspectionController Introspection controller, present when the introspection endpoint is enabled
      * @param introspectionConfiguration Introspection controller configuration
      * @param customizers Authorization Server Metadata customizers
+     * @param hostResolutionConfiguration Host resolution configuration of the server, used to recognise the fallback of the host
+     *                                    resolver for a host which is not allowed
      */
     @SuppressWarnings("ParameterNumber")
     public DefaultAuthorizationServerMetadataProvider(AuthorizationServerMetadataConfiguration configuration,
@@ -112,8 +123,10 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
                                                       BeanProvider<OauthControllerConfiguration> oauthControllerConfiguration,
                                                       BeanProvider<IntrospectionController> introspectionController,
                                                       BeanProvider<IntrospectionConfiguration> introspectionConfiguration,
-                                                      List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers) {
+                                                      List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> customizers,
+                                                      HttpServerConfiguration.@Nullable HostResolutionConfiguration hostResolutionConfiguration) {
         this.configuration = configuration;
+        this.allowedHosts = hostResolutionConfiguration == null ? List.of() : List.copyOf(hostResolutionConfiguration.getAllowedHosts());
         this.httpHostResolver = httpHostResolver;
         this.serverContextPathProvider = serverContextPathProvider;
         List<AuthorizationServerMetadataCustomizer<HttpRequest<?>>> sorted = new ArrayList<>(customizers);
@@ -131,13 +144,18 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     @Nullable
     public AuthorizationServerMetadata get(@Nullable String path, @NonNull HttpRequest<?> request) {
         String issuer = issuer(request);
+        if (isRejectedHostFallback(issuer)) {
+            LOG.debug("The host of the request is not allowed by micronaut.server.host-resolution.allowed-hosts. {} answers 404.",
+                AuthorizationServerMetadataConfiguration.PATH);
+            return null;
+        }
         URI issuerUri = parseIssuer(issuer);
         if (issuerUri == null) {
             return null;
         }
         if (!matchesIssuerPath(issuerUri, path)) {
-            LOG.debug("The requested path does not match the path component [{}] of the issuer. {} answers 404.",
-                issuerUri.getPath(), AuthorizationServerMetadataConfiguration.PATH);
+            LOG.debug("The requested path does not match the path component of the issuer. {} answers 404.",
+                AuthorizationServerMetadataConfiguration.PATH);
             return null;
         }
         AuthorizationServerMetadata.Builder builder = builder(issuer, request);
@@ -199,7 +217,7 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     @Nullable
     private String configuredUrl(@NonNull PreparedEndpointUrl url, @NonNull String origin, @NonNull String property, @Nullable String value) {
         return url.resolve(value, origin, serverContextPathProvider, invalid ->
-            LOG.warn("{}.{} [{}] is neither an absolute URL with a host nor a path starting with /. The claim is omitted.",
+            LOG.warn("{}.{} [{}] is neither an absolute http or https URL with a host and without user information nor a path starting with /. The claim is omitted.",
                 AuthorizationServerMetadataConfiguration.PREFIX, property, invalid));
     }
 
@@ -237,16 +255,54 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
     }
 
     /**
+     * Whether an issuer which is not the configured issuer, typically derived from the request, may be published.
+     * The default accepts only an origin: an {@code http} or {@code https} URI with a host and without user information, path, query
+     * or fragment, which is what {@link HttpHostResolver} returns. Values built from request headers with any other shape, for example
+     * {@code https://as.example.com@evil.example} or {@code https://evil.example#.example.com}, are rejected and answered with 404.
+     * <p>
+     * Override it to accept the issuers a subclass builds in {@link #issuer(HttpRequest)}, for example issuers with a path component
+     * for multiple tenants. Accept only issuers you control.
+     *
+     * @param issuer The parsed issuer, an absolute URI with a host
+     * @return Whether the issuer is accepted
+     */
+    protected boolean acceptsNonConfiguredIssuer(@NonNull URI issuer) {
+        String scheme = issuer.getScheme().toLowerCase(Locale.ROOT);
+        return (HTTP.equals(scheme) || HTTPS.equals(scheme))
+            && issuer.getRawUserInfo() == null
+            && StringUtils.isEmpty(issuer.getRawPath())
+            && issuer.getRawQuery() == null
+            && issuer.getRawFragment() == null;
+    }
+
+    /**
+     * Whether the issuer is the fallback of the host resolver for a host which {@code micronaut.server.host-resolution.allowed-hosts}
+     * does not allow. Such a request gets no document instead of a document for {@code http://localhost}.
+     */
+    private boolean isRejectedHostFallback(@NonNull String issuer) {
+        if (configuration.getIssuer() != null || allowedHosts.isEmpty() || !HOST_RESOLVER_FALLBACK.equals(issuer)) {
+            return false;
+        }
+        for (Pattern allowedHost : allowedHosts) {
+            if (allowedHost.matcher(issuer).matches()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Parses the issuer. A malformed issuer, for example derived from a malformed forwarded host header, yields {@code null}
      * so that the request is answered with 404 instead of an error.
      *
      * @param issuer The issuer identifier
-     * @return The issuer URI, or {@code null} if it is not an absolute URI with a host
+     * @return The issuer URI, or {@code null} if it is not an absolute URI with a host or it is not accepted
      */
     @Nullable
     private URI parseIssuer(@NonNull String issuer) {
+        String configuredIssuer = configuration.getIssuer();
         ParsedIssuer cached = parsedIssuer;
-        if (issuer.equals(cached.raw())) {
+        if (issuer.equals(cached.raw()) && Objects.equals(configuredIssuer, cached.configured())) {
             return cached.uri();
         }
         URI uri;
@@ -255,17 +311,18 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
         } catch (URISyntaxException e) {
             uri = null;
         }
-        if (uri != null && uri.getScheme() != null && uri.getHost() != null) {
-            parsedIssuer = new ParsedIssuer(issuer, uri);
+        boolean configured = issuer.equals(configuredIssuer);
+        if (uri != null && uri.getScheme() != null && uri.getHost() != null && (configured || acceptsNonConfiguredIssuer(uri))) {
+            parsedIssuer = new ParsedIssuer(issuer, configuredIssuer, uri);
             return uri;
         }
-        if (configuration.getIssuer() != null) {
+        if (configured) {
             // The configured issuer is cached, so the warning is logged once per configured value.
-            parsedIssuer = new ParsedIssuer(issuer, null);
+            parsedIssuer = new ParsedIssuer(issuer, configuredIssuer, null);
             LOG.warn("{}.issuer [{}] is not an absolute URI with a host, for example https://as.example.com/tenant1. {} answers 404.",
                 AuthorizationServerMetadataConfiguration.PREFIX, issuer, AuthorizationServerMetadataConfiguration.PATH);
         } else {
-            LOG.debug("The issuer derived from the request is not an absolute URI with a host. {} answers 404.",
+            LOG.debug("The issuer is not the configured issuer and is not accepted, for example a malformed host from the request. {} answers 404.",
                 AuthorizationServerMetadataConfiguration.PATH);
         }
         return null;
@@ -273,12 +330,16 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
 
     /**
      * Compares the path components, ignoring trailing slashes, in linear time and without allocating: the requested path is
-     * controlled by the client.
+     * controlled by the client. An issuer without a path component is served only at the well-known path itself, so that
+     * {@code /.well-known/oauth-authorization-server/} does not serve it beside a proxy which answers the well-known path.
      */
     private static boolean matchesIssuerPath(@NonNull URI issuer, @Nullable String requestedPath) {
         String issuerPath = issuer.getPath();
-        String path = requestedPath == null ? "" : requestedPath;
         int issuerEnd = endWithoutTrailingSlashes(issuerPath);
+        if (issuerEnd == 0) {
+            return requestedPath == null;
+        }
+        String path = requestedPath == null ? "" : requestedPath;
         return issuerEnd == endWithoutTrailingSlashes(path) && issuerPath.regionMatches(0, path, 0, issuerEnd);
     }
 
@@ -294,8 +355,9 @@ public class DefaultAuthorizationServerMetadataProvider implements Authorization
      * The last issuer parsed. The configured issuer is the same on every request, so it is parsed once per value.
      *
      * @param raw The issuer
+     * @param configured The configured issuer when it was parsed
      * @param uri The parsed issuer, or {@code null} if it is invalid
      */
-    private record ParsedIssuer(@Nullable String raw, @Nullable URI uri) {
+    private record ParsedIssuer(@Nullable String raw, @Nullable String configured, @Nullable URI uri) {
     }
 }
