@@ -19,6 +19,7 @@ import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Optional;
+import javax.security.auth.x500.X500Principal;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class X509AuthenticationFetcherTest {
 
@@ -117,11 +120,25 @@ class X509AuthenticationFetcherTest {
     }
 
     @Test
+    void controlCharactersOfASubjectDnAreEscapedInTheDebugLog() {
+        X509Certificate forged = mock(X509Certificate.class);
+        when(forged.getSubjectX500Principal()).thenReturn(new X500Principal("CN=a\\0D\\0Aforged\\1B[31m"));
+
+        List<String> messages = debugMessagesWhileExtractingName(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX, forged);
+
+        assertEquals(List.of("Client certificate subject DN [CN=a\\u000D\\u000Aforged\\u001B[31m] did not match micronaut.security.x509.subject-dn-regex [CN=(.*?)(?:,|$)]; the certificate is not authenticated"), messages);
+    }
+
+    @Test
     void anExtractedNameIsNotLogged() {
         assertEquals(List.of(), debugMessagesWhileExtractingName(X509ConfigurationProperties.DEFAULT_SUBJECT_DN_REGEX));
     }
 
     private static List<String> debugMessagesWhileExtractingName(String regex) {
+        return debugMessagesWhileExtractingName(regex, certificate);
+    }
+
+    private static List<String> debugMessagesWhileExtractingName(String regex, X509Certificate x509Certificate) {
         Logger logger = (Logger) LoggerFactory.getLogger(X509AuthenticationFetcher.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -129,7 +146,7 @@ class X509AuthenticationFetcherTest {
         logger.setLevel(Level.DEBUG);
         logger.addAppender(appender);
         try {
-            extractName(regex);
+            new X509AuthenticationFetcher(configuration(regex)).extractName(x509Certificate);
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(previousLevel);

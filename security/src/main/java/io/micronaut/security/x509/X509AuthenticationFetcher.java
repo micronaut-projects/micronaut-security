@@ -127,7 +127,7 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
         if (!matcher.find()) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Client certificate subject DN [{}] did not match {} [{}]; the certificate is not authenticated",
-                    subjectDN, X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern());
+                    forLog(subjectDN), X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern());
             }
             return Optional.empty();
         }
@@ -135,10 +135,29 @@ public class X509AuthenticationFetcher implements AuthenticationFetcher<HttpRequ
         if (!StringUtils.hasText(name)) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("{} [{}] matched client certificate subject DN [{}] but captured no name; the certificate is not authenticated",
-                    X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern(), subjectDN);
+                    X509ConfigurationProperties.SUBJECT_DN_REGEX_PROPERTY, subjectDnPattern.pattern(), forLog(subjectDN));
             }
             return Optional.empty();
         }
         return Optional.of(name);
+    }
+
+    /**
+     * Escapes the ISO control characters of a certificate subject DN, which the certificate holder controls,
+     * so that it cannot forge log lines or send terminal escape sequences.
+     *
+     * @param value the value to log
+     * @return the value with every ISO control character replaced by its Unicode escape
+     */
+    private static String forLog(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        value.codePoints().forEach(codePoint -> {
+            if (Character.isISOControl(codePoint)) {
+                sb.append(String.format("\\u%04X", codePoint));
+            } else {
+                sb.appendCodePoint(codePoint);
+            }
+        });
+        return sb.toString();
     }
 }
