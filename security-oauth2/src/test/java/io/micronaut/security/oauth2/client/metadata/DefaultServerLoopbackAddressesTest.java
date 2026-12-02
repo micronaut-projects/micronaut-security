@@ -1,100 +1,65 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.context.ApplicationContext;
-import io.micronaut.core.value.MapPropertyResolver;
-import io.micronaut.http.server.HttpServerConfiguration;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.event.BeanCreatedEvent;
+import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.http.server.netty.configuration.NettyHttpServerConfiguration;
+import io.micronaut.runtime.server.EmbeddedServer;
+import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Only IP literals and localhost, which need no name server.
+ * The addresses the listeners of the running server are bound to cannot be established, so none is allowed: not for a
+ * running server on a loopback host, nor for one whose listener is set in code.
  */
 class DefaultServerLoopbackAddressesTest {
 
-    private static Set<InetAddress> addresses(Map<String, Object> configuration) {
-        try (ApplicationContext ctx = ApplicationContext.run(configuration)) {
-            return ctx.getBean(ServerLoopbackAddresses.class).addresses();
+    @Test
+    void establishesNoAddress() {
+        assertEquals(Set.of(), new DefaultServerLoopbackAddresses().addresses());
+    }
+
+    @Test
+    void establishesNoAddressForARunningServerOnALoopbackHost() {
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of("micronaut.server.host", "127.0.0.1"))) {
+            assertTrue(server.isRunning());
+            ServerLoopbackAddresses addresses = server.getApplicationContext().getBean(ServerLoopbackAddresses.class);
+            assertInstanceOf(DefaultServerLoopbackAddresses.class, addresses);
+            assertEquals(Set.of(), addresses.addresses());
         }
     }
 
-    @Test
-    void theLoopbackAddressOfTheServer() {
-        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), addresses(Map.of("micronaut.server.host", "127.0.0.1")));
-        assertEquals(Set.of(InetAddress.ofLiteral("::1")), addresses(Map.of("micronaut.server.host", "::1")));
-    }
-
-    @Test
-    void everyAddressOfALoopbackHost() throws UnknownHostException {
-        assertEquals(Set.of(InetAddress.getAllByName("localhost")), addresses(Map.of("micronaut.server.host", "localhost")));
-    }
-
     /**
-     * Without a host, the server listens on every interface.
+     * A listener set in code takes precedence over micronaut.server.host, and creates no property.
      */
     @Test
-    void noneWithoutAHost() {
-        assertEquals(Set.of(), addresses(Map.of()));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"0.0.0.0", "::", "8.8.8.8", "10.0.0.1", "[::1"})
-    void noneForAHostWhichIsNotLoopback(String host) {
-        assertEquals(Set.of(), addresses(Map.of("micronaut.server.host", host)));
-    }
-
-    @Test
-    void readsTheHostOfTheServerConfiguration() {
-        HttpServerConfiguration serverConfiguration = new HttpServerConfiguration();
-        DefaultServerLoopbackAddresses loopbackAddresses = new DefaultServerLoopbackAddresses(serverConfiguration, new MapPropertyResolver(Map.of()));
-        assertEquals(Set.of(), loopbackAddresses.addresses());
-        serverConfiguration.setHost("127.0.0.1");
-        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), loopbackAddresses.addresses());
-    }
-
-    /**
-     * The explicit listeners of the Netty HTTP server take precedence over micronaut.server.host.
-     */
-    @Test
-    void noneWithExplicitListeners() {
-        assertEquals(Set.of(), addresses(Map.of(
+    void establishesNoAddressForAServerWithAListenerSetInCode() {
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of(
             "micronaut.server.host", "127.0.0.1",
-            "micronaut.server.netty.listeners.public.host", "0.0.0.0",
-            "micronaut.server.netty.listeners.public.port", "8080")));
-        assertEquals(Set.of(), addresses(Map.of(
-            "micronaut.server.host", "127.0.0.1",
-            "micronaut.server.netty.listeners.loopback.host", "127.0.0.1")));
-    }
-
-    @Test
-    void otherNettyPropertiesDoNotPreventTheLoopbackAddress() {
-        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), addresses(Map.of(
-            "micronaut.server.host", "127.0.0.1",
-            "micronaut.server.netty.max-header-size", "16384")));
-    }
-
-    @Test
-    void isUsedWithTheHttpServer() {
-        try (ApplicationContext ctx = ApplicationContext.run()) {
-            assertInstanceOf(DefaultServerLoopbackAddresses.class, ctx.getBean(ServerLoopbackAddresses.class));
+            "spec.name", "DefaultServerLoopbackAddressesTest"))) {
+            assertTrue(server.isRunning());
+            NettyHttpServerConfiguration configuration = server.getApplicationContext().getBean(NettyHttpServerConfiguration.class);
+            assertEquals("0.0.0.0", configuration.getListeners().getFirst().getHost());
+            assertEquals(Set.of(), server.getApplicationContext().getBean(ServerLoopbackAddresses.class).addresses());
         }
     }
 
-    @Test
-    void allAddressesMustBeLoopback() {
-        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1")), DefaultServerLoopbackAddresses.loopbackAddresses("127.0.0.1"));
-        assertEquals(Set.of(), DefaultServerLoopbackAddresses.loopbackAddresses("8.8.8.8"));
-        assertEquals(Set.of(), DefaultServerLoopbackAddresses.loopbackOnly(List.of(InetAddress.ofLiteral("127.0.0.1"), InetAddress.ofLiteral("10.0.0.1"))));
-        assertEquals(Set.of(InetAddress.ofLiteral("127.0.0.1"), InetAddress.ofLiteral("::1")),
-            DefaultServerLoopbackAddresses.loopbackOnly(List.of(InetAddress.ofLiteral("127.0.0.1"), InetAddress.ofLiteral("::1"))));
+    @Requires(property = "spec.name", value = "DefaultServerLoopbackAddressesTest")
+    @Singleton
+    static class ListenerInCode implements BeanCreatedEventListener<NettyHttpServerConfiguration> {
+        @Override
+        public NettyHttpServerConfiguration onCreated(BeanCreatedEvent<NettyHttpServerConfiguration> event) {
+            event.getBean().setListeners(List.of(NettyHttpServerConfiguration.NettyListenerConfiguration.createTcp("0.0.0.0", -1, false, null, null)));
+            return event.getBean();
+        }
     }
 }

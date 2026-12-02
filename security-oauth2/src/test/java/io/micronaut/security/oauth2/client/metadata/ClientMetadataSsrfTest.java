@@ -23,6 +23,8 @@ import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
 import io.micronaut.http.client.netty.NettyClientCustomizer;
+import io.micronaut.http.server.netty.configuration.NettyHttpServerConfiguration;
+import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.http.filter.ClientFilterChain;
 import io.micronaut.http.ssl.ClientSslConfiguration;
 import io.micronaut.http.ssl.SslConfiguration;
@@ -162,8 +164,8 @@ class ClientMetadataSsrfTest {
         config.put(PREFIX + "allow-custom-ports", ports);
         config.put(PREFIX + "allow-loopback", loopback);
         config.putIfAbsent("micronaut.http.client.connect-timeout", "500ms");
-        // allow-loopback allows only the loopback address the server runs on
-        config.putIfAbsent("micronaut.server.host", "127.0.0.1");
+        // stands in for a server whose listeners are bound to this loopback address, which cannot be established
+        config.putIfAbsent("test.loopback-server", "127.0.0.1");
         return ApplicationContext.run(config);
     }
 
@@ -275,28 +277,64 @@ class ClientMetadataSsrfTest {
     }
 
     /**
-     * A control for the tests above: a host with only public addresses is connected to.
-     */
-    /**
      * Section 10.7 of the draft allows loopback addresses in development only when the server runs on the same address.
      */
     @Test
-    void theLoopbackOptOutRequiresALoopbackServer() {
-        for (String serverHost : List.of("0.0.0.0", "127.0.0.2", "::1")) {
-            try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.server.host", serverHost))) {
+    void theLoopbackOptOutRequiresTheAddressOfTheServer() {
+        for (String serverAddress : List.of("127.0.0.2", "::1")) {
+            try (ApplicationContext ctx = run(true, true, true, Map.of("test.loopback-server", serverAddress))) {
                 assertUnreachable(ctx, url("127.0.0.1"));
-                assertEquals(List.of(), ConnectionInterceptor.of(ctx), serverHost);
+                assertEquals(List.of(), ConnectionInterceptor.of(ctx), serverAddress);
                 assertEquals(0, connections.get());
             }
         }
-        // an explicit listener of the Netty HTTP server takes precedence over micronaut.server.host
-        try (ApplicationContext ctx = run(true, true, true, Map.of("micronaut.server.netty.listeners.public.host", "0.0.0.0"))) {
-            assertUnreachable(ctx, url("127.0.0.1"));
-            assertEquals(List.of(), ConnectionInterceptor.of(ctx));
-            assertEquals(0, connections.get());
+    }
+
+    /**
+     * The addresses the listeners of a running server are bound to cannot be established, so the default allows none:
+     * not with micronaut.server.host on loopback, nor with a listener set in code, which takes precedence over it.
+     */
+    @Test
+    void theLoopbackOptOutAllowsNothingWithARunningServer() {
+        for (Map<String, Object> server : List.<Map<String, Object>>of(
+            Map.of("micronaut.server.host", "127.0.0.1"),
+            Map.of("micronaut.server.host", "127.0.0.1", "test.listener-in-code", "0.0.0.0"))) {
+            Map<String, Object> config = new HashMap<>(server);
+            config.put("spec.name", "ClientMetadataSsrfTest");
+            config.put(PREFIX + "allow-http", true);
+            config.put(PREFIX + "allow-custom-ports", true);
+            config.put(PREFIX + "allow-loopback", true);
+            try (EmbeddedServer embeddedServer = ApplicationContext.run(EmbeddedServer.class, config)) {
+                ApplicationContext ctx = embeddedServer.getApplicationContext();
+                assertTrue(embeddedServer.isRunning());
+                assertUnreachable(ctx, url("127.0.0.1"));
+                assertUnreachable(ctx, "http://127.0.0.1:" + embeddedServer.getPort() + "/client-metadata");
+                assertEquals(List.of(), ConnectionInterceptor.of(ctx));
+                assertEquals(0, connections.get());
+            }
         }
     }
 
+    @Requires(property = "test.listener-in-code")
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTest")
+    @Singleton
+    static class ListenerInCode implements BeanCreatedEventListener<NettyHttpServerConfiguration> {
+        private final String host;
+
+        ListenerInCode(@Property(name = "test.listener-in-code") String host) {
+            this.host = host;
+        }
+
+        @Override
+        public NettyHttpServerConfiguration onCreated(BeanCreatedEvent<NettyHttpServerConfiguration> event) {
+            event.getBean().setListeners(List.of(NettyHttpServerConfiguration.NettyListenerConfiguration.createTcp(host, -1, false, null, null)));
+            return event.getBean();
+        }
+    }
+
+    /**
+     * A control for the tests above: a host with only public addresses is connected to.
+     */
     @Test
     void attemptsToConnectToPublicAddresses() {
         try (ApplicationContext ctx = run(false)) {

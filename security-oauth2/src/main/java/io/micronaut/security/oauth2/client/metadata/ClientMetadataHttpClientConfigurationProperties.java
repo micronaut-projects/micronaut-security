@@ -83,7 +83,7 @@ class ClientMetadataHttpClientConfigurationProperties implements ClientMetadataH
     }
 
     /**
-     * Whether client metadata documents are also fetched from the loopback address the HTTP server runs on, set with micronaut.server.host. Other internal addresses stay forbidden. For tests and local development only: it must not be enabled in production. Default value: {@value #DEFAULT_ALLOW_LOOPBACK}.
+     * Whether client metadata documents are also fetched from the loopback address the HTTP server runs on, when the addresses its listeners are bound to can be established, which the default implementation cannot. Other internal addresses stay forbidden. For tests and local development only: it must not be enabled in production. Default value: {@value #DEFAULT_ALLOW_LOOPBACK}.
      *
      * @param allowLoopback Whether loopback addresses are allowed
      */

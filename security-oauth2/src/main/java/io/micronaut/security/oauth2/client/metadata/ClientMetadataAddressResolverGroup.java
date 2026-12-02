@@ -108,7 +108,7 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
         this.hostLookup = hostLookup;
         this.allowedLoopbackAddresses = configuration.isAllowLoopback() ? serverLoopbackAddresses.addresses() : Set.of();
         if (configuration.isAllowLoopback() && allowedLoopbackAddresses.isEmpty()) {
-            LOG.warn("allow-loopback is ignored: micronaut.server.host must be a loopback address, on which the HTTP server runs");
+            LOG.warn("allow-loopback is ignored: the loopback addresses the HTTP server listens on cannot be established");
         }
         ThreadPoolExecutor executor = new ThreadPoolExecutor(LOOKUP_THREADS, LOOKUP_THREADS, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(LOOKUP_QUEUE),

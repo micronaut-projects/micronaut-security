@@ -45,9 +45,10 @@ public interface ClientMetadataHttpClientConfiguration {
     /**
      * The draft allows it for development or testing, when the server itself runs on a loopback address, and only for that
      * address. It must not be enabled in production: a client identifier could then make the server send requests to
-     * itself. Only the addresses of {@code micronaut.server.host} are allowed, and only when all of them are loopback
-     * addresses; otherwise, without the HTTP server, or with explicit listeners of the Netty HTTP server, which take
-     * precedence over {@code micronaut.server.host}, no loopback address is.
+     * itself. Loopback addresses are allowed only when the addresses every listener of the running HTTP server is bound to
+     * are established as those addresses, and the default implementation cannot establish them: no API of the HTTP server
+     * exposes the addresses its listeners are bound to, which can be set in code. So it allows no loopback address, and
+     * logs a warning.
      *
      * @return Whether hosts with the loopback address of the HTTP server are fetched. Every other forbidden address stays
      * forbidden.

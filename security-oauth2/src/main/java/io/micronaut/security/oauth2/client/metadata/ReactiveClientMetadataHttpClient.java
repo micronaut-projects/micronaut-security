@@ -63,8 +63,8 @@ import org.reactivestreams.Publisher;
  *
  * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
  * local development. Section 10.7 forbids to allow loopback addresses in production, and in development allows only the
- * loopback address the server itself runs on: {@code allow-loopback} allows only the addresses of
- * {@code micronaut.server.host}, when all of them are loopback addresses.</p>
+ * loopback address the server itself runs on. The default implementation cannot establish the addresses the listeners
+ * of the running server are bound to, so {@code allow-loopback} allows no loopback address.</p>
  *
  * <p>It leaves these to the caller:</p>
  * <ul>

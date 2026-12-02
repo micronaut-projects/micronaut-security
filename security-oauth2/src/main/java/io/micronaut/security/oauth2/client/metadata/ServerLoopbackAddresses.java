@@ -21,7 +21,8 @@ import java.net.InetAddress;
 import java.util.Set;
 
 /**
- * The loopback addresses the HTTP server of the application runs on, to which {@code allow-loopback} allows to fetch.
+ * The loopback addresses every listener of the running HTTP server of the application is bound to, to which
+ * {@code allow-loopback} allows to fetch. None if they cannot be established.
  *
  * @since 5.6.0
  */

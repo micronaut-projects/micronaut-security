@@ -130,7 +130,7 @@ class ClientMetadataAddressResolverGroupTest {
         } finally {
             logger.detachAppender(appender);
         }
-        assertEquals(List.of("allow-loopback is ignored: micronaut.server.host must be a loopback address, on which the HTTP server runs"),
+        assertEquals(List.of("allow-loopback is ignored: the loopback addresses the HTTP server listens on cannot be established"),
             appender.list.stream().filter(event -> event.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList());
     }
 
