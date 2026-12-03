@@ -30,6 +30,7 @@ import io.micronaut.security.oauth2.configuration.endpoints.OauthAuthorizationEn
 import io.micronaut.security.oauth2.configuration.endpoints.RevocationEndpointConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.SecureEndpointConfiguration;
 import io.micronaut.security.oauth2.configuration.endpoints.TokenEndpointConfiguration;
+import io.micronaut.security.oauth2.configuration.endpoints.UserInfoEndpointConfiguration;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.convert.format.MapFormat;
@@ -523,6 +524,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
 
         private boolean fetchConfiguration = DEFAULT_FETCH_CONFIGURATION;
         private URL issuer;
+        private String issuerIdentifier;
         private String configurationPath = DEFAULT_CONFIG_PATH;
         private String jwksUri;
         private RegistrationEndpointConfigurationProperties registration;
@@ -585,6 +587,25 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
          */
         public void setIssuer(@Nullable URL issuer) {
             this.issuer = issuer;
+        }
+
+        @Override
+        public Optional<String> getIssuerIdentifier() {
+            if (issuerIdentifier != null) {
+                return Optional.of(issuerIdentifier);
+            }
+            return OpenIdClientConfiguration.super.getIssuerIdentifier();
+        }
+
+        /**
+         * The value expected in the {@code iss} claim of ID tokens. Set it when it differs from the {@code issuer} used to
+         * fetch the discovery document, for example when discovery is fetched over an internal URL. Defaults to {@code issuer}.
+         *
+         * @param issuerIdentifier The expected issuer identifier
+         * @since 5.5.2
+         */
+        public void setIssuerIdentifier(@Nullable String issuerIdentifier) {
+            this.issuerIdentifier = issuerIdentifier;
         }
 
         @Override
@@ -697,7 +718,27 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
          * User info endpoint configuration.
          */
         @ConfigurationProperties("user-info")
-        public static class UserInfoEndpointConfigurationProperties extends DefaultEndpointConfiguration { }
+        public static class UserInfoEndpointConfigurationProperties extends DefaultEndpointConfiguration implements UserInfoEndpointConfiguration {
+
+            private Boolean validateOpaqueTokens;
+
+            @Override
+            public Optional<Boolean> getValidateOpaqueTokens() {
+                return Optional.ofNullable(validateOpaqueTokens);
+            }
+
+            /**
+             * Whether bearer tokens which cannot be attributed to this provider (opaque tokens, or JWTs without an `iss` claim) are sent to this provider's UserInfo endpoint for validation.
+             * JWTs whose `iss` claim identifies a different issuer are never sent, regardless of this setting. A JWT whose issuer is expected by several providers cannot be attributed to one of them and is handled like an opaque token.
+             * If not set, such tokens are sent only when this is the only OpenID client configured.
+             *
+             * @param validateOpaqueTokens Whether to validate tokens which cannot be attributed to this provider against its UserInfo endpoint.
+             * @since 5.5.2
+             */
+            public void setValidateOpaqueTokens(@Nullable Boolean validateOpaqueTokens) {
+                this.validateOpaqueTokens = validateOpaqueTokens;
+            }
+        }
 
         /**
          * Authorization endpoint configuration.

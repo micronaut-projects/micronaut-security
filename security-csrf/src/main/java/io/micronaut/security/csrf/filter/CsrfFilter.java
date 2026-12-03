@@ -17,8 +17,8 @@ package io.micronaut.security.csrf.filter;
 
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.web.router.RouteAttributes;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.core.util.PathMatcher;
@@ -30,6 +30,7 @@ import io.micronaut.http.MediaType;
 import io.micronaut.http.HttpMethod;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.annotation.ServerFilter;
+import io.micronaut.http.exceptions.ContentLengthExceededException;
 import io.micronaut.http.filter.FilterPatternStyle;
 import io.micronaut.http.filter.ServerFilterPhase;
 import io.micronaut.http.server.exceptions.ExceptionHandler;
@@ -44,8 +45,8 @@ import io.micronaut.web.router.UriRouteMatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * {@link RequestFilter} which validates CSRF tokens and rejects a request if the token is invalid.
@@ -63,7 +64,6 @@ final class CsrfFilter implements Ordered {
     private static final Logger LOG = LoggerFactory.getLogger(CsrfFilter.class);
     private static final CompletableFuture<@Nullable HttpResponse<?>> PROCEED = CompletableFuture.completedFuture(null);
     private final List<FutureCsrfTokenResolver<HttpRequest<?>>> futureCsrfTokenResolvers;
-    private final List<CsrfTokenResolver<HttpRequest<?>>> csrfTokenResolvers;
     private final CsrfTokenValidator<HttpRequest<?>> csrfTokenValidator;
     private final ExceptionHandler<AuthorizationException, MutableHttpResponse<?>> exceptionHandler;
     private final CsrfFilterConfiguration csrfFilterConfiguration;
@@ -73,18 +73,14 @@ final class CsrfFilter implements Ordered {
                List<CsrfTokenResolver<HttpRequest<?>>> csrfTokenResolvers,
                CsrfTokenValidator<HttpRequest<?>> csrfTokenValidator,
                ExceptionHandler<AuthorizationException, MutableHttpResponse<?>> exceptionHandler) {
-        this.csrfTokenResolvers = csrfTokenResolvers;
-        this.futureCsrfTokenResolvers = futureCsrfTokenResolvers.isEmpty()
-                ? futureCsrfTokenResolvers
-                : FutureCsrfTokenResolver.of(csrfTokenResolvers, futureCsrfTokenResolvers);
+        this.futureCsrfTokenResolvers = FutureCsrfTokenResolver.of(csrfTokenResolvers, futureCsrfTokenResolvers);
         this.csrfTokenValidator = csrfTokenValidator;
         this.exceptionHandler = exceptionHandler;
         this.csrfFilterConfiguration = csrfFilterConfiguration;
     }
 
     @RequestFilter
-    @Nullable
-    public CompletableFuture<@Nullable HttpResponse<?>> csrfFilter(@NonNull HttpRequest<?> request) {
+    public CompletableFuture<@Nullable HttpResponse<?>> csrfFilter(HttpRequest<?> request) {
         if (!shouldTheFilterProcessTheRequestAccordingToTheUriMatch(request)) {
             return PROCEED;
         }
@@ -94,16 +90,14 @@ final class CsrfFilter implements Ordered {
         if (!shouldTheFilterProcessTheRequestAccordingToTheContentType(request)) {
             return PROCEED;
         }
-        return futureCsrfTokenResolvers.isEmpty()
-                ? imperativeFilter(request)
-                : reactiveFilter(request);
+        return resolveAndValidate(request, 0, false);
     }
 
     boolean shouldTheFilterProcessTheRequestAccordingToTheUriMatch(HttpRequest<?> request) {
-        try (RouteMatch<?> routeMatch = RouteAttributes.getRouteMatch(request).orElse(null)) {
-            if (routeMatch instanceof UriRouteMatch<?, ?> uriRouteMatch) {
-                return shouldTheFilterProcessTheRequestAccordingToTheUriMatch(uriRouteMatch);
-            }
+        // The route match is owned by the request pipeline; it must not be closed here.
+        RouteMatch<?> routeMatch = RouteAttributes.getRouteMatch(request).orElse(null);
+        if (routeMatch instanceof UriRouteMatch<?, ?> uriRouteMatch) {
+            return shouldTheFilterProcessTheRequestAccordingToTheUriMatch(uriRouteMatch);
         }
         return true;
     }
@@ -116,55 +110,121 @@ final class CsrfFilter implements Ordered {
         boolean matches = PathMatcher.REGEX.matches(csrfFilterConfiguration.getRegexPattern(), uri);
         if (!matches) {
             if (LOG.isTraceEnabled()) {
-                LOG.trace("Request uri {} does not match fitler regex pattern {}", uri, csrfFilterConfiguration.getRegexPattern());
+                LOG.trace("Request uri {} does not match filter regex pattern {}", uri, csrfFilterConfiguration.getRegexPattern());
             }
             return false;
         }
         return true;
     }
 
-    private CompletableFuture<@Nullable HttpResponse<?>> reactiveFilter(HttpRequest<?> request) {
-        List<CompletableFuture<Boolean>> futures = futureCsrfTokenResolvers.stream()
-                .map(resolver -> resolver.resolveToken(request)
-                        .thenApply(csrfToken -> {
-                            if (LOG.isTraceEnabled()) {
-                                LOG.trace("CSRF Token resolved");
-                            }
-                            return csrfTokenValidator.validateCsrfToken(request, csrfToken);
-                        })
-                )
-                .toList();
-        CompletableFuture<?>[] futuresArray = futures.toArray(new CompletableFuture<?>[0]);
-        return  CompletableFuture.allOf(futuresArray)
-                .thenApply(v -> futures.stream().map(CompletableFuture::join).toList())
-                .thenApply(validations -> {
-                    if (validations.stream().anyMatch(Boolean::booleanValue)) {
-                        return null;
-                    } else if (LOG.isTraceEnabled()) {
-                        LOG.trace("CSRF Token validation failed");
-                    }
-                    return unauthorized(request);
-                });
+    /**
+     * Resolves CSRF tokens sequentially, in resolver order, and stops at the first token which validates.
+     * Resolvers which may be expensive, such as those which parse the request body, are therefore not invoked if a cheaper resolver which runs before them, such as the HTTP header resolver, already produced a valid token.
+     * A resolver which does not find a token, which fails, or whose token does not validate, does not reject the request by itself: the next resolver is consulted.
+     * @param request HTTP Request
+     * @param index Index of the resolver to consult
+     * @param tokenFound Whether a previous resolver produced a non-blank token
+     * @return A future which completes with {@code null} if a valid token was found; an unauthorized response otherwise.
+     */
+    private CompletableFuture<@Nullable HttpResponse<?>> resolveAndValidate(HttpRequest<?> request,
+                                                                          int index,
+                                                                          boolean tokenFound) {
+        if (index >= futureCsrfTokenResolvers.size()) {
+            return CompletableFuture.completedFuture(rejectRequest(request, tokenFound));
+        }
+        FutureCsrfTokenResolver<HttpRequest<?>> resolver = futureCsrfTokenResolvers.get(index);
+        // A resolver may complete on a thread carrying a different request's context.
+        PropagatedContext context = PropagatedContext.getOrEmpty();
+        return resolveTokenOrNull(resolver, request).thenCompose(csrfToken -> context.propagate(() -> {
+            if (csrfToken == null || csrfToken.isBlank()) {
+                return resolveAndValidate(request, index + 1, tokenFound);
+            }
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("CSRF Token resolved via {}", resolver);
+            }
+            if (isValid(request, csrfToken)) {
+                return PROCEED;
+            }
+            return resolveAndValidate(request, index + 1, true);
+        }));
     }
 
-    private CompletableFuture<@Nullable HttpResponse<?>> imperativeFilter(HttpRequest<?> request) {
-        String csrfToken = resolveCsrfToken(request);
-        if (StringUtils.isEmpty(csrfToken)) {
+    private boolean isValid(HttpRequest<?> request, String csrfToken) {
+        try {
+            return csrfTokenValidator.validateCsrfToken(request, csrfToken);
+        } catch (RuntimeException e) {
+            componentFailed(csrfTokenValidator.getClass(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Resolves a CSRF token with the supplied resolver. A resolver which fails, for example because the request body
+     * cannot be parsed, is treated as if it had not found a token, so that the request is rejected instead of answered
+     * with a server error. The failure message is not logged because it may contain the raw request body.
+     * @param resolver CSRF token resolver
+     * @param request HTTP request
+     * @return A future which completes with the resolved token or {@code null} if the resolver did not find a token or failed.
+     */
+    private CompletableFuture<@Nullable String> resolveTokenOrNull(FutureCsrfTokenResolver<HttpRequest<?>> resolver,
+                                                                   HttpRequest<?> request) {
+        // a resolver may break its contract and return null
+        @Nullable CompletableFuture<@Nullable String> tokenFuture;
+        try {
+            tokenFuture = resolver.resolveToken(request);
+        } catch (RuntimeException e) {
+            componentFailed(resolver.getClass(), e);
+            return CompletableFuture.completedFuture(null);
+        }
+        if (tokenFuture == null) {
+            componentFailed(resolver.getClass(), new NullPointerException("resolver returned a null future"));
+            return CompletableFuture.completedFuture(null);
+        }
+        return tokenFuture.exceptionally(throwable -> {
+            componentFailed(resolver.getClass(), throwable);
+            return null;
+        });
+    }
+
+    /**
+     * Rejects the request once every resolver has been consulted without producing a valid token.
+     * @param request HTTP Request
+     * @param tokenFound Whether any resolver produced a non-blank token
+     * @return an unauthorized response
+     */
+    private HttpResponse<?> rejectRequest(HttpRequest<?> request, boolean tokenFound) {
+        if (!tokenFound) {
             if (LOG.isTraceEnabled()) {
                 LOG.trace("Request rejected by the {} because no CSRF Token found", this.getClass().getSimpleName());
             }
-            return reactiveUnauthorized(request);
-        }
-        if (csrfTokenValidator.validateCsrfToken(request, csrfToken)) {
-            return PROCEED;
-        }
-        if (LOG.isDebugEnabled()) {
+        } else if (LOG.isDebugEnabled()) {
             LOG.debug("Request rejected by the CSRF Filter because the CSRF Token validation failed");
         }
-        return reactiveUnauthorized(request);
+        return unauthorized(request);
     }
 
-    private boolean shouldTheFilterProcessTheRequestAccordingToTheContentType(@NonNull HttpRequest<?> request) {
+    /**
+     * A failing resolver or validator does not yield a valid token. The exception is not logged, only its type, because
+     * its message may contain the raw request body. A request body exceeding the maximum request size is not a
+     * validation failure: the exception is propagated so that the client gets the matching status code. An
+     * {@link Error} is propagated as well.
+     * @param componentClass The class of the resolver or validator which failed
+     * @param throwable The failure
+     */
+    private static void componentFailed(Class<?> componentClass, Throwable throwable) {
+        Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null ? throwable.getCause() : throwable;
+        if (cause instanceof ContentLengthExceededException contentLengthExceededException) {
+            throw contentLengthExceededException;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("{} failed with {}; treating it as no valid CSRF token", componentClass.getSimpleName(), cause.getClass().getName());
+        }
+    }
+
+    private boolean shouldTheFilterProcessTheRequestAccordingToTheContentType(HttpRequest<?> request) {
         final MediaType contentType = request.getContentType().orElse(null);
         if (contentType != null && csrfFilterConfiguration.getContentTypes().stream().noneMatch(method -> method.equals(contentType))) {
             if (LOG.isTraceEnabled()) {
@@ -179,7 +239,7 @@ final class CsrfFilter implements Ordered {
         return true;
     }
 
-    private boolean shouldTheFilterProcessTheRequestAccordingToTheHttpMethod(@NonNull HttpRequest<?> request) {
+    private boolean shouldTheFilterProcessTheRequestAccordingToTheHttpMethod(HttpRequest<?> request) {
         if (csrfFilterConfiguration.getMethods().stream().noneMatch(method -> method.equals(request.getMethod()))) {
             if (LOG.isTraceEnabled()) {
                 LOG.trace("Request {} {} not processed by the CSRF filter. CSRF filter only processes HTTP Methods: {}",
@@ -192,30 +252,7 @@ final class CsrfFilter implements Ordered {
         return true;
     }
 
-    @Nullable
-    private String resolveCsrfToken(@NonNull HttpRequest<?> request) {
-        for (CsrfTokenResolver<HttpRequest<?>> tokenResolver : csrfTokenResolvers) {
-            Optional<String> tokenOptional = tokenResolver.resolveToken(request);
-            if (tokenOptional.isPresent()) {
-                if (LOG.isTraceEnabled()) {
-                    LOG.trace("CSRF token resolved via {}", tokenResolver.getClass().getSimpleName());
-                }
-                return tokenOptional.get();
-            }
-        }
-        if (LOG.isTraceEnabled()) {
-            LOG.trace("No CSRF token found in request");
-        }
-        return null;
-    }
-
-    @NonNull
-    private CompletableFuture<@Nullable HttpResponse<?>> reactiveUnauthorized(@NonNull HttpRequest<?> request) {
-        return CompletableFuture.completedFuture(unauthorized(request));
-    }
-
-    @NonNull
-    private MutableHttpResponse<?> unauthorized(@NonNull HttpRequest<?> request) {
+    private MutableHttpResponse<?> unauthorized(HttpRequest<?> request) {
         Authentication authentication = ServerRequestContextSecurityContextSupplier.getSecurityContext(request).getAuthentication();
         return exceptionHandler.handle(request,
                 new AuthorizationException(authentication));
