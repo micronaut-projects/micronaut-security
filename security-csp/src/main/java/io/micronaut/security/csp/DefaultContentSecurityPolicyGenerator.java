@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -181,12 +182,11 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     private static final Set<String> DIRECTIVES_WITHOUT_FALLBACK = Set.of(BASE_URI, FORM_ACTION, FRAME_ANCESTORS);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final String QUOTED_UNSAFE_INLINE = SINGLE_QUOTE + UNSAFE_INLINE + SINGLE_QUOTE;
+    private static final String SNAPSHOT_ATTRIBUTE_PREFIX = "io.micronaut.security.csp.snapshot.";
     /**
-     * The request attribute that holds the snapshot that the first use in a request read. The nonce
-     * decision, the {@code Reporting-Endpoints} group and the policy of one response are taken from
-     * it, so that a configuration refresh while the request is served cannot mix configurations.
+     * Numbers the generator instances, so that each one pins its snapshot under its own request attribute.
      */
-    private static final String SNAPSHOT_ATTRIBUTE = "io.micronaut.security.csp.snapshot";
+    private static final AtomicLong INSTANCES = new AtomicLong();
     /**
      * The configuration behind each directive that is built from a {@link DirectiveConfiguration}.
      * It is the only place that pairs a directive name with its configuration: both the startup
@@ -208,6 +208,14 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * instead of per response.
      */
     private volatile Snapshot snapshot;
+    /**
+     * The request attribute that holds the snapshot that this generator's first use in a request
+     * read. The nonce decision, the {@code Reporting-Endpoints} group and the policy of one response
+     * are taken from it, so that a configuration refresh while the request is served cannot mix
+     * configurations. The name is unique to this generator, so that another generator called with
+     * the same request uses its own configuration.
+     */
+    private final String snapshotAttribute = SNAPSHOT_ATTRIBUTE_PREFIX + INSTANCES.incrementAndGet();
 
     /**
      * Creates a default policy generator from the root and directive-specific configuration.
@@ -822,11 +830,11 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * @return the snapshot of the request
      */
     private Snapshot requestSnapshot(HttpRequest<?> request) {
-        if (request.getAttribute(SNAPSHOT_ATTRIBUTE).orElse(null) instanceof Snapshot pinned) {
+        if (request.getAttribute(snapshotAttribute).orElse(null) instanceof Snapshot pinned) {
             return pinned;
         }
         Snapshot current = snapshot;
-        request.setAttribute(SNAPSHOT_ATTRIBUTE, current);
+        request.setAttribute(snapshotAttribute, current);
         return current;
     }
 

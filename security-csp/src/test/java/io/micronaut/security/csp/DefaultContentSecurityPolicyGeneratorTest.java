@@ -551,6 +551,27 @@ class DefaultContentSecurityPolicyGeneratorTest {
     }
 
     @Test
+    void generatorsCalledWithTheSameRequestEachUseTheirOwnConfiguration() {
+        ImgSrcConfigurationProperties firstImgSrc = new ImgSrcConfigurationProperties();
+        firstImgSrc.setValues(List.of("https://first.example.com"));
+        ImgSrcConfigurationProperties secondImgSrc = new ImgSrcConfigurationProperties();
+        secondImgSrc.setValues(List.of("https://second.example.com"));
+        DefaultContentSecurityPolicyGenerator first = new DefaultContentSecurityPolicyGenerator(new ContentSecurityPolicyConfigurationProperties(),
+            ContentSecurityPolicyDirectiveConfigurations.builder().imgSrc(firstImgSrc).build());
+        DefaultContentSecurityPolicyGenerator second = new DefaultContentSecurityPolicyGenerator(new ContentSecurityPolicyConfigurationProperties(),
+            ContentSecurityPolicyDirectiveConfigurations.builder().imgSrc(secondImgSrc).build());
+        MutableHttpRequest<?> request = HttpRequest.GET("/");
+
+        String firstHeader = first.generateHeader(request).value();
+        String secondHeader = second.generateHeader(request).value();
+
+        assertTrue(firstHeader.contains("img-src https://first.example.com"), firstHeader);
+        assertTrue(secondHeader.contains("img-src https://second.example.com"), secondHeader);
+        assertTrue(first.contentSecurityPolicy(request).toHeaderValue().contains("img-src https://first.example.com"),
+            "a generator keeps using its own pinned configuration for the request");
+    }
+
+    @Test
     void servesOneRequestFromTheConfigurationItFirstUsedAlsoDuringARefresh() {
         ReportToConfigurationProperties reportTo = new ReportToConfigurationProperties();
         reportTo.setEnabled(true);
