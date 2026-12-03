@@ -15,6 +15,10 @@
  */
 package io.micronaut.security.csp.report;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpHeaders;
@@ -23,6 +27,7 @@ import io.micronaut.http.HttpRequestWrapper;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MutableHttpHeaders;
+import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.ServerHttpRequest;
 import io.micronaut.http.body.ByteBody;
 import io.micronaut.json.JsonMapper;
@@ -32,6 +37,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -147,11 +153,54 @@ class ContentSecurityPolicyControllerBodyLimitTest {
     }
 
     @Test
+    void readsTheBodyOfTheServerRequestThatTheFilterKeptForAMutatedView() {
+        ContentSecurityPolicyController controller = controller();
+        ServerRequest serverRequest = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
+        // A mutable view that is neither the server request nor a wrapper, and has no body of its own.
+        MutableHttpRequest<?> view = HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null);
+        new ContentSecurityPolicyReportRequestFilter().keepServerRequest(serverRequest);
+        view.setAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE,
+            serverRequest.getAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE).orElseThrow());
+
+        HttpResponse<?> response = controller.report(view);
+
+        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
+        assertEquals(1, serverRequest.opened);
+        assertEquals(1, listener.batches.size());
+    }
+
+    @Test
+    void keepsNothingForARequestThatIsNotAServerRequest() {
+        MutableHttpRequest<?> request = HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null);
+
+        new ContentSecurityPolicyReportRequestFilter().keepServerRequest(request);
+
+        assertTrue(request.getAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE).isEmpty());
+    }
+
+    @Test
+    void acceptsABodyOfAServerRequestThatFillsTheLimit() {
+        ContentSecurityPolicyController controller = controller();
+        byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES];
+        Arrays.fill(body, (byte) ' ');
+        byte[] batch = CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8);
+        System.arraycopy(batch, 0, body, 0, batch.length);
+        ServerRequest request = new ServerRequest(body);
+
+        HttpResponse<?> response = controller.report(request);
+
+        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
+        assertEquals(1, listener.batches.size());
+    }
+
+    @Test
     void stopsReadingTheBodyOfAServerRequestAtTheLimit() {
         ContentSecurityPolicyController controller = controller();
+        // A valid, empty batch padded with whitespace: only the limit rejects it.
         byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2];
         Arrays.fill(body, (byte) ' ');
         body[0] = '[';
+        body[body.length - 1] = ']';
         ServerRequest request = new ServerRequest(body);
 
         HttpResponse<?> response = controller.report(request);
@@ -177,10 +226,22 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
             new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
 
-        HttpResponse<?> response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
+        Logger logger = (Logger) LoggerFactory.getLogger(ContentSecurityPolicyController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        HttpResponse<?> response;
+        try {
+            response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
+            controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
+        } finally {
+            logger.detachAppender(appender);
+        }
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(List.of(), listener.batches);
+        assertEquals(1, appender.list.size(), "a delivery whose body the runtime hid is logged once, not silently rejected");
+        assertEquals(Level.WARN, appender.list.get(0).getLevel());
     }
 
     private ContentSecurityPolicyController controller() {

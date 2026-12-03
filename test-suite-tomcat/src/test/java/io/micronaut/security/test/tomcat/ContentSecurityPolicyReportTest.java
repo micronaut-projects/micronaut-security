@@ -3,7 +3,13 @@ package io.micronaut.security.test.tomcat;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.core.order.Ordered;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.MutableHttpRequest;
+import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.annotation.Filter;
+import io.micronaut.http.filter.HttpServerFilter;
+import io.micronaut.http.filter.ServerFilterChain;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
@@ -16,6 +22,7 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
+import org.reactivestreams.Publisher;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -47,6 +54,8 @@ class ContentSecurityPolicyReportTest {
     /** The body limit of the report controller. */
     private static final int MAX_BODY_BYTES = 1024 * 1024;
     private static final int TIMEOUT_MILLIS = 10_000;
+    private static final String MUTATE_HEADER = "X-Mutate";
+    private static final String MUTATED_HEADER = "X-Mutated";
     private static final String REPORT = """
         [{"type": "csp-hash", "age": 1, "url": "https://example.com/", "user_agent": "Example Browser",
           "body": {"document_url": "https://example.com/", "hash": "sha256-example"}}]
@@ -70,6 +79,15 @@ class ContentSecurityPolicyReportTest {
         assertEquals(1, reports.received.size());
         assertEquals("sha256-example", reports.received.get(0).body() instanceof io.micronaut.security.csp.report.ContentSecurityPolicyHashReportBody hash
             ? hash.hash() : null);
+    }
+
+    @Test
+    void tomcatDeliversTheBatchOfARequestThatAFilterMutated() {
+        reports.received.clear();
+
+        assertEquals(HttpStatus.NO_CONTENT, httpClient.toBlocking().exchange(request(REPORT).header(MUTATE_HEADER, "true")).getStatus());
+        assertEquals(1, reports.received.size());
+        assertEquals("true", reports.mutatedHeader, "the controller received the mutated request");
     }
 
     @Test
@@ -165,7 +183,7 @@ class ContentSecurityPolicyReportTest {
         return status.substring(0, "HTTP/1.1 000".length());
     }
 
-    private static HttpRequest<byte[]> request(String json) {
+    private static MutableHttpRequest<byte[]> request(String json) {
         return HttpRequest.POST("/csp/report", json.getBytes(StandardCharsets.UTF_8))
             .contentType(MediaType.of("application/reports+json"));
     }
@@ -174,10 +192,32 @@ class ContentSecurityPolicyReportTest {
     @Singleton
     static class Reports implements ContentSecurityPolicyReportHandler {
         private final List<ContentSecurityPolicyReport> received = new CopyOnWriteArrayList<>();
+        private volatile String mutatedHeader;
 
         @Override
         public void handle(List<ContentSecurityPolicyReport> reports, HttpRequest<?> request) {
             received.addAll(reports);
+            mutatedHeader = request.getHeaders().get(MUTATED_HEADER);
+        }
+    }
+
+    /**
+     * Continues with a mutable view of the request when the client asks for it.
+     */
+    @Requires(property = "spec.name", value = "ContentSecurityPolicyReportTest")
+    @Filter("/csp/report")
+    static class HeaderMutatingFilter implements HttpServerFilter {
+        @Override
+        public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {
+            if (request.getHeaders().contains(MUTATE_HEADER)) {
+                return chain.proceed(request.mutate().header(MUTATED_HEADER, "true"));
+            }
+            return chain.proceed(request);
+        }
+
+        @Override
+        public int getOrder() {
+            return Ordered.HIGHEST_PRECEDENCE;
         }
     }
 }

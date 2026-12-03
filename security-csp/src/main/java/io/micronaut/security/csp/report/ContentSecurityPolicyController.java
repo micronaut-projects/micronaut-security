@@ -19,7 +19,6 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpRequest;
-import io.micronaut.http.HttpRequestWrapper;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.ServerHttpRequest;
@@ -31,11 +30,14 @@ import io.micronaut.http.codec.CodecException;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -70,6 +72,8 @@ class ContentSecurityPolicyController {
     private static final MediaType REPORTS_JSON = MediaType.of(APPLICATION_REPORTS_JSON);
     private static final Argument<List<ContentSecurityPolicyReport>> REPORTS = Argument.listOf(ContentSecurityPolicyReport.class);
 
+    private static final Logger LOG = LoggerFactory.getLogger(ContentSecurityPolicyController.class);
+    private final AtomicBoolean missingBodyLogged = new AtomicBoolean();
     private final ContentSecurityPolicyReportHandler handler;
     private final ContentSecurityPolicyReportBodyReader reader;
 
@@ -118,24 +122,33 @@ class ContentSecurityPolicyController {
     }
 
     /**
-     * Returns the body of the request as a stream. The body of a server request, possibly behind a
-     * request wrapper, is split off the request, which keeps owning it, and only opened on the first
-     * read, after the reader checked the declared {@code Content-Length}: a servlet runtime reads a
-     * small declared body completely when the body is opened. Binding a body argument instead would
-     * make a servlet runtime read the whole body before the route runs. Only a request that is not
-     * a server request falls back to the body that the runtime converts to bytes.
+     * Returns the body of the request as a stream. The body of the server request is split off the
+     * request, which keeps owning it, and only opened on the first read, after the reader checked
+     * the declared {@code Content-Length}: a servlet runtime reads a small declared body completely
+     * when the body is opened. Binding a body argument instead would make a servlet runtime read the
+     * whole body before the route runs.
+     *
+     * <p>The server request is the one that {@link ContentSecurityPolicyReportRequestFilter} kept,
+     * because a filter may have continued with a mutable view of the request that does not lead to
+     * it, otherwise the request itself or the one it wraps. Only when there is none, the body that
+     * the runtime converts to bytes is read, and a request without that body is logged, because the
+     * runtime may have hidden a valid batch.</p>
      *
      * @param request the current request
      * @return the body, or {@code null} when the request has none
      */
-    private static @Nullable InputStream requestBody(HttpRequest<?> request) {
-        for (HttpRequest<?> candidate = request; candidate != null;
-             candidate = candidate instanceof HttpRequestWrapper<?> wrapper ? wrapper.getDelegate() : null) {
-            if (candidate instanceof ServerHttpRequest<?> serverRequest) {
-                return new OpenOnReadInputStream(() -> serverRequest.byteBody().split(ByteBody.SplitBackpressureMode.FASTEST).toInputStream());
-            }
+    private @Nullable InputStream requestBody(HttpRequest<?> request) {
+        ServerHttpRequest<?> serverRequest = request.getAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE)
+            .orElse(null) instanceof ServerHttpRequest<?> kept ? kept : ContentSecurityPolicyReportRequestFilter.serverRequest(request);
+        if (serverRequest != null) {
+            return new OpenOnReadInputStream(() -> serverRequest.byteBody().split(ByteBody.SplitBackpressureMode.FASTEST).toInputStream());
         }
-        return request.getBody(byte[].class).map(ByteArrayInputStream::new).orElse(null);
+        InputStream body = request.getBody(byte[].class).map(ByteArrayInputStream::new).orElse(null);
+        if (body == null && missingBodyLogged.compareAndSet(false, true)) {
+            LOG.warn("A report delivery to the CSP report controller is rejected with HTTP 400: its request ({}) is not a server request "
+                + "that the body can be streamed from, and it carries no body. Further such deliveries are not logged.", request.getClass().getName());
+        }
+        return body;
     }
 
     /**
