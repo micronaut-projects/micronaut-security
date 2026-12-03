@@ -28,8 +28,11 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.http.codec.CodecException;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 /**
@@ -44,8 +47,11 @@ import java.util.List;
  *
  * <p>The body is decoded on the blocking executor, not on the event loop: the endpoint is anonymous,
  * so a large or malformed body must not be parsed on a thread that serves other connections. The
- * handler runs on the same executor, so it may perform I/O. It must treat every field as untrusted
- * input.</p>
+ * body is read as a stream, not buffered by the server first, so that the size limit of
+ * {@link ContentSecurityPolicyReportBodyReader} bounds the bytes received for a request, also
+ * without a {@code Content-Length}. Servlet runtimes buffer the body before the route runs, up to
+ * their own request size limit. The handler runs on the same executor, so it may perform I/O.
+ * It must treat every field as untrusted input.</p>
  *
  * @see <a href="https://w3c.github.io/reporting/#try-delivery">Reporting API report delivery</a>
  */
@@ -79,18 +85,24 @@ class ContentSecurityPolicyController {
     /**
      * Accepts a batch of reports and acknowledges successful delivery without a response body.
      *
-     * @param body the request body
+     * @param body the request body as a stream, or {@code null} when the request has none or the
+     * server runtime does not stream it
      * @param request request that delivered the reports
      * @return HTTP 204 for an accepted batch, or HTTP 400 for a body that is not a valid batch
      */
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Post
     @Consumes(APPLICATION_REPORTS_JSON)
-    HttpResponse<?> report(@Body byte[] body, HttpRequest<?> request) {
+    HttpResponse<?> report(@Body @Nullable InputStream body, HttpRequest<?> request) {
+        InputStream bodyStream = body != null ? body : bufferedBody(request);
+        if (bodyStream == null) {
+            return HttpResponse.badRequest();
+        }
         List<ContentSecurityPolicyReport> reports;
-        try {
-            reports = reader.read(REPORTS, REPORTS_JSON, request.getHeaders(), new ByteArrayInputStream(body));
-        } catch (CodecException e) {
+        // Closing the stream discards the part of a rejected body that was not read.
+        try (InputStream stream = bodyStream) {
+            reports = reader.read(REPORTS, REPORTS_JSON, request.getHeaders(), stream);
+        } catch (CodecException | IOException e) {
             // The reader logged the reason; the response does not repeat it to the anonymous client.
             return HttpResponse.badRequest();
         }
@@ -102,5 +114,17 @@ class ContentSecurityPolicyController {
             handler.handle(List.copyOf(reports), request);
         }
         return HttpResponse.noContent();
+    }
+
+    /**
+     * Returns the body that a servlet runtime read before the route ran. Servlet runtimes do not
+     * bind a streaming {@link InputStream} body argument; they buffer the body up to their own
+     * request size limit instead.
+     *
+     * @param request the current request
+     * @return the buffered body, or {@code null} when the request has none
+     */
+    private static @Nullable InputStream bufferedBody(HttpRequest<?> request) {
+        return request.getBody(byte[].class).map(ByteArrayInputStream::new).orElse(null);
     }
 }
