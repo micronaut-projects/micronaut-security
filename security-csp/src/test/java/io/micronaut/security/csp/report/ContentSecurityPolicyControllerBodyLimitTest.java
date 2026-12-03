@@ -23,13 +23,9 @@ import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
-import io.micronaut.http.HttpRequestWrapper;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
-import io.micronaut.http.MutableHttpHeaders;
 import io.micronaut.http.MutableHttpRequest;
-import io.micronaut.http.ServerHttpRequest;
-import io.micronaut.http.body.ByteBody;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
@@ -39,9 +35,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +58,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @MicronautTest
 class ContentSecurityPolicyControllerBodyLimitTest {
     static final String SPEC_NAME = "ContentSecurityPolicyControllerBodyLimitTest";
-    private static final int TIMEOUT_MILLIS = 10_000;
     private static final String CSP_HASH_BATCH = """
         [{"type": "csp-hash", "age": 1, "url": "https://example.com/", "user_agent": "Example Browser", "body": {"hash": "sha256-example"}}]""";
 
@@ -79,169 +74,123 @@ class ContentSecurityPolicyControllerBodyLimitTest {
 
     @Test
     void rejectsAChunkedBodyOverTheLimitBeforeTheClientFinishesSendingIt() throws IOException {
-        try (Socket socket = connect()) {
-            OutputStream out = socket.getOutputStream();
-            out.write(headers("Transfer-Encoding: chunked"));
-            byte[] chunk = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1024];
-            Arrays.fill(chunk, (byte) ' ');
-            chunk[0] = '[';
-            out.write((Integer.toHexString(chunk.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
-            out.write(chunk);
-            out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
-            out.flush();
-            // The terminating chunk is never sent: a server that buffered the whole body before the
-            // controller ran would wait for it until the read times out.
+        try (Socket socket = ReportDeliverySockets.connect(server)) {
+            ReportDeliverySockets.sendUnterminatedChunkOverTheLimit(server, socket);
 
-            assertEquals("HTTP/1.1 400 Bad Request", finalStatusLine(socket));
+            assertEquals("HTTP/1.1 400 Bad Request", ReportDeliverySockets.finalStatusLine(socket));
         }
         assertEquals(List.of(), listener.batches);
     }
 
     @Test
     void rejectsADeclaredLengthOverTheLimitWithoutReadingTheBody() throws IOException {
-        try (Socket socket = connect()) {
+        try (Socket socket = ReportDeliverySockets.connect(server)) {
             OutputStream out = socket.getOutputStream();
-            out.write(headers("Content-Length: " + (ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1), "Expect: 100-continue"));
+            out.write(ReportDeliverySockets.headers(server, "Content-Length: " + (ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1),
+                "Expect: 100-continue"));
             out.flush();
             // The body is never sent: a server that buffered it before the controller ran would wait
             // for it until the read times out.
 
-            assertEquals("HTTP/1.1 400 Bad Request", finalStatusLine(socket));
+            assertEquals("HTTP/1.1 400 Bad Request", ReportDeliverySockets.finalStatusLine(socket));
         }
         assertEquals(List.of(), listener.batches);
     }
 
     @Test
     void acceptsAChunkedBatchWithinTheLimit() throws IOException {
-        try (Socket socket = connect()) {
+        try (Socket socket = ReportDeliverySockets.connect(server)) {
             OutputStream out = socket.getOutputStream();
             byte[] batch = CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8);
-            out.write(headers("Transfer-Encoding: chunked"));
+            out.write(ReportDeliverySockets.headers(server, "Transfer-Encoding: chunked"));
             out.write((Integer.toHexString(batch.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
             out.write(batch);
             out.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
 
-            assertEquals("HTTP/1.1 204 No Content", finalStatusLine(socket));
+            assertEquals("HTTP/1.1 204 No Content", ReportDeliverySockets.finalStatusLine(socket));
         }
         assertEquals(1, listener.batches.size());
     }
 
     @Test
-    void streamsTheBodyOfAServerRequestBehindAWrapper() {
-        ContentSecurityPolicyController controller = controller();
-        ServerRequest request = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
-
-        HttpResponse<?> response = controller.report(new HttpRequestWrapper<>(request));
-
-        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
-        assertEquals(1, listener.batches.size());
-        assertEquals(1, request.opened, "the body of the unwrapped server request is read");
-    }
-
-    @Test
-    void rejectsADeclaredLengthOverTheLimitWithoutOpeningTheBodyOfAServerRequest() {
-        ContentSecurityPolicyController controller = controller();
-        ServerRequest request = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
+    void rejectsADeclaredLengthOverTheLimitWithoutReadingTheBoundBody() {
+        CountingInputStream body = new CountingInputStream(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
+        MutableHttpRequest<?> request = delivery(null);
         request.getHeaders().add(HttpHeaders.CONTENT_LENGTH, String.valueOf(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1));
 
-        HttpResponse<?> response = controller.report(request);
+        HttpResponse<?> response = controller().report(request, body);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
-        assertEquals(0, request.opened, "a servlet runtime reads a declared body completely when it is opened");
+        assertEquals(0, body.read, "a body that declares more than the limit is not read");
+        assertTrue(body.closed, "the rest of a rejected body is discarded");
         assertEquals(List.of(), listener.batches);
     }
 
     @Test
-    void readsTheBodyOfTheServerRequestThatTheFilterKeptForAMutatedView() {
-        ContentSecurityPolicyController controller = controller();
-        ServerRequest serverRequest = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
-        // A mutable view that is neither the server request nor a wrapper, and has no body of its own.
-        MutableHttpRequest<?> view = HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null);
-        new ContentSecurityPolicyReportRequestFilter().keepServerRequest(serverRequest);
-        view.setAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE,
-            serverRequest.getAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE).orElseThrow());
-
-        HttpResponse<?> response = controller.report(view);
-
-        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
-        assertEquals(1, serverRequest.opened);
-        assertEquals(1, listener.batches.size());
-    }
-
-    @Test
-    void keepsNothingForARequestThatIsNotAServerRequest() {
-        MutableHttpRequest<?> request = HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null);
-
-        new ContentSecurityPolicyReportRequestFilter().keepServerRequest(request);
-
-        assertTrue(request.getAttribute(ContentSecurityPolicyReportRequestFilter.SERVER_REQUEST_ATTRIBUTE).isEmpty());
-    }
-
-    @Test
-    void acceptsABodyOfAServerRequestThatFillsTheLimit() {
-        ContentSecurityPolicyController controller = controller();
+    void acceptsABoundBodyThatFillsTheLimit() {
         byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES];
         Arrays.fill(body, (byte) ' ');
         byte[] batch = CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8);
         System.arraycopy(batch, 0, body, 0, batch.length);
-        ServerRequest request = new ServerRequest(body);
 
-        HttpResponse<?> response = controller.report(request);
+        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(body));
 
         assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
         assertEquals(1, listener.batches.size());
     }
 
     @Test
-    void stopsReadingTheBodyOfAServerRequestAtTheLimit() {
-        ContentSecurityPolicyController controller = controller();
+    void stopsReadingTheBoundBodyAtTheLimit() {
         // A valid, empty batch padded with whitespace: only the limit rejects it.
-        byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2];
-        Arrays.fill(body, (byte) ' ');
-        body[0] = '[';
-        body[body.length - 1] = ']';
-        ServerRequest request = new ServerRequest(body);
+        byte[] bytes = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2];
+        Arrays.fill(bytes, (byte) ' ');
+        bytes[0] = '[';
+        bytes[bytes.length - 1] = ']';
+        CountingInputStream body = new CountingInputStream(bytes);
 
-        HttpResponse<?> response = controller.report(request);
+        HttpResponse<?> response = controller().report(delivery(null), body);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        assertTrue(body.read < bytes.length, "the body is not read to its end");
+        assertTrue(body.closed, "the rest of a rejected body is discarded");
         assertEquals(List.of(), listener.batches);
     }
 
     @Test
-    void readsTheConvertedBodyOfARequestThatIsNotAServerRequest() {
-        ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
-            new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
-
-        HttpResponse<?> response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH,
-            CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8)));
+    void readsTheBodyOfARequestForWhichTheServerBindsNoStream() {
+        HttpResponse<?> response = controller().report(delivery(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8)), null);
 
         assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
         assertEquals(1, listener.batches.size());
     }
 
     @Test
-    void rejectsARequestWithoutABody() {
-        ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
-            new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
+    void rejectsARequestWithoutABodyWithoutLoggingIt() {
+        List<ILoggingEvent> logged = logged(() -> {
+            HttpResponse<?> response = controller().report(delivery(null), null);
+            assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        });
 
-        Logger logger = (Logger) LoggerFactory.getLogger(ContentSecurityPolicyController.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        HttpResponse<?> response;
-        try {
-            response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
-            controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
-        } finally {
-            logger.detachAppender(appender);
-        }
-
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(List.of(), listener.batches);
-        assertEquals(1, appender.list.size(), "a delivery whose body the runtime hid is logged once, not silently rejected");
-        assertEquals(Level.WARN, appender.list.get(0).getLevel());
+        assertEquals(List.of(), logged, "an empty body is not a valid batch, so its rejection is not logged");
+    }
+
+    @Test
+    void logsOnceTheRejectionOfARequestThatDeclaresABodyThatCannotBeRead() {
+        ContentSecurityPolicyController controller = controller();
+        List<ILoggingEvent> logged = logged(() -> {
+            MutableHttpRequest<?> withLength = delivery(null).body(new Object());
+            withLength.getHeaders().add(HttpHeaders.CONTENT_LENGTH, "10");
+            assertEquals(HttpStatus.BAD_REQUEST, controller.report(withLength, null).getStatus());
+            MutableHttpRequest<?> chunked = delivery(null).body(new Object());
+            chunked.getHeaders().add(HttpHeaders.TRANSFER_ENCODING, "chunked");
+            assertEquals(HttpStatus.BAD_REQUEST, controller.report(chunked, null).getStatus());
+        });
+
+        assertEquals(List.of(), listener.batches);
+        assertEquals(1, logged.size(), "a delivery whose body cannot be read is logged once, not silently rejected");
+        assertEquals(Level.WARN, logged.get(0).getLevel());
     }
 
     private ContentSecurityPolicyController controller() {
@@ -249,61 +198,58 @@ class ContentSecurityPolicyControllerBodyLimitTest {
             new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
     }
 
-    /**
-     * A server request, as a servlet runtime passes it to the route, that counts how often its body is opened.
-     */
-    private static final class ServerRequest extends HttpRequestWrapper<Object> implements ServerHttpRequest<Object> {
-        private final byte[] body;
-        private int opened;
-
-        ServerRequest(byte[] body) {
-            super(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null)
-                .contentType(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON));
-            this.body = body;
-        }
-
-        @Override
-        public MutableHttpHeaders getHeaders() {
-            return (MutableHttpHeaders) super.getHeaders();
-        }
-
-        @Override
-        public ByteBody byteBody() {
-            opened++;
-            return byteBodyFactory().adapt(body);
-        }
+    private static MutableHttpRequest<?> delivery(byte[] body) {
+        return HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, body)
+            .contentType(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON);
     }
 
-    private Socket connect() throws IOException {
-        Socket socket = new Socket(server.getHost(), server.getPort());
-        socket.setSoTimeout(TIMEOUT_MILLIS);
-        return socket;
-    }
-
-    private byte[] headers(String... headers) {
-        StringBuilder request = new StringBuilder("POST " + ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH + " HTTP/1.1\r\n")
-            .append("Host: ").append(server.getHost()).append(':').append(server.getPort()).append("\r\n")
-            .append("Content-Type: ").append(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON).append("\r\n");
-        for (String header : headers) {
-            request.append(header).append("\r\n");
+    private static List<ILoggingEvent> logged(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(ContentSecurityPolicyController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
         }
-        return request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII);
+        return appender.list;
     }
 
     /**
-     * Returns the status line of the final response, skipping an interim {@code 100 Continue}.
+     * Counts the bytes read from it and whether it was closed.
      */
-    private static String finalStatusLine(Socket socket) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
-        String line = reader.readLine();
-        while (line != null && line.startsWith("HTTP/1.1 100 ")) {
-            // Skip the interim response and the empty line that ends it.
-            reader.readLine();
-            line = reader.readLine();
+    private static final class CountingInputStream extends ByteArrayInputStream {
+        private int read;
+        private boolean closed;
+
+        CountingInputStream(byte[] bytes) {
+            super(bytes);
         }
-        String status = line;
-        assertTrue(status != null && status.startsWith("HTTP/1.1 "), () -> "expected a status line, got " + status);
-        return status;
+
+        @Override
+        public synchronized int read() {
+            int b = super.read();
+            if (b != -1) {
+                read++;
+            }
+            return b;
+        }
+
+        @Override
+        public synchronized int read(byte[] b, int off, int len) {
+            int count = super.read(b, off, len);
+            if (count > 0) {
+                read += count;
+            }
+            return count;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            super.close();
+        }
     }
 
     @Requires(property = "spec.name", value = SPEC_NAME)

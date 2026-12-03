@@ -66,7 +66,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
      * unauthenticated endpoint.
      */
     static final int MAX_BODY_BYTES = 1024 * 1024;
-    private static final String BODY_TOO_LARGE = "A Reporting API batch must not be larger than " + MAX_BODY_BYTES + " bytes";
+    static final String BODY_TOO_LARGE = "A Reporting API batch must not be larger than " + MAX_BODY_BYTES + " bytes";
     private static final String TOO_MANY_REPORTS = "A Reporting API batch must not contain more than " + MAX_REPORTS + " reports";
     private static final Logger LOG = LoggerFactory.getLogger(ContentSecurityPolicyReportBodyReader.class);
     private static final int MAX_STATUS_CODE = 65_535;
@@ -108,9 +108,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
                                                             @Nullable MediaType mediaType,
                                                             Headers httpHeaders,
                                                             InputStream inputStream) throws CodecException {
-        if (contentLength(httpHeaders) > MAX_BODY_BYTES) {
-            throw rejected(null, BODY_TOO_LARGE, new CodecException(BODY_TOO_LARGE));
-        }
+        checkDeclaredLength(httpHeaders);
         List<@Nullable SerializedContentSecurityPolicyReport> serializedReports;
         try {
             serializedReports = jsonMapper.readValue(new BoundedInputStream(inputStream), Argument.listOf(SerializedContentSecurityPolicyReport.class));
@@ -143,6 +141,19 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
             // Jackson 3, used by jackson-databind, throws unchecked exceptions.
             throw rejected(serializedReports.size(), "a report body could not be decoded",
                 new CodecException(INVALID_BODY));
+        }
+    }
+
+    /**
+     * Rejects a body whose {@code Content-Length} declares more than {@link #MAX_BODY_BYTES}, without
+     * reading it, and logs the rejection like any other.
+     *
+     * @param headers the request headers
+     * @throws CodecException if the declared length exceeds the limit
+     */
+    void checkDeclaredLength(Headers headers) throws CodecException {
+        if (contentLength(headers) > MAX_BODY_BYTES) {
+            throw rejected(null, BODY_TOO_LARGE, new CodecException(BODY_TOO_LARGE));
         }
     }
 
@@ -340,7 +351,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
     /**
      * Signals that a body exceeds {@link #MAX_BODY_BYTES} or holds more than {@link #MAX_REPORTS} reports.
      */
-    private static final class LimitExceededException extends IOException {
+    static final class LimitExceededException extends IOException {
         LimitExceededException(String message) {
             super(message);
         }
