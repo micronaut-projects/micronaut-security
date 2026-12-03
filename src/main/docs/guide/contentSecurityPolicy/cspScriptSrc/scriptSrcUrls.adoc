@@ -12,7 +12,7 @@ micronaut:
           - https://static.example.com
 ----
 
-NOTE: The TOML tab above escapes the single quotes as `\'`, which TOML does not accept. In TOML, write the value without backslashes, for example `values = ["'sha256-Eco45CPSfPGYCeRWuzpCqnc/toI8+r22Lkjfm5XoezE='"]`.
+NOTE: The TOML tab above escapes the single quotes as `\'`, which TOML does not accept. In TOML, write the value without backslashes, for example `values = ["'sha256-Eco45CPSfPGYCeRWuzpCqnc/toI8+r22Lkjfm5XoezE='", "https://static.example.com"]`.
 
 The configuration generates:
 
