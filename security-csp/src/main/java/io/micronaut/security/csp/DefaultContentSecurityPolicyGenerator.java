@@ -182,6 +182,12 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final String QUOTED_UNSAFE_INLINE = SINGLE_QUOTE + UNSAFE_INLINE + SINGLE_QUOTE;
     /**
+     * The request attribute that holds the snapshot that the first use in a request read. The nonce
+     * decision, the {@code Reporting-Endpoints} group and the policy of one response are taken from
+     * it, so that a configuration refresh while the request is served cannot mix configurations.
+     */
+    private static final String SNAPSHOT_ATTRIBUTE = "io.micronaut.security.csp.snapshot";
+    /**
      * The configuration behind each directive that is built from a {@link DirectiveConfiguration}.
      * It is the only place that pairs a directive name with its configuration: both the startup
      * validation of the configured values and the directive methods read it, so a directive cannot
@@ -399,7 +405,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     public @Nullable ContentSecurityPolicy contentSecurityPolicy(HttpRequest<?> request) {
         List<ContentSecurityPolicyDirective> directives = generationSnapshot.isBound()
             ? directives(request)
-            : ScopedValue.where(generationSnapshot, snapshot).call(() -> directives(request));
+            : ScopedValue.where(generationSnapshot, requestSnapshot(request)).call(() -> directives(request));
         if (CollectionUtils.isEmpty(directives)) {
             return null;
         }
@@ -749,15 +755,16 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
 
     /**
      * Builds the serialized header value for a request together with the header mode, both from the
-     * configuration the current policy was built from. A policy that is the same for every request is
-     * serialized once per configuration instead of for every response.
+     * configuration that the request uses, the current one when the request first used the generator.
+     * A policy that is the same for every request is serialized once per configuration instead of
+     * for every response.
      *
      * @param request the current request
      * @return the header value, or a {@code null} value when no header is written, and its mode
      */
     @Internal
     public GeneratedHeader generateHeader(HttpRequest<?> request) {
-        Snapshot current = snapshot;
+        Snapshot current = requestSnapshot(request);
         if (current.header() != null) {
             return new GeneratedHeader(current.reportOnly(), current.header());
         }
@@ -767,40 +774,60 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
 
     /**
      * Builds the policy for a request together with the header mode, both from the configuration
-     * the current policy was built from, so that a concurrent refresh cannot send one
-     * configuration's policy in the other's header.
+     * that the request uses, so that a concurrent refresh cannot send one configuration's policy in
+     * the other's header.
      *
      * @param request the current request
      * @return the policy, or a {@code null} policy when no header is written, and its mode
      */
     @Internal
     public GeneratedPolicy generatePolicy(HttpRequest<?> request) {
-        Snapshot current = snapshot;
+        Snapshot current = requestSnapshot(request);
         ContentSecurityPolicy policy = ScopedValue.where(generationSnapshot, current).call(() -> contentSecurityPolicy(request));
         return new GeneratedPolicy(current.reportOnly(), policy);
     }
 
     /**
-     * Returns whether the current policy adds a request nonce to a directive. The CSP filter
-     * follows it, so that a refresh rejected as invalid does not change whether nonces are generated.
+     * Returns whether the policy of a request adds a request nonce to a directive. The CSP filter
+     * follows it, so that a refresh rejected as invalid does not change whether nonces are generated,
+     * and a refresh while the request is served does not add a nonce directive without a nonce.
      *
-     * @return whether an enabled directive of the current policy uses nonces
+     * @param request the current request
+     * @return whether an enabled directive of the request's policy uses nonces
      */
     @Internal
-    public boolean usesNonce() {
-        return snapshot.nonce();
+    public boolean usesNonce(HttpRequest<?> request) {
+        return requestSnapshot(request).nonce();
     }
 
     /**
-     * Returns the reporting group named by the {@code report-to} directive of the current policy.
-     * The module's reporting endpoint follows it, so that it keeps matching the directive.
+     * Returns the reporting group named by the {@code report-to} directive of the policy of a
+     * request. The module's reporting endpoint follows it, so that the {@code Reporting-Endpoints}
+     * header of a response declares the group that its policy names, also during a refresh.
      *
-     * @return the reporting group, or {@code null} when the current policy has no {@code report-to} directive
+     * @param request the current request
+     * @return the reporting group, or {@code null} when the request's policy has no {@code report-to} directive
      */
     @Internal
-    public @Nullable String reportToGroup() {
-        ContentSecurityPolicyDirective reportTo = snapshot.reportTo();
+    public @Nullable String reportToGroup(HttpRequest<?> request) {
+        ContentSecurityPolicyDirective reportTo = requestSnapshot(request).reportTo();
         return reportTo == null ? null : reportTo.value();
+    }
+
+    /**
+     * Returns the snapshot that a request uses: the current one when the request first uses the
+     * generator, and the same one for the rest of the request.
+     *
+     * @param request the current request
+     * @return the snapshot of the request
+     */
+    private Snapshot requestSnapshot(HttpRequest<?> request) {
+        if (request.getAttribute(SNAPSHOT_ATTRIBUTE).orElse(null) instanceof Snapshot pinned) {
+            return pinned;
+        }
+        Snapshot current = snapshot;
+        request.setAttribute(SNAPSHOT_ATTRIBUTE, current);
+        return current;
     }
 
     /**

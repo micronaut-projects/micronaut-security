@@ -50,10 +50,12 @@ import java.util.regex.Pattern;
  *
  * <p>The bean is created at startup, so that an invalid controller path or reporting group fails
  * application startup instead of every response. The advertised endpoint name follows the
- * {@code report-to} directive of the default generator's current policy, so a refresh that the
- * generator accepts changes both and a refresh that it rejects changes neither. With another
- * generator, the name follows the {@code report-to} group configuration. When an endpoint configured through the Reporting API module already uses the group
- * name, the provider advertises nothing and lets that endpoint receive the reports.</p>
+ * {@code report-to} directive of the default generator's policy for the request, so a refresh that
+ * the generator accepts changes both, a refresh that it rejects changes neither, and a refresh while
+ * a request is served changes neither for that response. With another generator, the name follows
+ * the {@code report-to} group configuration. When an endpoint configured through the Reporting API
+ * module already uses the group name and has a URL, the provider advertises nothing and lets that
+ * endpoint receive the reports.</p>
  */
 @Requires(condition = ReportToEnabledCondition.class)
 @Requires(beans = { ContentSecurityPolicyReportHandler.class, ReportToConfiguration.class, ContentSecurityPolicyControllerConfiguration.class,
@@ -101,7 +103,9 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
 
     /**
      * Warns when {@code report-uri} points at the report controller: browsers send {@code report-uri}
-     * reports as {@code application/csp-report}, which the controller rejects with HTTP 415.
+     * reports as {@code application/csp-report}, which the controller rejects with HTTP 415. Only a
+     * relative reference, which the browser resolves against this server, is known to target the
+     * controller; an absolute URL may name another server that accepts those reports.
      *
      * @param reportUriConfiguration the {@code report-uri} configuration
      */
@@ -110,7 +114,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
             return;
         }
         for (String value : reportUriConfiguration.getValues()) {
-            if (url.getPath().equals(path(value))) {
+            if (url.getPath().equals(localPath(value))) {
                 LOG.warn("micronaut.security.csp.report-uri.values contains {}, the CSP report controller. Browsers send report-uri reports "
                     + "as application/csp-report, which the controller rejects with HTTP 415; it only receives report-to reports. "
                     + "Remove the value or point it at an endpoint that accepts application/csp-report.", value.trim());
@@ -118,9 +122,17 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
         }
     }
 
-    private static @Nullable String path(String value) {
+    /**
+     * Returns the path of a {@code report-uri} value that is a relative reference without an
+     * authority, which the browser resolves against the origin of this server.
+     *
+     * @param value the configured {@code report-uri} value
+     * @return the path, or {@code null} when the value is not such a reference or not a URI
+     */
+    private static @Nullable String localPath(String value) {
         try {
-            return URI.create(value.trim()).getPath();
+            URI uri = URI.create(value.trim());
+            return uri.getScheme() == null && uri.getRawAuthority() == null ? uri.getPath() : null;
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -134,7 +146,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
      */
     @Override
     public @Nullable ReportingEndpoint reportingEndpoint(HttpRequest<?> request) {
-        String group = defaultGenerator == null ? configuredGroup : defaultGenerator.reportToGroup();
+        String group = defaultGenerator == null ? configuredGroup : defaultGenerator.reportToGroup(request);
         if (group == null) {
             return null;
         }
@@ -172,14 +184,15 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
     /**
      * Builds the endpoint advertised for a reporting group, unless a configured endpoint already
      * declares the group: the Reporting API module keeps the configured endpoint and would log a
-     * warning on every response about the duplicate name.
+     * warning on every response about the duplicate name. A configured endpoint without a URL does
+     * not count, because the Reporting API module omits it from the header.
      *
      * @param group the validated reporting group
      * @return the endpoint, or {@code null} when a configured endpoint already uses the group
      */
     private @Nullable ReportingEndpoint endpoint(String group) {
         for (ReportingEndpoint staticEndpoint : staticEndpoints) {
-            if (group.equals(staticEndpoint.getName())) {
+            if (group.equals(staticEndpoint.getName()) && hasUrl(staticEndpoint)) {
                 if (!url.equals(staticEndpoint.getUrl())) {
                     LOG.warn("The reporting endpoint '{}' configured through the Reporting API module receives the CSP reports at {}, "
                         + "so the ContentSecurityPolicyReportHandler bean, served at {}, receives none. Remove that endpoint or change "
@@ -199,6 +212,18 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
                 return url;
             }
         };
+    }
+
+    /**
+     * Returns whether the Reporting API module can serialize the URL of a configured endpoint. The
+     * URL of a configuration entry without one is {@code null}, although the contract is non-null.
+     *
+     * @param endpoint a configured endpoint
+     * @return whether the endpoint has a non-empty URL
+     */
+    private static boolean hasUrl(ReportingEndpoint endpoint) {
+        URI endpointUrl = endpoint.getUrl();
+        return endpointUrl != null && !endpointUrl.toString().isEmpty();
     }
 
     /**

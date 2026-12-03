@@ -539,15 +539,49 @@ class DefaultContentSecurityPolicyGeneratorTest {
         reportTo.setEnabled(true);
         DefaultContentSecurityPolicyGenerator generator = new DefaultContentSecurityPolicyGenerator(new ContentSecurityPolicyConfigurationProperties(),
             ContentSecurityPolicyDirectiveConfigurations.builder().scriptSrc(scriptSrc).reportTo(reportTo).build());
-        assertTrue(generator.usesNonce());
-        assertEquals("csp", generator.reportToGroup());
+        assertTrue(generator.usesNonce(HttpRequest.GET("/")));
+        assertEquals("csp", generator.reportToGroup(HttpRequest.GET("/")));
 
         scriptSrc.setEnabled(false);
         reportTo.setEnabled(false);
         generator.refresh();
 
-        assertFalse(generator.usesNonce(), "a disabled directive adds no nonce");
-        assertNull(generator.reportToGroup());
+        assertFalse(generator.usesNonce(HttpRequest.GET("/")), "a disabled directive adds no nonce");
+        assertNull(generator.reportToGroup(HttpRequest.GET("/")));
+    }
+
+    @Test
+    void servesOneRequestFromTheConfigurationItFirstUsedAlsoDuringARefresh() {
+        ReportToConfigurationProperties reportTo = new ReportToConfigurationProperties();
+        reportTo.setEnabled(true);
+        ScriptSrcConfigurationProperties scriptSrc = new ScriptSrcConfigurationProperties();
+        DefaultContentSecurityPolicyGenerator generator = new DefaultContentSecurityPolicyGenerator(new ContentSecurityPolicyConfigurationProperties(),
+            ContentSecurityPolicyDirectiveConfigurations.builder().scriptSrc(scriptSrc).reportTo(reportTo).build());
+        MutableHttpRequest<?> request = HttpRequest.GET("/");
+        // The CSP filter and the Reporting-Endpoints filter read the configuration first.
+        assertFalse(generator.usesNonce(request));
+        assertEquals("csp", generator.reportToGroup(request));
+
+        // A refresh renames the group and enables nonces before the policy header is generated.
+        reportTo.setGroup("csp2");
+        scriptSrc.setNonce(true);
+        generator.refresh();
+
+        String header = generator.generateHeader(request).value();
+        assertTrue(header.contains("report-to csp"), header);
+        assertFalse(header.contains("report-to csp2"), "the response advertises the group csp, so its policy must name it: " + header);
+        assertFalse(header.contains("nonce"), "no nonce was generated for the request: " + header);
+        assertEquals("csp", generator.reportToGroup(request));
+        assertFalse(generator.generatePolicy(request).policy().toHeaderValue().contains("csp2"));
+        assertFalse(generator.contentSecurityPolicy(request).toHeaderValue().contains("csp2"));
+
+        MutableHttpRequest<?> next = HttpRequest.GET("/");
+        assertTrue(generator.usesNonce(next), "the next request uses the refreshed configuration");
+        assertEquals("csp2", generator.reportToGroup(next));
+        next.setAttribute(ContentSecurityPolicyNonceGenerator.CSP_NONCE_ATTRIBUTE, "abc");
+        String nextHeader = generator.generateHeader(next).value();
+        assertTrue(nextHeader.contains("report-to csp2"), nextHeader);
+        assertTrue(nextHeader.contains("'nonce-abc'"), nextHeader);
     }
 
     @Test

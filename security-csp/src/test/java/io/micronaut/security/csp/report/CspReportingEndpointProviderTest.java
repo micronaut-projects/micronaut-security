@@ -28,8 +28,10 @@ import io.micronaut.security.csp.conf.ContentSecurityPolicyDirectiveConfiguratio
 import io.micronaut.security.csp.conf.reportto.ReportToConfigurationProperties;
 import io.micronaut.security.csp.conf.reporturi.ReportUriConfigurationProperties;
 import io.micronaut.security.reporting.ReportingEndpoint;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
@@ -135,6 +137,32 @@ class CspReportingEndpointProviderTest {
         assertEquals(List.of(), events);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {""})
+    @NullSource
+    void advertisesTheControllerWhenTheConfiguredEndpointWithTheSameNameHasNoUrl(String url) {
+        List<ILoggingEvent> events = capture(() -> {
+            CspReportingEndpointProvider provider = provider(enabledReportTo(), new ContentSecurityPolicyControllerConfigurationProperties(),
+                List.of(endpoint("csp", url == null ? null : URI.create(url))));
+
+            ReportingEndpoint endpoint = provider.reportingEndpoint(HttpRequest.GET("/"));
+
+            assertNotNull(endpoint, "the Reporting API module omits an endpoint without a URL, so the group would not be advertised");
+            assertEquals("csp", endpoint.getName());
+            assertEquals(URI.create("/csp/report"), endpoint.getUrl());
+        });
+
+        assertEquals(List.of(), events, "the Reporting API module already warns about the endpoint without a URL");
+    }
+
+    @Test
+    void defersToTheFirstConfiguredEndpointWithTheSameNameThatHasAUrl() {
+        CspReportingEndpointProvider provider = provider(enabledReportTo(), new ContentSecurityPolicyControllerConfigurationProperties(),
+            List.of(endpoint("csp", (URI) null), endpoint("csp", URI.create("/csp/report"))));
+
+        assertNull(provider.reportingEndpoint(HttpRequest.GET("/")), "the Reporting API module advertises the endpoint that has a URL");
+    }
+
     @Test
     void advertisesTheControllerNextToConfiguredEndpointsWithOtherNames() {
         CspReportingEndpointProvider provider = provider(enabledReportTo(), new ContentSecurityPolicyControllerConfigurationProperties(),
@@ -158,8 +186,26 @@ class CspReportingEndpointProviderTest {
         assertEquals("csp", provider.reportingEndpoint(HttpRequest.GET("/")).getName(), "the endpoint matches the report-to directive sent");
     }
 
+    @Test
+    void advertisesTheGroupThatThePolicyOfTheSameRequestNames() {
+        ReportToConfigurationProperties reportTo = enabledReportTo();
+        // The default generator keeps the configuration that a request first used for the whole request.
+        DefaultContentSecurityPolicyGenerator generator = new DefaultContentSecurityPolicyGenerator(new ContentSecurityPolicyConfigurationProperties(),
+            ContentSecurityPolicyDirectiveConfigurations.builder().reportTo(reportTo).build()) {
+            @Override
+            public String reportToGroup(HttpRequest<?> request) {
+                return request.getPath().substring(1);
+            }
+        };
+        CspReportingEndpointProvider provider = new CspReportingEndpointProvider(reportTo,
+            new ContentSecurityPolicyControllerConfigurationProperties(), null, List.of(), generator, new ReportUriConfigurationProperties());
+
+        assertEquals("first", provider.reportingEndpoint(HttpRequest.GET("/first")).getName());
+        assertEquals("second", provider.reportingEndpoint(HttpRequest.GET("/second")).getName());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"/csp/report", " https://app.example.com/csp/report "})
+    @ValueSource(strings = {"/csp/report", " /csp/report ", "/csp/report?source=csp"})
     void warnsWhenReportUriTargetsTheController(String value) {
         ReportUriConfigurationProperties reportUri = new ReportUriConfigurationProperties();
         reportUri.setEnabled(true);
@@ -171,6 +217,20 @@ class CspReportingEndpointProviderTest {
         assertEquals(1, events.size());
         assertEquals(Level.WARN, events.get(0).getLevel());
         assertTrue(events.get(0).getFormattedMessage().contains("application/csp-report"), events.get(0)::getFormattedMessage);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://reports.example.com/csp/report", "https://app.example.com/csp/report", "//reports.example.com/csp/report",
+        "csp/report"})
+    void doesNotWarnAboutAReportUriThatMayTargetAnotherServer(String value) {
+        ReportUriConfigurationProperties reportUri = new ReportUriConfigurationProperties();
+        reportUri.setEnabled(true);
+        reportUri.setValues(List.of(value));
+
+        List<ILoggingEvent> events = capture(() -> new CspReportingEndpointProvider(enabledReportTo(),
+            new ContentSecurityPolicyControllerConfigurationProperties(), null, List.of(), request -> null, reportUri));
+
+        assertEquals(List.of(), events, "an absolute URL with the controller path may name a collector that accepts application/csp-report");
     }
 
     @Test
@@ -198,6 +258,10 @@ class CspReportingEndpointProviderTest {
     }
 
     private static ReportingEndpoint endpoint(String name, String url) {
+        return endpoint(name, URI.create(url));
+    }
+
+    private static ReportingEndpoint endpoint(String name, @Nullable URI url) {
         return new ReportingEndpoint() {
             @Override
             public String getName() {
@@ -206,7 +270,8 @@ class CspReportingEndpointProviderTest {
 
             @Override
             public URI getUrl() {
-                return URI.create(url);
+                // A configuration entry without a url returns null, although the contract is non-null.
+                return url;
             }
         };
     }

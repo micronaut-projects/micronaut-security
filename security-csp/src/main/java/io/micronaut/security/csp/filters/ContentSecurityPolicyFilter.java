@@ -28,7 +28,7 @@ import io.micronaut.security.csp.conf.NonceConfiguration;
 import io.micronaut.security.csp.nonce.ContentSecurityPolicyNonceGenerator;
 
 import java.util.List;
-import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * Selects the requests that receive the Content Security Policy and generates their nonce.
@@ -43,7 +43,8 @@ import java.util.function.BooleanSupplier;
  * filter also stores one nonce for the request, which every such directive shares. Whether a
  * directive uses nonces is decided for each request, from the policy of the default generator, so
  * a configuration refresh that enables nonces takes effect without a restart and a refresh that the
- * generator rejects changes nothing. With another generator, the directive configuration decides.</p>
+ * generator rejects changes nothing. The policy of the response is built from the configuration
+ * that decided the nonce, also when a refresh lands while the request is served. With another generator, the directive configuration decides.</p>
  *
  * <p>The filter runs before the filters of the other server filter phases, so a response that one of
  * them returns early, such as a security rejection, still carries the policy and the nonce.</p>
@@ -59,7 +60,7 @@ final class ContentSecurityPolicyFilter implements Ordered {
     static final String MATCHED_ATTRIBUTE = "io.micronaut.security.csp.filters.matched";
 
     private final ContentSecurityPolicyNonceGenerator cspNonceGenerator;
-    private final BooleanSupplier usesNonce;
+    private final Predicate<HttpRequest<?>> usesNonce;
 
     /**
      * Creates the server filter.
@@ -74,7 +75,7 @@ final class ContentSecurityPolicyFilter implements Ordered {
         this.cspNonceGenerator = cspNonceGenerator;
         this.usesNonce = cspGenerator instanceof DefaultContentSecurityPolicyGenerator defaultGenerator
             ? defaultGenerator::usesNonce
-            : () -> usesNonce(nonceConfigurations);
+            : request -> usesNonce(nonceConfigurations);
     }
 
     /**
@@ -86,7 +87,7 @@ final class ContentSecurityPolicyFilter implements Ordered {
     @RequestFilter
     void filterRequest(HttpRequest<?> request) {
         request.setAttribute(MATCHED_ATTRIBUTE, Boolean.TRUE);
-        if (usesNonce.getAsBoolean()) {
+        if (usesNonce.test(request)) {
             request.setAttribute(ContentSecurityPolicyNonceGenerator.CSP_NONCE_ATTRIBUTE, cspNonceGenerator.generateNonce(request));
         }
     }
