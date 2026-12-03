@@ -34,6 +34,12 @@ public interface OpenIdClientConfiguration extends Named {
     Boolean DEFAULT_PROTECTED_RESOURCE_METADATA = true;
 
     /**
+     * Default value of {@link #isEnforceIdTokenSigningAlgorithms()}.
+     * @since 5.6.0
+     */
+    boolean DEFAULT_ENFORCE_ID_TOKEN_SIGNING_ALGORITHMS = true;
+
+    /**
      * @since 5.3.0
      * @return Whether the OpenID configuration should be fetched from the discovery endpoint derived from {@link #getIssuer()} and {@link #getConfigurationPath()}.
      */
@@ -108,5 +114,13 @@ public interface OpenIdClientConfiguration extends Named {
      */
     default boolean isProtectedResourceMetadata() {
         return DEFAULT_PROTECTED_RESOURCE_METADATA;
+    }
+
+    /**
+     * @since 5.6.0
+     * @return Whether an ID token signed with an algorithm the provider does not list in its {@code id_token_signing_alg_values_supported} metadata is rejected.
+     */
+    default boolean isEnforceIdTokenSigningAlgorithms() {
+        return DEFAULT_ENFORCE_ID_TOKEN_SIGNING_ALGORITHMS;
     }
 }

@@ -1,0 +1,72 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.security.token.jwt.signature;
+
+import io.micronaut.context.annotation.ConfigurationProperties;
+import io.micronaut.security.token.jwt.config.JwtConfigurationProperties;
+import org.jspecify.annotations.NonNull;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+/**
+ * {@link ConfigurationProperties} implementation of {@link SignatureValidationConfiguration}.
+ *
+ * @author Jonas Konrad
+ * @since 5.6.0
+ */
+@ConfigurationProperties(SignatureValidationConfigurationProperties.PREFIX)
+public class SignatureValidationConfigurationProperties implements SignatureValidationConfiguration {
+
+    public static final String PREFIX = JwtConfigurationProperties.PREFIX + ".signature-validation";
+
+    private Set<String> allowedAlgorithms = Collections.emptySet();
+    private int minimumRsaKeySize = DEFAULT_MINIMUM_RSA_KEY_SIZE;
+
+    @Override
+    @NonNull
+    public Set<String> getAllowedAlgorithms() {
+        return allowedAlgorithms;
+    }
+
+    /**
+     * The JSON Web Signature algorithms ({@code alg} header, e.g. {@code RS256}, {@code ES384}) a JWT may be signed with. Tokens signed
+     * with any other algorithm are rejected, whichever signature configuration or JSON Web Key would otherwise verify them. Since the
+     * algorithm determines the elliptic curve, this also restricts the accepted curves. Default value: empty, which allows every algorithm a configured
+     * signature or key supports.
+     *
+     * @param allowedAlgorithms The allowed algorithm names
+     */
+    public void setAllowedAlgorithms(@NonNull Set<String> allowedAlgorithms) {
+        this.allowedAlgorithms = Collections.unmodifiableSet(new LinkedHashSet<>(allowedAlgorithms));
+    }
+
+    @Override
+    public int getMinimumRsaKeySize() {
+        return minimumRsaKeySize;
+    }
+
+    /**
+     * The minimum size in bits of an RSA key used to validate a JWT signature. Smaller keys from a JSON Web Key Set are ignored, and a
+     * smaller statically configured RSA public key fails at startup. Default value: {@value #DEFAULT_MINIMUM_RSA_KEY_SIZE}.
+     *
+     * @param minimumRsaKeySize The minimum RSA key size in bits
+     */
+    public void setMinimumRsaKeySize(int minimumRsaKeySize) {
+        this.minimumRsaKeySize = minimumRsaKeySize;
+    }
+}

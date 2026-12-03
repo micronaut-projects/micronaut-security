@@ -25,6 +25,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.security.oauth2.client.OpenIdProviderMetadata;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.configuration.OpenIdClientConfiguration;
 import io.micronaut.security.oauth2.endpoint.token.response.JWTOpenIdClaims;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdClaims;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdTokenResponse;
@@ -44,6 +45,7 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 import java.text.ParseException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -139,6 +141,13 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
             }
             return Mono.empty();
         }
+        if (!isSigningAlgorithmAdvertised(clientConfiguration, openIdProviderMetadata, signedJwt)) {
+            if (LOG.isErrorEnabled()) {
+                LOG.error("The ID token returned from provider [{}] is signed with algorithm [{}], which the provider metadata does not list in id_token_signing_alg_values_supported",
+                    clientConfiguration.getName(), signedJwt.getHeader().getAlgorithm());
+            }
+            return Mono.empty();
+        }
         return Mono.from(jwksSignatureForOpenIdProviderMetadata(openIdProviderMetadata).verify(signedJwt))
                 .filter(Boolean::booleanValue)
                 .switchIfEmpty(Mono.defer(() -> {
@@ -149,6 +158,28 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
                 }))
                 .map(verified -> jwt)
                 .filter(verifiedJwt -> validateClaims(clientConfiguration, openIdProviderMetadata, verifiedJwt, nonceValidation, request));
+    }
+
+    /**
+     * @param clientConfiguration The OAuth 2.0 client configuration
+     * @param openIdProviderMetadata The OpenID provider metadata
+     * @param signedJwt The ID token
+     * @return Whether the ID token algorithm is listed in the provider's {@code id_token_signing_alg_values_supported}, or the check does not apply
+     */
+    private static boolean isSigningAlgorithmAdvertised(@NonNull OauthClientConfiguration clientConfiguration,
+                                                        @NonNull OpenIdProviderMetadata openIdProviderMetadata,
+                                                        @NonNull SignedJWT signedJwt) {
+        boolean enforce = clientConfiguration.getOpenid()
+            .map(OpenIdClientConfiguration::isEnforceIdTokenSigningAlgorithms)
+            .orElse(OpenIdClientConfiguration.DEFAULT_ENFORCE_ID_TOKEN_SIGNING_ALGORITHMS);
+        if (!enforce) {
+            return true;
+        }
+        List<String> supported = openIdProviderMetadata.getIdTokenSigningAlgValuesSupported();
+        if (supported == null || supported.isEmpty()) {
+            return true;
+        }
+        return supported.contains(signedJwt.getHeader().getAlgorithm().getName());
     }
 
     /**

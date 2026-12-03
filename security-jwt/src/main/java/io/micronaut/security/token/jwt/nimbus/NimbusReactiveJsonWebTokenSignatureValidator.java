@@ -22,6 +22,7 @@ import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.order.OrderUtil;
 import io.micronaut.security.token.jwt.signature.ReactiveSignatureConfiguration;
 import io.micronaut.security.token.jwt.signature.SignatureConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
 import io.micronaut.security.token.jwt.signature.jwks.JwksClientReactorContext;
 import io.micronaut.security.token.jwt.validator.ReactiveJsonWebTokenSignatureValidator;
 import jakarta.inject.Singleton;
@@ -36,15 +37,21 @@ import java.util.List;
 @Singleton
 class NimbusReactiveJsonWebTokenSignatureValidator implements ReactiveJsonWebTokenSignatureValidator<SignedJWT> {
     private final List<ReactiveSignatureConfiguration<SignedJWT>> signatures;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
 
-    public NimbusReactiveJsonWebTokenSignatureValidator(List<SignatureConfiguration> signatureConfigurations,
-                                                        List<ReactiveSignatureConfiguration<SignedJWT>> reactiveSignatureConfigurations) {
+    NimbusReactiveJsonWebTokenSignatureValidator(List<SignatureConfiguration> signatureConfigurations,
+                                                 List<ReactiveSignatureConfiguration<SignedJWT>> reactiveSignatureConfigurations,
+                                                 SignatureValidationConfiguration signatureValidationConfiguration) {
         this.signatures = signatures(signatureConfigurations, reactiveSignatureConfigurations);
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     @Override
     @SingleResult
     public Publisher<Boolean> validateSignature(@NonNull SignedJWT signedToken) {
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(signedToken.getHeader().getAlgorithm())) {
+            return Mono.empty();
+        }
         JwksClientReactorContext jwksClientReactorContext = new JwksClientReactorContext();
         return Flux.fromIterable(signatures)
                 .flatMap(signatureConfiguration -> Mono.from(signatureConfiguration.verify(signedToken))

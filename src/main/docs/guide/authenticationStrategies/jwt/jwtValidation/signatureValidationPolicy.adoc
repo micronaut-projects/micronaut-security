@@ -1,0 +1,22 @@
+Independently of which signature configuration or JSON Web Key verifies a token, you can restrict the signature algorithms and RSA key sizes Micronaut accepts:
+
+[configuration]
+----
+micronaut:
+  security:
+    token:
+      jwt:
+        signature-validation:
+          allowed-algorithms:
+            - RS256
+            - PS384
+            - ES384
+          minimum-rsa-key-size: 3072
+----
+
+- `allowed-algorithms` lists the JWS `alg` header values a token may use. A token with any other algorithm is rejected before its signature is verified. Since each ECDSA algorithm fixes its curve (`ES256` uses P-256, `ES384` uses P-384), this list also restricts the accepted curves. By default, it is empty, and every algorithm a configured signature or key supports is accepted.
+- `minimum-rsa-key-size` is the minimum RSA modulus size in bits. Smaller keys in a JSON Web Key Set, including an OpenID provider's, are ignored, and a statically configured RSA public key (api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureConfiguration[]) that is too small makes the application fail at startup. The default is 2048.
+
+The policy applies to the beans described in this section and to the ID tokens validated during the OpenID Connect authorization code flow.
+
+include::{includedir}configurationProperties/io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties.adoc[]

@@ -23,8 +23,11 @@ import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import io.micronaut.core.util.functional.ThrowingFunction;
 import io.micronaut.core.util.functional.ThrowingSupplier;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -40,8 +43,40 @@ import org.slf4j.LoggerFactory;
 public class DefaultJwkValidator implements JwkValidator {
     private static final Logger LOG = LoggerFactory.getLogger(DefaultJwkValidator.class);
 
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
+
+    /**
+     * Constructor which applies the default {@link SignatureValidationConfiguration}.
+     * @deprecated Use {@link #DefaultJwkValidator(SignatureValidationConfiguration)} instead.
+     */
+    @Deprecated(since = "5.6.0", forRemoval = true)
+    public DefaultJwkValidator() {
+        this(new SignatureValidationConfigurationProperties());
+    }
+
+    /**
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys
+     * @since 5.6.0
+     */
+    @Inject
+    public DefaultJwkValidator(SignatureValidationConfiguration signatureValidationConfiguration) {
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
+    }
+
     @Override
     public boolean validate(SignedJWT jwt, JWK jwk) {
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(jwt.getHeader().getAlgorithm())) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("JWT signature algorithm {} is not allowed", jwt.getHeader().getAlgorithm());
+            }
+            return false;
+        }
+        if (!signatureValidationConfiguration.isKeyAllowed(jwk)) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("JSON Web Key {} is too weak to validate a JWT signature", jwk.getKeyID());
+            }
+            return false;
+        }
         Optional<JWSVerifier> verifier = getVerifier(jwk);
         if (verifier.isPresent()) {
             try {
