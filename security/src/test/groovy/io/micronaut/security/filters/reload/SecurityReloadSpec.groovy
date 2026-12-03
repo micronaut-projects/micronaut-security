@@ -66,7 +66,7 @@ class SecurityReloadSpec extends Specification {
 
         expect:
         urlMapRule.patternList*.access == [['isAnonymous()']]
-        ipRule.patternList*.pattern() == ['0.0.0.0']
+        ipRule.patternList*.matcher('0.0.0.0')*.matches() == [true]
 
         when:
         RefreshResult refresh = edit(context, refresher, [
@@ -82,7 +82,7 @@ class SecurityReloadSpec extends Specification {
         !recreatedUrlMapRule.is(urlMapRule)
         recreatedUrlMapRule.patternList*.access == [['isAuthenticated()']]
         !recreatedIpRule.is(ipRule)
-        recreatedIpRule.patternList*.pattern() == ['127.0.0.1']
+        recreatedIpRule.patternList*.matcher('127.0.0.1')*.matches() == [true]
 
         and: 'the filter holds the new rules'
         !recreatedFilter.is(filter)
