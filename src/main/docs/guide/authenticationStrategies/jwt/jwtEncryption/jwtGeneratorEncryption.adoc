@@ -4,17 +4,17 @@ Setup a link:{api}/io/micronaut/security/token/jwt/signature/secret/SecretSignat
 ----
 include::{testssecurityjwt}/signandencrypt/SignSecretEncryptRSASpec.groovy[indent=0, tag=yamlconfig]
 pem:
-  path: /home/user/rsa-2048bit-key-pair.pem #<2>
+  path: /home/user/rsa-3072bit-key-pair.pem #<2>
 ----
 
 - Name the Signature configuration `generator` to make it participate in JWT token generation.
 - `pem.path` specifies the location of PEM file
 
-Generate a 2048-bit RSA private + public key pair:
+Generate an RSA private + public key pair of at least 3072 bits:
 
 [source, bash]
 ----
-openssl genrsa -out rsa-2048bit-key-pair.pem 2048
+openssl genrsa -out rsa-3072bit-key-pair.pem 3072
 ----
 
 snippet::io.micronaut.security.docs.jwtencryption.RSAOAEPEncryptionConfiguration[tags="clazz"]
