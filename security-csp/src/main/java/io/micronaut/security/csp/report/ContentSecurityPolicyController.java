@@ -19,12 +19,14 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpRequestWrapper;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
-import io.micronaut.http.annotation.Body;
+import io.micronaut.http.ServerHttpRequest;
 import io.micronaut.http.annotation.Consumes;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Post;
+import io.micronaut.http.body.ByteBody;
 import io.micronaut.http.codec.CodecException;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
@@ -34,6 +36,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Receives Content Security Policy reports delivered through the Reporting API.
@@ -47,10 +50,10 @@ import java.util.List;
  *
  * <p>The body is decoded on the blocking executor, not on the event loop: the endpoint is anonymous,
  * so a large or malformed body must not be parsed on a thread that serves other connections. The
- * body is read as a stream, not buffered by the server first, so that the size limit of
- * {@link ContentSecurityPolicyReportBodyReader} bounds the bytes received for a request, also
- * without a {@code Content-Length}. Servlet runtimes buffer the body before the route runs, up to
- * their own request size limit. The handler runs on the same executor, so it may perform I/O.
+ * route binds no body argument, so the server does not buffer the body before the route runs; the
+ * route reads it as a stream, and the size limit of {@link ContentSecurityPolicyReportBodyReader}
+ * bounds the bytes received for a request, also without a {@code Content-Length}, on the Netty
+ * server and on servlet runtimes alike. The handler runs on the same executor, so it may perform I/O.
  * It must treat every field as untrusted input.</p>
  *
  * @see <a href="https://w3c.github.io/reporting/#try-delivery">Reporting API report delivery</a>
@@ -85,16 +88,14 @@ class ContentSecurityPolicyController {
     /**
      * Accepts a batch of reports and acknowledges successful delivery without a response body.
      *
-     * @param body the request body as a stream, or {@code null} when the request has none or the
-     * server runtime does not stream it
      * @param request request that delivered the reports
      * @return HTTP 204 for an accepted batch, or HTTP 400 for a body that is not a valid batch
      */
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Post
     @Consumes(APPLICATION_REPORTS_JSON)
-    HttpResponse<?> report(@Body @Nullable InputStream body, HttpRequest<?> request) {
-        InputStream bodyStream = body != null ? body : bufferedBody(request);
+    HttpResponse<?> report(HttpRequest<?> request) {
+        InputStream bodyStream = requestBody(request);
         if (bodyStream == null) {
             return HttpResponse.badRequest();
         }
@@ -117,14 +118,61 @@ class ContentSecurityPolicyController {
     }
 
     /**
-     * Returns the body that a servlet runtime read before the route ran. Servlet runtimes do not
-     * bind a streaming {@link InputStream} body argument; they buffer the body up to their own
-     * request size limit instead.
+     * Returns the body of the request as a stream. The body of a server request, possibly behind a
+     * request wrapper, is split off the request, which keeps owning it, and only opened on the first
+     * read, after the reader checked the declared {@code Content-Length}: a servlet runtime reads a
+     * small declared body completely when the body is opened. Binding a body argument instead would
+     * make a servlet runtime read the whole body before the route runs. Only a request that is not
+     * a server request falls back to the body that the runtime converts to bytes.
      *
      * @param request the current request
-     * @return the buffered body, or {@code null} when the request has none
+     * @return the body, or {@code null} when the request has none
      */
-    private static @Nullable InputStream bufferedBody(HttpRequest<?> request) {
+    private static @Nullable InputStream requestBody(HttpRequest<?> request) {
+        for (HttpRequest<?> candidate = request; candidate != null;
+             candidate = candidate instanceof HttpRequestWrapper<?> wrapper ? wrapper.getDelegate() : null) {
+            if (candidate instanceof ServerHttpRequest<?> serverRequest) {
+                return new OpenOnReadInputStream(() -> serverRequest.byteBody().split(ByteBody.SplitBackpressureMode.FASTEST).toInputStream());
+            }
+        }
         return request.getBody(byte[].class).map(ByteArrayInputStream::new).orElse(null);
+    }
+
+    /**
+     * An input stream that opens its source on the first read, and closes it only if it was opened.
+     */
+    private static final class OpenOnReadInputStream extends InputStream {
+        private final Supplier<InputStream> source;
+        private @Nullable InputStream opened;
+
+        OpenOnReadInputStream(Supplier<InputStream> source) {
+            this.source = source;
+        }
+
+        @Override
+        public int read() throws IOException {
+            return stream().read();
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            return stream().read(buffer, offset, length);
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (opened != null) {
+                opened.close();
+            }
+        }
+
+        private InputStream stream() {
+            InputStream current = opened;
+            if (current == null) {
+                current = source.get();
+                opened = current;
+            }
+            return current;
+        }
     }
 }

@@ -11,17 +11,25 @@ import io.micronaut.http.client.annotation.Client;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.security.csp.report.ContentSecurityPolicyReport;
 import io.micronaut.security.csp.report.ContentSecurityPolicyReportHandler;
+import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The report controller reads the request body as a stream; this test proves that it also works on
@@ -33,8 +41,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Property(name = "micronaut.security.intercept-url-map[0].http-method", value = "POST")
 @Property(name = "micronaut.security.intercept-url-map[0].access[0]", value = "isAnonymous()")
 @Property(name = "spec.name", value = "ContentSecurityPolicyReportTest")
+@Property(name = "micronaut.server.max-request-size", value = "16MB")
 @MicronautTest
 class ContentSecurityPolicyReportTest {
+    /** The body limit of the report controller. */
+    private static final int MAX_BODY_BYTES = 1024 * 1024;
+    private static final int TIMEOUT_MILLIS = 10_000;
     private static final String REPORT = """
         [{"type": "csp-hash", "age": 1, "url": "https://example.com/", "user_agent": "Example Browser",
           "body": {"document_url": "https://example.com/", "hash": "sha256-example"}}]
@@ -46,6 +58,9 @@ class ContentSecurityPolicyReportTest {
 
     @Inject
     Reports reports;
+
+    @Inject
+    EmbeddedServer server;
 
     @Test
     void tomcatDeliversAReportBatchToTheHandler() {
@@ -63,6 +78,91 @@ class ContentSecurityPolicyReportTest {
             () -> httpClient.toBlocking().exchange(request("[{")));
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+    }
+
+    @Test
+    void tomcatRejectsAChunkedBodyOverTheLimitBeforeTheClientFinishesSendingIt() throws IOException {
+        reports.received.clear();
+        try (Socket socket = connect()) {
+            OutputStream out = socket.getOutputStream();
+            out.write(headers("Transfer-Encoding: chunked"));
+            byte[] chunk = new byte[MAX_BODY_BYTES + 1024];
+            Arrays.fill(chunk, (byte) ' ');
+            chunk[0] = '[';
+            out.write((Integer.toHexString(chunk.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(chunk);
+            out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            // The terminating chunk is never sent: a runtime that buffered the whole body before the
+            // controller ran would wait for it until the read times out.
+
+            assertEquals("HTTP/1.1 400", finalStatusLine(socket));
+        }
+        assertEquals(List.of(), reports.received);
+    }
+
+    @Test
+    void tomcatRejectsADeclaredLengthOverTheLimitWithoutReadingTheBody() throws IOException {
+        reports.received.clear();
+        try (Socket socket = connect()) {
+            OutputStream out = socket.getOutputStream();
+            out.write(headers("Content-Length: " + (MAX_BODY_BYTES + 1)));
+            out.flush();
+            // The body is never sent: a runtime that buffered it before the controller ran would wait
+            // for it until the read times out.
+
+            assertEquals("HTTP/1.1 400", finalStatusLine(socket));
+        }
+        assertEquals(List.of(), reports.received);
+    }
+
+    @Test
+    void tomcatAcceptsAChunkedBatchWithinTheLimit() throws IOException {
+        reports.received.clear();
+        try (Socket socket = connect()) {
+            OutputStream out = socket.getOutputStream();
+            byte[] batch = REPORT.getBytes(StandardCharsets.UTF_8);
+            out.write(headers("Transfer-Encoding: chunked"));
+            out.write((Integer.toHexString(batch.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(batch);
+            out.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            assertEquals("HTTP/1.1 204", finalStatusLine(socket));
+        }
+        assertEquals(1, reports.received.size());
+    }
+
+    private Socket connect() throws IOException {
+        Socket socket = new Socket(server.getHost(), server.getPort());
+        socket.setSoTimeout(TIMEOUT_MILLIS);
+        return socket;
+    }
+
+    private byte[] headers(String... headers) {
+        StringBuilder request = new StringBuilder("POST /csp/report HTTP/1.1\r\n")
+            .append("Host: ").append(server.getHost()).append(':').append(server.getPort()).append("\r\n")
+            .append("Content-Type: application/reports+json\r\n");
+        for (String header : headers) {
+            request.append(header).append("\r\n");
+        }
+        return request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * Returns the status line of the final response without its reason phrase, skipping an interim
+     * {@code 100 Continue}.
+     */
+    private static String finalStatusLine(Socket socket) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+        String line = reader.readLine();
+        while (line != null && line.startsWith("HTTP/1.1 100")) {
+            reader.readLine();
+            line = reader.readLine();
+        }
+        String status = line;
+        assertTrue(status != null && status.startsWith("HTTP/1.1 "), () -> "expected a status line, got " + status);
+        return status.substring(0, "HTTP/1.1 000".length());
     }
 
     private static HttpRequest<byte[]> request(String json) {

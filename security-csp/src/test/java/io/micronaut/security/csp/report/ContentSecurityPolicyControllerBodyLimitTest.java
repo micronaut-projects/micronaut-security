@@ -17,9 +17,14 @@ package io.micronaut.security.csp.report;
 
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpRequestWrapper;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MutableHttpHeaders;
+import io.micronaut.http.ServerHttpRequest;
+import io.micronaut.http.body.ByteBody;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
@@ -29,9 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -119,27 +122,50 @@ class ContentSecurityPolicyControllerBodyLimitTest {
     }
 
     @Test
-    void answersACloseFailureOfTheBodyStreamWithBadRequest() {
-        ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
-            new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
-        InputStream body = new ByteArrayInputStream(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8)) {
-            @Override
-            public void close() throws IOException {
-                throw new IOException("the connection was reset");
-            }
-        };
+    void streamsTheBodyOfAServerRequestBehindAWrapper() {
+        ContentSecurityPolicyController controller = controller();
+        ServerRequest request = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
 
-        HttpResponse<?> response = controller.report(body, HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, ""));
+        HttpResponse<?> response = controller.report(new HttpRequestWrapper<>(request));
 
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
+        assertEquals(1, listener.batches.size());
+        assertEquals(1, request.opened, "the body of the unwrapped server request is read");
     }
 
     @Test
-    void readsTheBodyThatAServletRuntimeBufferedInsteadOfStreaming() {
+    void rejectsADeclaredLengthOverTheLimitWithoutOpeningTheBodyOfAServerRequest() {
+        ContentSecurityPolicyController controller = controller();
+        ServerRequest request = new ServerRequest(CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8));
+        request.getHeaders().add(HttpHeaders.CONTENT_LENGTH, String.valueOf(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1));
+
+        HttpResponse<?> response = controller.report(request);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        assertEquals(0, request.opened, "a servlet runtime reads a declared body completely when it is opened");
+        assertEquals(List.of(), listener.batches);
+    }
+
+    @Test
+    void stopsReadingTheBodyOfAServerRequestAtTheLimit() {
+        ContentSecurityPolicyController controller = controller();
+        byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2];
+        Arrays.fill(body, (byte) ' ');
+        body[0] = '[';
+        ServerRequest request = new ServerRequest(body);
+
+        HttpResponse<?> response = controller.report(request);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        assertEquals(List.of(), listener.batches);
+    }
+
+    @Test
+    void readsTheConvertedBodyOfARequestThatIsNotAServerRequest() {
         ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
             new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
 
-        HttpResponse<?> response = controller.report(null, HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH,
+        HttpResponse<?> response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH,
             CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8)));
 
         assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
@@ -151,10 +177,40 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         ContentSecurityPolicyController controller = new ContentSecurityPolicyController(listener,
             new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
 
-        HttpResponse<?> response = controller.report(null, HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
+        HttpResponse<?> response = controller.report(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, null));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(List.of(), listener.batches);
+    }
+
+    private ContentSecurityPolicyController controller() {
+        return new ContentSecurityPolicyController(listener,
+            new ContentSecurityPolicyReportBodyReader(server.getApplicationContext().getBean(JsonMapper.class)));
+    }
+
+    /**
+     * A server request, as a servlet runtime passes it to the route, that counts how often its body is opened.
+     */
+    private static final class ServerRequest extends HttpRequestWrapper<Object> implements ServerHttpRequest<Object> {
+        private final byte[] body;
+        private int opened;
+
+        ServerRequest(byte[] body) {
+            super(HttpRequest.POST(ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH, (Object) null)
+                .contentType(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON));
+            this.body = body;
+        }
+
+        @Override
+        public MutableHttpHeaders getHeaders() {
+            return (MutableHttpHeaders) super.getHeaders();
+        }
+
+        @Override
+        public ByteBody byteBody() {
+            opened++;
+            return byteBodyFactory().adapt(body);
+        }
     }
 
     private Socket connect() throws IOException {
