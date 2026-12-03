@@ -70,6 +70,23 @@ class CspNonceFunctionalTest {
     }
 
     @Test
+    void revalidationKeepsThePolicyOfTheCachedPage() {
+        withClient(Map.of("micronaut.security.csp.script-src.nonce", true), client -> {
+            HttpResponse<String> page = client.exchange(HttpRequest.GET("/revalidated"), String.class);
+            assertEquals(nonceSource(viewNonce(page)), policy(page).scriptSrc().value());
+            String etag = page.header(HttpHeaders.ETAG);
+            assertNotNull(etag);
+
+            HttpResponse<String> revalidated = client.exchange(HttpRequest.GET("/revalidated").header(HttpHeaders.IF_NONE_MATCH, etag), String.class);
+
+            assertEquals(304, revalidated.code());
+            assertNull(revalidated.header(HttpHeaders.CONTENT_SECURITY_POLICY),
+                "a cache would replace the policy of the stored page, whose nonce differs, with this one");
+            assertNull(revalidated.header(HttpHeaders.CONTENT_SECURITY_POLICY_REPORT_ONLY));
+        });
+    }
+
+    @Test
     void everyRequestGetsADifferentNonce() {
         withClient(Map.of("micronaut.security.csp.script-src.nonce", true), client -> {
             Set<String> nonces = new HashSet<>();
@@ -182,11 +199,22 @@ class CspNonceFunctionalTest {
     @Requires(property = "spec.name", value = SPEC_NAME)
     @Controller
     static class CspNonceController {
+        private static final String ETAG = "\"v1\"";
 
         @View("csp-nonce")
         @Get
         Map<String, Object> index() {
             return Map.of();
+        }
+
+        @Get("/revalidated")
+        @Produces(MediaType.TEXT_HTML)
+        HttpResponse<String> revalidated(HttpRequest<?> request) {
+            if (ETAG.equals(request.getHeaders().get(HttpHeaders.IF_NONE_MATCH))) {
+                return HttpResponse.<String>notModified().header(HttpHeaders.ETAG, ETAG);
+            }
+            String nonce = request.getAttribute(ContentSecurityPolicyNonceGenerator.CSP_NONCE_ATTRIBUTE, String.class).orElseThrow();
+            return HttpResponse.ok("<script nonce=\"" + nonce + "\">console.log('cached');</script>").header(HttpHeaders.ETAG, ETAG);
         }
 
         @Get("/nonce-attribute")

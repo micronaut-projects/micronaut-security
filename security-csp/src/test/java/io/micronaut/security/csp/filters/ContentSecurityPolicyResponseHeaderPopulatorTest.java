@@ -20,6 +20,7 @@ import io.micronaut.http.HttpHeaderEntry;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.security.csp.DefaultContentSecurityPolicyGenerator;
 import io.micronaut.security.csp.conf.ContentSecurityPolicyDirectiveConfigurations;
@@ -74,6 +75,36 @@ class ContentSecurityPolicyResponseHeaderPopulatorTest {
         assertEquals(
                 List.of(new HttpHeaderEntry(HttpHeaders.CONTENT_SECURITY_POLICY_REPORT_ONLY, "default-src 'none'")),
                 populator.findHttpHeaders(HttpRequest.GET("/"), HttpResponse.ok()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void omitsTheHeaderFromANotModifiedResponseSoThatACacheKeepsThePolicyOfTheStoredPage(boolean reportOnly) {
+        ContentSecurityPolicyConfigurationProperties configuration = new ContentSecurityPolicyConfigurationProperties();
+        configuration.setReportOnly(reportOnly);
+        ContentSecurityPolicyResponseHeaderPopulator populator = new ContentSecurityPolicyResponseHeaderPopulator(
+                request -> fail("a 304 response carries no policy, so none is generated"),
+                configuration,
+                new ContentSecurityPolicyFilterConfigurationProperties()
+        );
+
+        assertNull(populator.findHttpHeaders(HttpRequest.GET("/"), HttpResponse.notModified()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 204, 302, 404})
+    void writesTheHeaderOnOtherStatuses(int status) {
+        ContentSecurityPolicyResponseHeaderPopulator populator = new ContentSecurityPolicyResponseHeaderPopulator(
+                request -> new ContentSecurityPolicy(List.of(
+                        new ContentSecurityPolicyDirective(ContentSecurityPolicyDirectiveNames.DEFAULT_SRC, "'none'")
+                )),
+                new ContentSecurityPolicyConfigurationProperties(),
+                new ContentSecurityPolicyFilterConfigurationProperties()
+        );
+
+        assertEquals(
+                List.of(new HttpHeaderEntry(HttpHeaders.CONTENT_SECURITY_POLICY, "default-src 'none'")),
+                populator.findHttpHeaders(HttpRequest.GET("/"), HttpResponse.status(HttpStatus.valueOf(status))));
     }
 
     @Test

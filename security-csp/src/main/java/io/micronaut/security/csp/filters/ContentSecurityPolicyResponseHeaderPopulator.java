@@ -23,6 +23,7 @@ import io.micronaut.http.HttpHeaderEntry;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
+import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.ServerFilter;
 import io.micronaut.http.server.filter.ResponseHeaderPopulator;
 import io.micronaut.security.csp.ContentSecurityPolicy;
@@ -43,6 +44,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * The header is only added to requests that {@link ContentSecurityPolicyFilter} matched, and not if
  * the response already contains it. With the default {@code /**} pattern, it is added to every
  * response, including one that a filter ordered before {@link ContentSecurityPolicyFilter} returned.
+ *
+ * <p>A {@code 304 Not Modified} response receives no header. A cache that revalidates its stored
+ * response updates the stored headers from the {@code 304} response (RFC 9111, Section 4.3.4), so
+ * a policy with a fresh nonce would replace the policy whose nonce the stored page carries, and the
+ * browser would block the page's scripts and styles. Without the header, the cache keeps the policy
+ * it stored with the page.</p>
  *
  * <p>When the generator throws, for example because a custom generator built a directive from request
  * data that {@link io.micronaut.security.csp.ContentSecurityPolicyDirective} rejects, the populator
@@ -91,7 +98,8 @@ final class ContentSecurityPolicyResponseHeaderPopulator implements ResponseHead
 
     @Override
     public @Nullable Collection<HttpHeaderEntry> findHttpHeaders(HttpRequest<?> request, HttpResponse<?> response) {
-        if (!matchAll && request.getAttribute(ContentSecurityPolicyFilter.MATCHED_ATTRIBUTE).isEmpty()) {
+        if (response.code() == HttpStatus.NOT_MODIFIED.getCode()
+            || !matchAll && request.getAttribute(ContentSecurityPolicyFilter.MATCHED_ATTRIBUTE).isEmpty()) {
             return null;
         }
         try {
