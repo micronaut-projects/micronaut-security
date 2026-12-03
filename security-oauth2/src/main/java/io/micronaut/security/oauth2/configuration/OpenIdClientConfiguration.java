@@ -118,7 +118,7 @@ public interface OpenIdClientConfiguration extends Named {
 
     /**
      * @since 5.6.0
-     * @return Whether an ID token signed with an algorithm the provider does not list in its {@code id_token_signing_alg_values_supported} metadata is rejected.
+     * @return Whether an ID token returned by the token endpoint and signed with an algorithm the provider does not list in its {@code id_token_signing_alg_values_supported} metadata is rejected.
      */
     default boolean isEnforceIdTokenSigningAlgorithms() {
         return DEFAULT_ENFORCE_ID_TOKEN_SIGNING_ALGORITHMS;

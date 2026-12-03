@@ -47,12 +47,20 @@ public class SignatureValidationConfigurationProperties implements SignatureVali
      * The JSON Web Signature algorithms ({@code alg} header, e.g. {@code RS256}, {@code ES384}) a JWT may be signed with. Tokens signed
      * with any other algorithm are rejected, whichever signature configuration or JSON Web Key would otherwise verify them. Since the
      * algorithm determines the elliptic curve, this also restricts the accepted curves. Default value: empty, which allows every algorithm a configured
-     * signature or key supports.
+     * signature or key supports. Names are case-sensitive; surrounding whitespace and blank entries are ignored.
      *
      * @param allowedAlgorithms The allowed algorithm names
      */
     public void setAllowedAlgorithms(@NonNull Set<String> allowedAlgorithms) {
-        this.allowedAlgorithms = Collections.unmodifiableSet(new LinkedHashSet<>(allowedAlgorithms));
+        Set<String> algorithms = new LinkedHashSet<>();
+        for (String algorithm : allowedAlgorithms) {
+            // A comma-separated value from an environment variable or a properties file is split without trimming.
+            String trimmed = algorithm == null ? "" : algorithm.trim();
+            if (!trimmed.isEmpty()) {
+                algorithms.add(trimmed);
+            }
+        }
+        this.allowedAlgorithms = Collections.unmodifiableSet(algorithms);
     }
 
     @Override
@@ -62,7 +70,7 @@ public class SignatureValidationConfigurationProperties implements SignatureVali
 
     /**
      * The minimum size in bits of an RSA key used to validate a JWT signature. Smaller keys from a JSON Web Key Set are ignored, and a
-     * smaller statically configured RSA public key fails at startup. Default value: {@value #DEFAULT_MINIMUM_RSA_KEY_SIZE}.
+     * smaller RSASignatureConfiguration public key fails the creation of the signature configurations. Default value: 2048.
      *
      * @param minimumRsaKeySize The minimum RSA key size in bits
      */

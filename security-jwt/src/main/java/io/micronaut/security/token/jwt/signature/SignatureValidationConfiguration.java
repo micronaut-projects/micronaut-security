@@ -64,6 +64,8 @@ public interface SignatureValidationConfiguration {
     }
 
     /**
+     * Only the size of RSA keys is checked by default.
+     *
      * @param key A key used to validate a JWT signature
      * @return Whether the key is strong enough according to this policy
      */
@@ -75,6 +77,9 @@ public interface SignatureValidationConfiguration {
     }
 
     /**
+     * Only the size of RSA keys is checked by default. A key which cannot be converted to a Java public key is not rejected here,
+     * because it cannot verify any signature anyway, and the verifier reports the conversion error.
+     *
      * @param jwk A JSON Web Key used to validate a JWT signature
      * @return Whether the key is strong enough according to this policy
      */
@@ -84,7 +89,7 @@ public interface SignatureValidationConfiguration {
             try {
                 return isKeyAllowed(rsaKey.toRSAPublicKey());
             } catch (JOSEException e) {
-                return false;
+                return true;
             }
         }
         return true;

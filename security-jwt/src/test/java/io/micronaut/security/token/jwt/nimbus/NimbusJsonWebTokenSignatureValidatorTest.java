@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NimbusJsonWebTokenSignatureValidatorTest {
 
     private static final String SECRET = "test-fixture-not-a-secret-256-bits-long!!!";
+    private static final String LONG_SECRET = "test-fixture-not-a-secret-but-long-enough-for-hs512-which-needs-512-bits!!";
 
     private static SecretSignature secretSignature(String secret) {
         SecretSignatureConfiguration config = new SecretSignatureConfiguration("generator");
@@ -144,17 +145,25 @@ class NimbusJsonWebTokenSignatureValidatorTest {
     @Test
     void allowedAlgorithmsAreBoundFromConfiguration() throws Exception {
         try (ApplicationContext context = ApplicationContext.run(Map.of(
-            "micronaut.security.token.jwt.signatures.secret.generator.secret", SECRET,
+            "micronaut.security.token.jwt.signatures.secret.generator.secret", LONG_SECRET,
             "micronaut.security.token.jwt.signature-validation.allowed-algorithms", "HS512,RS256"))) {
-            SecretSignature hs256 = secretSignature(SECRET);
+            SecretSignature hs256 = secretSignature(LONG_SECRET);
             SignedJWT token = SignedJWT.parse(hs256.sign(new JWTClaimsSet.Builder().subject("sherlock").build()).serialize());
             assertEquals(JWSAlgorithm.HS256, token.getHeader().getAlgorithm());
             assertFalse(context.getBean(NimbusJsonWebTokenSignatureValidator.class).validateSignature(token));
             assertTrue(Mono.from(context.getBean(NimbusReactiveJsonWebTokenSignatureValidator.class).validateSignature(token)).blockOptional().isEmpty());
+
+            SecretSignatureConfiguration hs512Config = new SecretSignatureConfiguration("hs512");
+            hs512Config.setSecret(LONG_SECRET);
+            hs512Config.setJwsAlgorithm(JWSAlgorithm.HS512);
+            SignedJWT hs512 = SignedJWT.parse(new SecretSignature(hs512Config).sign(new JWTClaimsSet.Builder().subject("sherlock").build()).serialize());
+            assertEquals(JWSAlgorithm.HS512, hs512.getHeader().getAlgorithm());
+            assertTrue(context.getBean(NimbusJsonWebTokenSignatureValidator.class).validateSignature(hs512));
+            assertEquals(Boolean.TRUE, Mono.from(context.getBean(NimbusReactiveJsonWebTokenSignatureValidator.class).validateSignature(hs512)).block());
         }
         try (ApplicationContext context = ApplicationContext.run(Map.of(
-            "micronaut.security.token.jwt.signatures.secret.generator.secret", SECRET))) {
-            SignedJWT token = SignedJWT.parse(secretSignature(SECRET).sign(new JWTClaimsSet.Builder().subject("sherlock").build()).serialize());
+            "micronaut.security.token.jwt.signatures.secret.generator.secret", LONG_SECRET))) {
+            SignedJWT token = SignedJWT.parse(secretSignature(LONG_SECRET).sign(new JWTClaimsSet.Builder().subject("sherlock").build()).serialize());
             assertTrue(context.getBean(NimbusJsonWebTokenSignatureValidator.class).validateSignature(token));
         }
     }

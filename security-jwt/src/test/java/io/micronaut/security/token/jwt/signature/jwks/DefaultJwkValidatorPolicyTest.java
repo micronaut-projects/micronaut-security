@@ -120,7 +120,7 @@ class DefaultJwkValidatorPolicyTest {
     }
 
     @Test
-    void staticRsaPublicKeySmallerThanTheMinimumFailsAtStartup() throws Exception {
+    void factoryRejectsStaticRsaPublicKeySmallerThanTheMinimum() throws Exception {
         RSAPublicKey weak = (RSAPublicKey) rsaKeyPair(1024).getPublic();
         RSAPublicKey strong = (RSAPublicKey) rsaKeyPair(2048).getPublic();
         RSASignatureFactory factory = new RSASignatureFactory();

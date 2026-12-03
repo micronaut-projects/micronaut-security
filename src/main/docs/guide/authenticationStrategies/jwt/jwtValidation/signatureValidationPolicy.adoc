@@ -14,9 +14,9 @@ micronaut:
           minimum-rsa-key-size: 3072
 ----
 
-- `allowed-algorithms` lists the JWS `alg` header values a token may use. A token with any other algorithm is rejected before its signature is verified. Since each ECDSA algorithm fixes its curve (`ES256` uses P-256, `ES384` uses P-384), this list also restricts the accepted curves. By default, it is empty, and every algorithm a configured signature or key supports is accepted.
-- `minimum-rsa-key-size` is the minimum RSA modulus size in bits. Smaller keys in a JSON Web Key Set, including an OpenID provider's, are ignored, and a statically configured RSA public key (api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureConfiguration[]) that is too small makes the application fail at startup. The default is 2048.
+- `allowed-algorithms` lists the JWS `alg` header values a signed token may use. A signed token with any other algorithm is rejected before its signature is verified. Names are case-sensitive; surrounding whitespace and blank entries are ignored. The list does not apply to unsigned tokens, which are only accepted when no signature configuration exists. Since each ECDSA algorithm fixes its curve (`ES256` uses P-256, `ES384` uses P-384), this list also restricts the accepted curves. By default, it is empty, and every algorithm a configured signature or key supports is accepted.
+- `minimum-rsa-key-size` is the minimum RSA modulus size in bits. Smaller keys in a JSON Web Key Set, including an OpenID provider's, are ignored, and an api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureConfiguration[] bean whose public key is too small fails the creation of the signature configurations, so every token validation fails with an error that names the setting. This happens when the signature configurations are first needed, usually on the first request, not at startup. The default is 2048. Only the size of RSA keys is checked. Signature configurations you create yourself, for example by instantiating api:io.micronaut.security.token.jwt.signature.rsa.RSASignature[] or api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureGenerator[], are not checked.
 
-The policy applies to the beans described in this section and to the ID tokens validated during the OpenID Connect authorization code flow.
+The policy applies to the beans described in this section and to the ID token which the OpenID provider's token endpoint returns.
 
 include::{includedir}configurationProperties/io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties.adoc[]

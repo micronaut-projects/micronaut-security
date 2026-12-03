@@ -30,6 +30,8 @@ import io.micronaut.core.util.functional.ThrowingSupplier;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,10 +45,15 @@ import org.slf4j.LoggerFactory;
 public class DefaultJwkValidator implements JwkValidator {
     private static final Logger LOG = LoggerFactory.getLogger(DefaultJwkValidator.class);
 
-    private final SignatureValidationConfiguration signatureValidationConfiguration;
+    private static final int MAX_LOGGED_REJECTED_KEYS = 64;
+
+    private final Set<String> loggedRejectedKeys = ConcurrentHashMap.newKeySet();
+    private SignatureValidationConfiguration signatureValidationConfiguration;
 
     /**
-     * Constructor which applies the default {@link SignatureValidationConfiguration}.
+     * Constructor which applies the default {@link SignatureValidationConfiguration} until the configured one is injected
+     * through {@link #setSignatureValidationConfiguration(SignatureValidationConfiguration)}, which happens for a subclass bean
+     * which uses this constructor too.
      * @deprecated Use {@link #DefaultJwkValidator(SignatureValidationConfiguration)} instead.
      */
     @Deprecated(since = "5.6.0", forRemoval = true)
@@ -63,6 +70,18 @@ public class DefaultJwkValidator implements JwkValidator {
         this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
+    /**
+     * Sets the policy for the accepted algorithms and keys. Dependency injection calls this method, so a subclass bean
+     * which calls the deprecated no-argument constructor also applies the configured policy.
+     *
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys
+     * @since 5.6.0
+     */
+    @Inject
+    public void setSignatureValidationConfiguration(SignatureValidationConfiguration signatureValidationConfiguration) {
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
+    }
+
     @Override
     public boolean validate(SignedJWT jwt, JWK jwk) {
         if (!signatureValidationConfiguration.isAlgorithmAllowed(jwt.getHeader().getAlgorithm())) {
@@ -72,9 +91,7 @@ public class DefaultJwkValidator implements JwkValidator {
             return false;
         }
         if (!signatureValidationConfiguration.isKeyAllowed(jwk)) {
-            if (LOG.isDebugEnabled()) {
-                LOG.debug("JSON Web Key {} is too weak to validate a JWT signature", jwk.getKeyID());
-            }
+            logRejectedKey(jwk);
             return false;
         }
         Optional<JWSVerifier> verifier = getVerifier(jwk);
@@ -88,6 +105,18 @@ public class DefaultJwkValidator implements JwkValidator {
             }
         }
         return false;
+    }
+
+    private void logRejectedKey(JWK jwk) {
+        if (!LOG.isWarnEnabled()) {
+            return;
+        }
+        // The keys come from a configured JSON Web Key Set, not from the token, but a rejected key would otherwise be logged on every request.
+        String description = jwk.getKeyType() + " key " + jwk.getKeyID() + " (" + jwk.size() + " bits)";
+        if (loggedRejectedKeys.size() < MAX_LOGGED_REJECTED_KEYS && loggedRejectedKeys.add(description)) {
+            LOG.warn("JSON Web Key {} is not used to validate JWT signatures because the signature validation policy rejects it; RSA keys need at least {} bits ({}.minimum-rsa-key-size)",
+                description, signatureValidationConfiguration.getMinimumRsaKeySize(), SignatureValidationConfigurationProperties.PREFIX);
+        }
     }
 
     /**

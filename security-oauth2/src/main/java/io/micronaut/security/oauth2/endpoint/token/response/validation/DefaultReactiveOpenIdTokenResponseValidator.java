@@ -31,6 +31,8 @@ import io.micronaut.security.oauth2.endpoint.token.response.OpenIdClaims;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdTokenResponse;
 import io.micronaut.security.token.jwt.nimbus.ReactiveJwksSignature;
 import io.micronaut.security.token.jwt.signature.ReactiveSignatureConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import io.micronaut.security.token.jwt.signature.jwks.JwkSetFetcher;
 import io.micronaut.security.token.jwt.signature.jwks.JwkValidator;
 import io.micronaut.security.token.jwt.signature.jwks.JwksSignatureConfigurationProperties;
@@ -73,6 +75,7 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
     private final JsonWebTokenParser<JWT> jsonWebTokenParser;
     private final JwkValidator jwkValidator;
     private final JwkSetFetcher<JWKSet> jwkSetFetcher;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
     private final Map<JwksKey, ReactiveSignatureConfiguration<SignedJWT>> jwksSignatures = new ConcurrentHashMap<>();
 
     /**
@@ -82,19 +85,22 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
      * @param jsonWebTokenParser JSON Web Token (JWT) parser
      * @param jwkValidator The JWK validator
      * @param jwkSetFetcher JSON Web Key Set fetcher
+     * @param signatureValidationConfiguration Policy for the accepted signature algorithms
      */
     DefaultReactiveOpenIdTokenResponseValidator(@NonNull Collection<OpenIdClaimsValidator> idTokenValidators,
                                                 @NonNull Collection<GenericJwtClaimsValidator<HttpRequest<?>>> genericJwtClaimsValidators,
                                                 @Nullable NonceClaimValidator nonceClaimValidator,
                                                 @NonNull JsonWebTokenParser<JWT> jsonWebTokenParser,
                                                 @NonNull JwkValidator jwkValidator,
-                                                @NonNull JwkSetFetcher<JWKSet> jwkSetFetcher) {
+                                                @NonNull JwkSetFetcher<JWKSet> jwkSetFetcher,
+                                                @NonNull SignatureValidationConfiguration signatureValidationConfiguration) {
         this.openIdClaimsValidators = idTokenValidators;
         this.genericJwtClaimsValidators = genericJwtClaimsValidators;
         this.nonceClaimValidator = nonceClaimValidator;
         this.jsonWebTokenParser = jsonWebTokenParser;
         this.jwkValidator = jwkValidator;
         this.jwkSetFetcher = jwkSetFetcher;
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     @Override
@@ -138,6 +144,14 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
         if (!(jwt instanceof SignedJWT signedJwt)) {
             if (LOG.isErrorEnabled()) {
                 LOG.error("The ID token returned from provider [{}] is not a signed JWT", clientConfiguration.getName());
+            }
+            return Mono.empty();
+        }
+        // Checked here too, because the JwkValidator bean which also applies the policy may be replaced.
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(signedJwt.getHeader().getAlgorithm())) {
+            if (LOG.isErrorEnabled()) {
+                LOG.error("The ID token returned from provider [{}] is signed with algorithm [{}], which {}.allowed-algorithms does not allow",
+                    clientConfiguration.getName(), signedJwt.getHeader().getAlgorithm(), SignatureValidationConfigurationProperties.PREFIX);
             }
             return Mono.empty();
         }

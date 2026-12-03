@@ -14,7 +14,7 @@ Generate an RSA private + public key pair of at least 3072 bits:
 
 [source, bash]
 ----
-openssl genrsa -out rsa-3072bit-key-pair.pem 3072
+openssl genrsa -traditional -out rsa-3072bit-key-pair.pem 3072
 ----
 
 snippet::io.micronaut.security.docs.jwtencryption.RSAOAEPEncryptionConfiguration[tags="clazz"]

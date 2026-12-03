@@ -15,15 +15,25 @@
  */
 package io.micronaut.security.oauth2.endpoint.token.response.validation;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.SignedJWT;
 import com.nimbusds.jwt.JWT;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Replaces;
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.security.oauth2.client.DefaultOpenIdProviderMetadata;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdTokenResponse;
 import io.micronaut.security.oauth2.mock.MockOpenIdProvider;
+import io.micronaut.security.token.jwt.signature.jwks.DefaultJwkValidator;
+import io.micronaut.security.token.jwt.signature.jwks.JwkValidator;
+import jakarta.inject.Singleton;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -83,6 +93,19 @@ class DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest {
         }
     }
 
+    @Test
+    void globalAllowedAlgorithmsApplyToIdTokensWhenTheJwkValidatorIsReplaced() {
+        try (EmbeddedServer server = server(Map.of(
+            "spec.name", "DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest.replaced",
+            "micronaut.security.token.jwt.signature-validation.allowed-algorithms", "PS256,ES384"))) {
+            assertTrue(server.getApplicationContext().getBean(JwkValidator.class) instanceof PolicyUnawareJwkValidator);
+            assertTrue(validate(server, JWSAlgorithm.RS256).isEmpty());
+        }
+        try (EmbeddedServer server = server(Map.of("spec.name", "DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest.replaced"))) {
+            assertTrue(validate(server, JWSAlgorithm.RS256).isPresent());
+        }
+    }
+
     private static EmbeddedServer server(Map<String, Object> extra) {
         Map<String, Object> properties = new HashMap<>(Map.of(
             "micronaut.security.authentication", "cookie",
@@ -106,5 +129,22 @@ class DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest {
         response.setTokenType("bearer");
         response.setIdToken(idToken);
         return Mono.from(validator.validate(clientConfiguration, metadata, response, NONCE)).blockOptional();
+    }
+
+    /**
+     * Verifies with the JWK alone, ignoring the signature validation policy.
+     */
+    @Singleton
+    @Replaces(DefaultJwkValidator.class)
+    @Requires(property = "spec.name", value = "DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest.replaced")
+    static class PolicyUnawareJwkValidator implements JwkValidator {
+        @Override
+        public boolean validate(SignedJWT jwt, JWK jwk) {
+            try {
+                return jwk instanceof RSAKey rsaKey && jwt.verify(new RSASSAVerifier(rsaKey));
+            } catch (JOSEException e) {
+                return false;
+            }
+        }
     }
 }

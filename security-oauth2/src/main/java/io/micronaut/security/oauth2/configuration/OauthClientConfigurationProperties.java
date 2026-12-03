@@ -581,8 +581,8 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
         }
 
         /**
-         * Whether an ID token signed with an algorithm that the provider does not list in its {@code id_token_signing_alg_values_supported}
-         * metadata is rejected. Only applies when the provider metadata lists at least one algorithm. Default value: true.
+         * Whether an ID token returned by the token endpoint and signed with an algorithm that the provider does not list in its {@code id_token_signing_alg_values_supported}
+         * metadata is rejected. Only applies when the provider metadata lists at least one algorithm, and not to ID tokens sent as request credentials in idtoken authentication mode. Default value: true.
          * @param enforceIdTokenSigningAlgorithms Whether to reject ID tokens signed with an algorithm the provider does not advertise
          */
         public void setEnforceIdTokenSigningAlgorithms(boolean enforceIdTokenSigningAlgorithms) {
