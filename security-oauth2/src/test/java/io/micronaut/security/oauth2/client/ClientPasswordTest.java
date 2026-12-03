@@ -1,0 +1,178 @@
+package io.micronaut.security.oauth2.client;
+
+import io.micronaut.core.beans.BeanIntrospection;
+import io.micronaut.http.HttpHeaders;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.MutableHttpRequest;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ClientPasswordTest {
+
+    // Non-secret example values of RFC 6749 Section 2.3.1
+    private static final String CLIENT_ID = "s6BhdRkqt3";
+    private static final String CLIENT_SECRET = "7Fjfp0ZBr1KtDRbnfVdmIw";
+
+    @Test
+    void isIntrospected() {
+        BeanIntrospection<ClientPassword> introspection = assertDoesNotThrow(() -> BeanIntrospection.getIntrospection(ClientPassword.class));
+
+        assertEquals(2, introspection.getBeanProperties().size());
+        assertTrue(introspection.getProperty("clientId").isPresent());
+        assertTrue(introspection.getProperty("clientSecret").isPresent());
+    }
+
+    @Test
+    void readsClientPasswordFromBasicAuthorizationHeader() {
+        ClientPassword clientPassword = ClientPassword.of(headers(basic(CLIENT_ID + ":" + CLIENT_SECRET)));
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void clientSecretMayContainTheDelimiter() {
+        ClientPassword clientPassword = ClientPassword.of(headers(basic(CLIENT_ID + ":abc:def")));
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals("abc:def", clientPassword.clientSecret());
+    }
+
+    @Test
+    void returnsNullWithoutAuthorizationHeader() {
+        assertNull(ClientPassword.of(HttpRequest.GET("/token").getHeaders()));
+    }
+
+    @Test
+    void returnsNullForEmptyAuthorizationHeader() {
+        assertNull(ClientPassword.of(headers("")));
+    }
+
+    @Test
+    void returnsNullForOtherAuthenticationScheme() {
+        assertNull(ClientPassword.of(headers("Bearer " + encode(CLIENT_ID + ":" + CLIENT_SECRET))));
+    }
+
+    @Test
+    void returnsNullForInvalidBase64() {
+        assertNull(ClientPassword.of(headers("Basic not*base64")));
+    }
+
+    @Test
+    void returnsNullWithoutDelimiter() {
+        assertNull(ClientPassword.of(headers(basic(CLIENT_ID + CLIENT_SECRET))));
+    }
+
+    @Test
+    void returnsNullForBlankClientId() {
+        assertNull(ClientPassword.of(headers(basic(":" + CLIENT_SECRET))));
+        assertNull(ClientPassword.of(headers(basic("  :" + CLIENT_SECRET))));
+    }
+
+    @Test
+    void returnsNullForBlankClientSecret() {
+        assertNull(ClientPassword.of(headers(basic(CLIENT_ID + ":"))));
+        assertNull(ClientPassword.of(headers(basic(CLIENT_ID + ":  "))));
+    }
+
+    @Test
+    void returnsNullForNullAuthorizationHeaderValue() {
+        assertNull(ClientPassword.of((String) null));
+    }
+
+    @Test
+    void readsClientPasswordFromBody() {
+        ClientPassword clientPassword = ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID, "client_secret", CLIENT_SECRET));
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void returnsNullForNullBody() {
+        assertNull(ClientPassword.of((Map<String, Object>) null));
+    }
+
+    @Test
+    void returnsNullForBodyWithoutClientId() {
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_secret", CLIENT_SECRET)));
+    }
+
+    @Test
+    void returnsNullForBodyWithoutClientSecret() {
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID)));
+    }
+
+    @Test
+    void readsClientPasswordFromRequestAuthorizationHeader() {
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", "")
+            .header(HttpHeaders.AUTHORIZATION, basic(CLIENT_ID + ":" + CLIENT_SECRET));
+
+        ClientPassword clientPassword = ClientPassword.of(request);
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void authorizationHeaderTakesPrecedenceOverBody() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("client_id", "other-client");
+        body.put("client_secret", "other-secret");
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", body)
+            .header(HttpHeaders.AUTHORIZATION, basic(CLIENT_ID + ":" + CLIENT_SECRET));
+
+        ClientPassword clientPassword = ClientPassword.of(request);
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void readsClientPasswordFromRequestBodyWithoutAuthorizationHeader() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("client_id", CLIENT_ID);
+        body.put("client_secret", CLIENT_SECRET);
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", body);
+
+        ClientPassword clientPassword = ClientPassword.of(request);
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void returnsNullForRequestWithoutAuthorizationHeaderOrBody() {
+        assertNull(ClientPassword.of(HttpRequest.GET("/token")));
+    }
+
+    private static HttpHeaders headers(String authorization) {
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", "")
+            .header(HttpHeaders.AUTHORIZATION, authorization);
+        return request.getHeaders();
+    }
+
+    private static String basic(String credentials) {
+        return "Basic " + encode(credentials);
+    }
+
+    private static String encode(String value) {
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+}
