@@ -17,6 +17,7 @@ package io.micronaut.security.reporting;
 
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.Test;
 import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @Property(name = "spec.name", value = ReportingEndpointsFilterTest.SPEC_NAME)
 @Property(name = ReportingEndpointConfiguration.PREFIX + ".csp.url", value = "/csp/report")
@@ -61,13 +64,37 @@ class ReportingEndpointsFilterTest {
         assertEquals(CUSTOM_HEADER, response.header(ReportingEndpoints.HEADER_NAME));
     }
 
+    @Test
+    void omitsTheHeaderFromANotModifiedResponseSoThatACacheKeepsTheStoredEndpoints(@Client("/") HttpClient httpClient) {
+        BlockingHttpClient client = httpClient.toBlocking();
+
+        HttpResponse<?> page = client.exchange(HttpRequest.GET("/reporting-endpoints/revalidated"));
+        HttpResponse<?> revalidated = client.exchange(HttpRequest.GET("/reporting-endpoints/revalidated")
+            .header(HttpHeaders.IF_NONE_MATCH, page.header(HttpHeaders.ETAG)));
+
+        assertEquals(HttpStatus.OK, page.getStatus());
+        assertNotNull(page.header(ReportingEndpoints.HEADER_NAME));
+        assertEquals(HttpStatus.NOT_MODIFIED, revalidated.getStatus());
+        assertNull(revalidated.header(ReportingEndpoints.HEADER_NAME));
+    }
+
     @Requires(property = "spec.name", value = SPEC_NAME)
     @Controller("/reporting-endpoints")
     static final class TestController {
+        private static final String ETAG = "\"v1\"";
+
         @Get
         @Status(HttpStatus.OK)
         void index() {
             // No response body is required; the test only exercises reporting header generation.
+        }
+
+        @Get("/revalidated")
+        MutableHttpResponse<?> revalidated(HttpRequest<?> request) {
+            if (ETAG.equals(request.getHeaders().get(HttpHeaders.IF_NONE_MATCH))) {
+                return HttpResponse.notModified().header(HttpHeaders.ETAG, ETAG);
+            }
+            return HttpResponse.ok().header(HttpHeaders.ETAG, ETAG);
         }
 
         @Get("/custom")

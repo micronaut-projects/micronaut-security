@@ -160,6 +160,33 @@ class CspConfigurationRefreshTest {
     }
 
     @Test
+    void revalidationAfterAGroupRenameKeepsThePolicyAndTheEndpointsOfTheCachedPage() {
+        Map<String, Object> properties = new HashMap<>(Map.of(
+            "spec.name", SPEC_NAME,
+            "micronaut.security.csp.report-to.enabled", true));
+        try (ApplicationContext context = ApplicationContext.builder().propertySources(PropertySource.of("refreshable", properties)).start();
+             EmbeddedServer server = context.getBean(EmbeddedServer.class).start();
+             HttpClient httpClient = context.createBean(HttpClient.class, server.getURL())) {
+            HttpResponse<String> page = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh/revalidated"), String.class);
+            assertEquals("report-to csp", ContentSecurityPolicy.of(page).reportTo().toHeaderValue());
+            assertEquals("csp=\"/csp/report\"", page.header("Reporting-Endpoints"));
+
+            properties.put("micronaut.security.csp.report-to.group", "renamed");
+            refresh(context);
+
+            HttpResponse<String> revalidated = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh/revalidated")
+                .header(HttpHeaders.IF_NONE_MATCH, page.header(HttpHeaders.ETAG)), String.class);
+            assertEquals(304, revalidated.code());
+            assertNull(revalidated.header(HttpHeaders.CONTENT_SECURITY_POLICY), "the cache keeps the policy stored with the page");
+            assertNull(revalidated.header("Reporting-Endpoints"), "the cache keeps the endpoint for the group that the stored policy names");
+
+            HttpResponse<String> fresh = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh/revalidated"), String.class);
+            assertEquals("report-to renamed", ContentSecurityPolicy.of(fresh).reportTo().toHeaderValue());
+            assertEquals("renamed=\"/csp/report\"", fresh.header("Reporting-Endpoints"));
+        }
+    }
+
+    @Test
     void aRefreshedSettingThatIsNotABooleanIsRejected() {
         Map<String, Object> properties = new HashMap<>(Map.of(
             "micronaut.security.csp.script-src.self", true,
@@ -266,10 +293,21 @@ class CspConfigurationRefreshTest {
     @Requires(property = "spec.name", value = SPEC_NAME)
     @Controller("/csp-refresh")
     static class RefreshController {
+        private static final String ETAG = "\"v1\"";
+
         @Get
         @Produces(MediaType.TEXT_HTML)
         String index(HttpRequest<?> request) {
             return request.getAttribute(ContentSecurityPolicyNonceGenerator.CSP_NONCE_ATTRIBUTE, String.class).orElse("no nonce");
+        }
+
+        @Get("/revalidated")
+        @Produces(MediaType.TEXT_HTML)
+        HttpResponse<String> revalidated(HttpRequest<?> request) {
+            if (ETAG.equals(request.getHeaders().get(HttpHeaders.IF_NONE_MATCH))) {
+                return HttpResponse.<String>notModified().header(HttpHeaders.ETAG, ETAG);
+            }
+            return HttpResponse.ok("page").header(HttpHeaders.ETAG, ETAG);
         }
     }
 }
