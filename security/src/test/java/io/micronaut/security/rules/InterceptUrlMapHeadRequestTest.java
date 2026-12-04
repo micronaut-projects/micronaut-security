@@ -121,7 +121,7 @@ class InterceptUrlMapHeadRequestTest {
             () -> method + " " + path + " should have been rejected");
         assertEquals(HttpStatus.UNAUTHORIZED, anonymous.getStatus(), () -> "anonymous " + method + " " + path);
 
-        // once authenticated, the request reaches the router, which has no route for this method
+        // once authenticated, the request reaches the server, which has no route or static resource for this method
         HttpClientResponseException authenticated = assertThrows(HttpClientResponseException.class,
             () -> client.exchange(request(method, path).bearerAuth(TEST_TOKEN)),
             () -> method + " " + path + " should not have been routed");
@@ -133,6 +133,10 @@ class InterceptUrlMapHeadRequestTest {
             // only GET and HEAD routes exist for /admin/secret
             Arguments.of(HttpMethod.POST, "/admin/secret"),
             Arguments.of(HttpMethod.DELETE, "/admin/secret"),
+            // a static resource is only served for GET and HEAD requests
+            Arguments.of(HttpMethod.POST, "/assets/protected.txt"),
+            Arguments.of(HttpMethod.PUT, "/assets/protected.txt"),
+            Arguments.of(HttpMethod.DELETE, "/assets/protected.txt"),
             // @Get(headRoute = false) declares no HEAD route, so the HEAD request is unrouted
             Arguments.of(HttpMethod.HEAD, "/admin/no-head-route"));
     }
@@ -143,9 +147,6 @@ class InterceptUrlMapHeadRequestTest {
             Arguments.of(HttpMethod.HEAD, "/admin/secret"),
             Arguments.of(HttpMethod.GET, "/assets/protected.txt"),
             Arguments.of(HttpMethod.HEAD, "/assets/protected.txt"),
-            Arguments.of(HttpMethod.POST, "/assets/protected.txt"),
-            Arguments.of(HttpMethod.PUT, "/assets/protected.txt"),
-            Arguments.of(HttpMethod.DELETE, "/assets/protected.txt"),
             Arguments.of(HttpMethod.GET, "/admin/explicit-head"),
             Arguments.of(HttpMethod.GET, "/admin/no-head-route"),
             // an explicitly declared @Head method keeps the policy of the method-less entry, not the public GET policy
