@@ -14,6 +14,7 @@ import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth-authorization-server.issuer", value = "https://accounts.google.com")
+@Property(name = "micronaut.security.endpoints.keys.path", value = "/oauth2/v3/certs")
+@Property(name = "micronaut.security.endpoints.oauth.path", value = "/token")
 @Property(name = "spec.name", value = "GoogleAccountsOauthAuthorizationServerControllerTest")
 @MicronautTest
 class GoogleAccountsOauthAuthorizationServerControllerTest {
@@ -29,7 +32,49 @@ class GoogleAccountsOauthAuthorizationServerControllerTest {
     void oauthAuthorizationServerMetadata(@Client("/") HttpClient httpClient) {
         BlockingHttpClient client = httpClient.toBlocking();
         HttpRequest<?> request = HttpRequest.GET("/.well-known/oauth-authorization-server");
-        assertDoesNotThrow(() -> client.exchange(request));
+        OauthAuthorizationServerMetadata metadata = assertDoesNotThrow(() -> client.retrieve(request, OauthAuthorizationServerMetadata.class));
+        assertEquals("https://accounts.google.com", metadata.issuer());
+//        assertEquals("https://accounts.google.com/o/oauth2/v2/auth", metadata.authorizationEndpoint());
+//        assertEquals("https://oauth2.googleapis.com/device/code", metadata.deviceAuthorizationCode());
+//        assertEquals("https://oauth2.googleapis.com/token", metadata.tokenEndpoint());
+//        assertEquals("https://openidconnect.googleapis.com/v1/userinfo", metadata.userinfoEndpoint());
+//        assertEquals("https://oauth2.googleapis.com/revoke", metadata.revocationEndpoint());
+//        assertEquals("https://www.googleapis.com/oauth2/v3/certs", metadata.jwksUri());
+//        assertEquals(List.of("code",
+//            "token",
+//            "id_token",
+//            "code token",
+//            "code id_token",
+//            "token id_token",
+//            "code token id_token",
+//            "none"), metadata.responseTypesSupported());
+//        assertEquals(List.of("public"), metadata.subjectTypesSupported());
+//        assertEquals(List.of("RS256"), metadata.idTokenSigningAlgValuesSupported());
+//        assertEquals(List.of("client_secret_post", "client_secret_basic"), metadata.tokenEndpointAuthMethodsSupported());
+//        assertEquals(List.of("aud",
+//            "email",
+//            "email_verified",
+//            "exp",
+//            "family_name",
+//            "given_name",
+//            "iat",
+//            "iss",
+//            "name",
+//            "picture",
+//            "sub"), metadata.claimsSupported());
+//
+//        assertEquals(List.of("plain", "S256"), metadata.codeChallengeMethodsSupported());
+//        assertEquals(List.of("authorization_code",
+//            "refresh_token",
+//            "urn:ietf:params:oauth:grant-type:device_code",
+//            "urn:ietf:params:oauth:grant-type:jwt-bearer"), metadata.grantTypesSupported());
+//        assertEquals("https://developers.google.com/identity/protocols/oauth2", metadata.serviceDocumentation());
+//        assertEquals(List.of("query",
+//            "fragment",
+//            "form_post"), metadata.responseModesSupported());
+//        assertTrue(metadata.authorizationResponseIssParameterSupported());
+//        assertEquals("https://developers.google.com/terms/api-services-user-data-policy", metadata.opPolicyUri());
+//        assertEquals("https://developers.google.com/terms", metadata.opTosUri());
     }
 
     @Requires(property = "spec.name", value = "GoogleAccountsOauthAuthorizationServerControllerTest")
