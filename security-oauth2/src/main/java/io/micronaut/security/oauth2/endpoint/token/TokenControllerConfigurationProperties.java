@@ -17,6 +17,7 @@ package io.micronaut.security.oauth2.endpoint.token;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.config.SecurityConfigurationProperties;
 import io.micronaut.security.endpoints.ControllerConfigurationProperties;
@@ -30,6 +31,7 @@ import java.util.List;
  * @since 1.0
  */
 @Requires(property = TokenControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE, defaultValue = StringUtils.TRUE)
+@Internal
 @ConfigurationProperties(TokenControllerConfigurationProperties.PREFIX)
 public class TokenControllerConfigurationProperties extends ControllerConfigurationProperties implements TokenControllerConfiguration {
 

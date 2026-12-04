@@ -22,10 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-
+@Property(name = "micronaut.security.endpoints.oauth-token.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth-authorization.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth-authorization-server.issuer", value = "https://app.chesstournament64.com")
-@Property(name = "micronaut.security.endpoints.oauth.path", value = "/oauth/token")
 @Property(name = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
 @MicronautTest
 class ChessTournament64OauthAuthorizationServerControllerTest {
@@ -36,7 +36,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         HttpRequest<?> request = HttpRequest.GET("/.well-known/oauth-authorization-server");
         OauthAuthorizationServerMetadata metadata = assertDoesNotThrow(() -> client.retrieve(request, OauthAuthorizationServerMetadata.class));
         assertEquals("https://app.chesstournament64.com", metadata.issuer());
-//            "authorization_endpoint":"https://app.chesstournament64.com/oauth/authorize",
+        assertEquals("https://app.chesstournament64.com/oauth/authorize", metadata.authorizationEndpoint());
         assertEquals(List.of("authorization_code"), metadata.grantTypesSupported());
 //            "token_endpoint_auth_methods_supported":["none"],
 //            "scopes_supported":["mcp"],
