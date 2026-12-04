@@ -1,0 +1,114 @@
+package io.micronaut.security.token.refresh;
+
+import io.micronaut.core.annotation.NonNull;
+import io.micronaut.core.annotation.Nullable;
+import io.micronaut.core.async.annotation.SingleResult;
+import io.micronaut.core.util.StringUtils;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.cookie.Cookie;
+import io.micronaut.security.endpoints.GrantTypeHandler;
+import io.micronaut.security.endpoints.ReactiveGrantTypeHandler;
+import io.micronaut.security.endpoints.TokenRefreshRequest;
+import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
+import io.micronaut.security.errors.OauthErrorResponseException;
+import io.micronaut.security.handlers.LoginHandler;
+import io.micronaut.security.token.cookie.RefreshTokenCookieConfiguration;
+import io.micronaut.security.token.cookie.RefreshTokenCookieConfigurationProperties;
+import io.micronaut.security.token.validator.RefreshTokenValidator;
+import jakarta.inject.Named;
+import jakarta.inject.Singleton;
+import org.reactivestreams.Publisher;
+import reactor.core.publisher.Mono;
+
+import java.util.Map;
+import java.util.Optional;
+
+@Named(RefreshTokenGrantTypeHandler.GRANT_TYPE_REFRESH_TOKEN_TYPE)
+@Singleton
+public class RefreshTokenGrantTypeHandler implements ReactiveGrantTypeHandler {
+    public static final String GRANT_TYPE_REFRESH_TOKEN_TYPE = "refresh_token";
+    private final RefreshTokenPersistence refreshTokenPersistence;
+    private final RefreshTokenValidator refreshTokenValidator;
+    private final RefreshTokenCookieConfiguration refreshTokenCookieConfiguration;
+    private final LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler;
+
+    public RefreshTokenGrantTypeHandler(RefreshTokenPersistence refreshTokenPersistence,
+                                        RefreshTokenValidator refreshTokenValidator,
+                                        RefreshTokenCookieConfiguration refreshTokenCookieConfiguration,
+                                        LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler) {
+        this.refreshTokenPersistence = refreshTokenPersistence;
+        this.refreshTokenValidator = refreshTokenValidator;
+        this.refreshTokenCookieConfiguration = refreshTokenCookieConfiguration;
+        this.loginHandler = loginHandler;
+    }
+
+    @Override
+    public String getName() {
+        return GRANT_TYPE_REFRESH_TOKEN_TYPE;
+    }
+
+    @SingleResult
+    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request) {
+        String refreshToken = resolveRefreshToken(null, refreshCookieValue(request, refreshTokenCookieConfiguration));
+        return createResponse(request, refreshToken);
+    }
+
+    @Override
+    @SingleResult
+    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request, Map<String, Object> body) {
+        TokenRefreshRequest tokenRefreshRequest = null;
+        if (body == null) {
+            Object grantTypeObject = body.get(GrantTypeHandler.GRANT_TYPE);
+            Object refreshTokenObject = body.get(TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN);
+            if (grantTypeObject != null && refreshTokenObject != null) {
+                tokenRefreshRequest = new TokenRefreshRequest(grantTypeObject.toString(), refreshTokenObject.toString());
+            }
+        }
+        String refreshToken = resolveRefreshToken(tokenRefreshRequest, refreshCookieValue(request, refreshTokenCookieConfiguration));
+        return createResponse(request, refreshToken);
+    }
+
+    @SingleResult
+    private Publisher<HttpResponse<?>> createResponse(HttpRequest<?> request, String refreshToken) {
+        Optional<String> validRefreshToken = refreshTokenValidator.validate(refreshToken);
+        if (!validRefreshToken.isPresent()) {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_GRANT, "Refresh token is invalid", null);
+        }
+        return Mono.from(refreshTokenPersistence.getAuthentication(validRefreshToken.get()))
+                .map(authentication -> loginHandler.loginRefresh(authentication, refreshToken, request));
+    }
+
+    @Nullable
+    static String refreshCookieValue(HttpRequest<?> request, @Nullable RefreshTokenCookieConfiguration refreshTokenCookieConfiguration) {
+        String cookieRefreshName = refreshTokenCookieConfiguration != null
+            ? refreshTokenCookieConfiguration.getCookieName()
+            : RefreshTokenCookieConfigurationProperties.DEFAULT_COOKIENAME;
+        return request.getCookies().findCookie(cookieRefreshName)
+            .map(Cookie::getValue)
+            .orElse(null);
+    }
+
+    @NonNull
+    private String resolveRefreshToken(TokenRefreshRequest tokenRefreshRequest, String cookieRefreshToken) {
+        String refreshToken = null;
+        if (tokenRefreshRequest != null) {
+            if (StringUtils.isEmpty(tokenRefreshRequest.getGrantType()) || StringUtils.isEmpty(tokenRefreshRequest.getRefreshToken())) {
+                throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token and grant_type are required", null);
+            }
+            if (!tokenRefreshRequest.getGrantType().equals(TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN)) {
+                throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.UNSUPPORTED_GRANT_TYPE, "grant_type must be refresh_token", null);
+            }
+            refreshToken = tokenRefreshRequest.getRefreshToken();
+        } else if (cookieRefreshToken != null) {
+            refreshToken = cookieRefreshToken;
+        } else {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token and grant_type are required", null);
+        }
+        if (StringUtils.isEmpty(refreshToken)) {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token is required", null);
+        }
+        return refreshToken;
+    }
+}
