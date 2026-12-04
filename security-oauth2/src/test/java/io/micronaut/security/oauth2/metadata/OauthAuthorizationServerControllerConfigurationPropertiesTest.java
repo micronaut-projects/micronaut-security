@@ -22,7 +22,7 @@ class OauthAuthorizationServerControllerConfigurationPropertiesTest {
 
     @Test
     void issuerIsBoundFromConfiguration() {
-        Map<String, Object> properties = Map.of("micronaut.security.endpoints.oauth-authorization-server.issuer", "https://auth.example.com");
+        Map<String, Object> properties = Map.of("micronaut.security.endpoints.oauth.server.issuer", "https://auth.example.com");
         try (ApplicationContext context = ApplicationContext.run(properties)) {
             OauthAuthorizationServerControllerConfiguration configuration = context.getBean(OauthAuthorizationServerControllerConfiguration.class);
             assertEquals("https://auth.example.com", configuration.getIssuer());
@@ -31,7 +31,7 @@ class OauthAuthorizationServerControllerConfigurationPropertiesTest {
 
     @Test
     void scopesSupportedIsBoundFromConfiguration() {
-        Map<String, Object> properties = Map.of("micronaut.security.endpoints.oauth-authorization-server.scopes-supported", List.of("openid", "profile", "mcp"));
+        Map<String, Object> properties = Map.of("micronaut.security.endpoints.oauth.server.scopes-supported", List.of("openid", "profile", "mcp"));
         try (ApplicationContext context = ApplicationContext.run(properties)) {
             OauthAuthorizationServerControllerConfiguration configuration = context.getBean(OauthAuthorizationServerControllerConfiguration.class);
             assertEquals(List.of("openid", "profile", "mcp"), configuration.getScopesSupported());

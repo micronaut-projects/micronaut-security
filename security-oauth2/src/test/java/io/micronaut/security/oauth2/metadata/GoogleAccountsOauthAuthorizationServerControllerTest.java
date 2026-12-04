@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.issuer", value = "https://accounts.google.com")
+@Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth.server.issuer", value = "https://accounts.google.com")
 @Property(name = "micronaut.security.endpoints.keys.path", value = "/oauth2/v3/certs")
 @Property(name = "micronaut.security.endpoints.oauth.path", value = "/token")
 @Property(name = "spec.name", value = "GoogleAccountsOauthAuthorizationServerControllerTest")

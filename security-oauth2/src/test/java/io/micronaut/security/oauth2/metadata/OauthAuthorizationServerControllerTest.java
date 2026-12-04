@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Property(name = "spec.name", value = OauthAuthorizationServerControllerTest.SPEC_NAME)
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
 @MicronautTest
 class OauthAuthorizationServerControllerTest {
 
@@ -81,7 +81,7 @@ class OauthAuthorizationServerControllerTest {
     void controllerIsNotLoadedWhenDisabled() {
         Map<String, Object> configuration = Map.of(
             "spec.name", SPEC_NAME,
-            "micronaut.security.endpoints.oauth-authorization-server.enabled", StringUtils.FALSE);
+            "micronaut.security.endpoints.oauth.server.enabled", StringUtils.FALSE);
         try (ApplicationContext context = ApplicationContext.run(configuration)) {
             assertFalse(context.containsBean(OauthAuthorizationServerController.class));
         }
@@ -91,8 +91,8 @@ class OauthAuthorizationServerControllerTest {
     void pathIsConfigurable() throws JSONException {
         Map<String, Object> configuration = Map.of(
             "spec.name", SPEC_NAME,
-            "micronaut.security.endpoints.oauth-authorization-server.enabled", StringUtils.TRUE,
-            "micronaut.security.endpoints.oauth-authorization-server.path", "/.well-known/oauth-authorization-server/tenant1");
+            "micronaut.security.endpoints.oauth.server.enabled", StringUtils.TRUE,
+            "micronaut.security.endpoints.oauth.server.path", "/.well-known/oauth-authorization-server/tenant1");
         try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, configuration);
              HttpClient client = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
             assertTrue(server.getApplicationContext().containsBean(OauthAuthorizationServerController.class));

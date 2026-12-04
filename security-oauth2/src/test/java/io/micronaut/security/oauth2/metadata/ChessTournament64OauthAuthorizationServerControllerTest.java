@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Property(name = "micronaut.security.endpoints.oauth.authorization.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.issuer", value = "https://app.chesstournament64.com")
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.scopes-supported[0]", value = "mcp")
+@Property(name = "micronaut.security.endpoints.oauth.server.scopes-supported[0]", value = "mcp")
 @Property(name = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
 @MicronautTest
 class ChessTournament64OauthAuthorizationServerControllerTest {
@@ -46,7 +46,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         assertEquals("https://app.chesstournament64.com/oauth/token", metadata.tokenEndpoint());
         //assertTrue(metadata.authorizationResponseIssParameterSupported());
         assertEquals(List.of("code"), metadata.responseTypesSupported());
-//            "response_types_supported":["code"],"code_challenge_methods_supported":["S256"]}
+//,"code_challenge_methods_supported":["S256"]}
     }
 
     @Requires(property = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
