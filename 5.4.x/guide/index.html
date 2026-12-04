@@ -433,7 +433,7 @@
         <h1>Micronaut Security</h1>
         <p></p>
         <p>Official Security Solution for Micronaut</p>
-        <p><strong>Version:</strong> 5.4.3 </p>
+        <p><strong>Version:</strong> 5.4.4 </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
@@ -531,6 +531,15 @@ Micronaut Security 3.x requires Micronaut 3.x.
 <div class="sectionbody">
 <div class="ulist">
 <ul>
+<li>
+<p>So that the roles granted by <a href="#runAsAsync"><code>@RunAs</code></a> no longer reach code outside the annotated method, starting with 5.5.4 code the caller chains after calling a <code>@RunAs</code> method that returns a reactive type or a <code>CompletionStage</code>, or that is a Kotlin <code>suspend</code> function, now runs with the caller&#8217;s authentication, or without an authentication when the caller has none, such as a scheduled task without an authentication. Previously it ran with the run-as authentication, so operators the caller added to the returned publisher, dependent stages of the returned <code>CompletionStage</code> and the code after a suspend call saw the run-as name and roles. The same applies to a publisher the method emits as an element: it now runs with the authentication of the code that subscribes to it. If such code now fails an authorization check or no longer sees the run-as roles, move that work inside the annotated method.</p>
+</li>
+<li>
+<p>Starting with 5.5.4, a method annotated with <a href="#runAs"><code>@RunAs</code></a> in a class that is also annotated with <code>@RunAs</code> now uses only the method&#8217;s annotation. The new behavior requires Micronaut Core 5.2.26 or later. With an older Micronaut Core, calling a method whose annotation Micronaut Core cannot read apart from the class&#8217;s, or whose <code>name</code> or roles it cannot resolve, fails with a <code>ConfigurationException</code> instead of running. Previously the method&#8217;s annotation was combined with the class&#8217;s: the roles of both annotations were granted, even when the method set <code>appendRoles = false</code>, and the members the method did not set, such as <code>name</code>, <code>attributes</code>, <code>appendRoles</code> or <code>appendAttributes</code>, came from the class&#8217;s annotation. Those members no longer come from the class&#8217;s annotation. In particular, <code>appendRoles</code> and <code>appendAttributes</code> default to <code>true</code>, so a method in a class with <code>appendRoles = false</code> or <code>appendAttributes = false</code> now keeps the caller&#8217;s roles or attributes unless it repeats that setting. To keep a value of the class&#8217;s annotation for such a method, repeat it in the method&#8217;s annotation. Repeat <code>name</code> when the method can be called without an authentication, otherwise calling the method now fails with a <code>ConfigurationException</code>. Methods without their own <code>@RunAs</code> still use the class&#8217;s annotation.</p>
+</li>
+<li>
+<p>When <code>micronaut.server.context-path</code> is set, the security filter also handles requests outside the context path. With <code>micronaut.security.reject-not-found</code> enabled (the default), such a request is rejected like any other request that matches no route: it is answered with 401 when anonymous or 403 when authenticated, or redirected where redirects for rejected requests apply (for example, a browser request with session-based authentication), instead of 404. Set <code>micronaut.security.reject-not-found</code> to <code>false</code> to answer 404 again. Likewise, a request whose single-segment path variable holds an encoded slash (<code>%2F</code>) is no longer routed, and is answered with 404 once security admits it; intercept URL map patterns are evaluated as before. Both changes follow the Micronaut Core version the application runs on, not the Micronaut Security version: they apply with Micronaut Core 5.2.23 or later (Micronaut Platform 5.2.6 or later). Micronaut Security 5.5.3 depends on Micronaut Core 5.2.25.</p>
+</li>
 <li>
 <p>Starting with 5.5.2, a password grant (<code>micronaut.security.oauth2.clients.*.grant-type: password</code>) whose credentials the token endpoint of the OAuth 2.0 or OpenID provider rejects with a 4xx response, for example <code>400</code> with <code>invalid_grant</code> for a wrong password, is an authentication failure: <code>POST /login</code> answers <code>401 Unauthorized</code>, a <a href="../api/io/micronaut/security/event/LoginFailedEvent.html">LoginFailedEvent</a> is published (with the reason <code>CREDENTIALS_DO_NOT_MATCH</code> for <code>invalid_grant</code>, otherwise <code>UNKNOWN</code>) and, with <code>micronaut.security.authentication-provider-strategy: ANY</code>, the rejection no longer turns the login response into a <code>500</code> when no other provider authenticates the user. Previously the client error propagated out of <a href="../api/io/micronaut/security/oauth2/endpoint/token/request/password/ReactiveOpenIdPasswordAuthenticationProvider.html">ReactiveOpenIdPasswordAuthenticationProvider</a> and <a href="../api/io/micronaut/security/oauth2/endpoint/token/request/password/ReactiveOauthPasswordAuthenticationProvider.html">ReactiveOauthPasswordAuthenticationProvider</a> and <code>POST /login</code> answered <code>500 Internal Server Error</code>. The <code>401</code> body carries the same message for every rejection, so it does not tell a wrong password from an account the provider locked or a verification it demands; the reason of the <a href="../api/io/micronaut/security/event/LoginFailedEvent.html">LoginFailedEvent</a> does. Not every 4xx response is a verdict on the credentials, and the following are still propagated as errors (<code>POST /login</code> stays a server error and no <a href="../api/io/micronaut/security/event/LoginFailedEvent.html">LoginFailedEvent</a> is published), as a 5xx response or a connection failure is: a <code>408</code>, <code>425</code> or <code>429</code> response and a response whose error code is <code>temporarily_unavailable</code> or <code>server_error</code>, since some providers and the proxies in front of them signal a transient condition with a 4xx status; and a response whose error code is <code>invalid_client</code>, <code>unauthorized_client</code>, <code>unsupported_grant_type</code> or <code>invalid_request</code>, or whose status is <code>404</code>, <code>405</code>, <code>407</code> or <code>415</code>, which rejects the client or the request rather than the user&#8217;s credentials, for example while the client secret is rotated, and would otherwise surface as a <code>401</code> for every user. The latter are never caused by the user and are logged at <code>WARN</code>; a rejection of the credentials is logged at <code>DEBUG</code>. Micronaut Security logs only the HTTP status and the error code, never the response body, and only parses the body when its content type is JSON or absent; the HTTP client itself may log an excerpt of a JSON body it fails to decode at <code>DEBUG</code>.</p>
 </li>
@@ -3003,8 +3012,9 @@ class RunAsService {
 </div>
 <div class="paragraph">
 <p>Micronaut Security builds an <a href="../api/io/micronaut/security/authentication/Authentication.html">Authentication</a> from <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a> and sets it in the current security context for the invocation.
+In every case, the run-as authentication applies only to the annotated method.
 For synchronous methods, Micronaut Security restores the previous authentication when the method returns.
-For asynchronous methods (for example, <code>CompletionStage</code> and reactive return types), Micronaut Security restores the previous authentication when the asynchronous result completes.
+For asynchronous methods, see <a href="#runAsAsync">Asynchronous methods</a>.
 The annotation does not authenticate the incoming request or permanently replace the caller&#8217;s identity.</p>
 </div>
 <div class="paragraph">
@@ -3013,6 +3023,14 @@ The annotation value is an alias for <code>roles</code>, so <code>@RunAs("ROLE_A
 Set <code>appendRoles</code> or <code>appendAttributes</code> to <code>false</code> to replace the current values instead.
 If <code>name</code> is omitted or blank and an authentication already exists, Micronaut Security keeps the current user name.
 You can also use <code>jakarta.annotation.security.RunAs</code>; Micronaut Security maps it to <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a> and uses the Jakarta annotation value as the run-as role.</p>
+</div>
+<div class="paragraph">
+<p>When both a class and one of its methods are annotated with <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a>, Micronaut Security uses the method&#8217;s annotation on its own for that method.
+This also applies when the class is annotated with <code>jakarta.annotation.security.RunAs</code>, and when the method is annotated with an annotation that is itself annotated with <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a>.
+Members the method&#8217;s annotation does not set do not come from the class&#8217;s annotation, so repeat the <code>name</code>, roles, attributes, <code>appendRoles</code> or <code>appendAttributes</code> the method needs.
+If the class sets <code>appendRoles = false</code> or <code>appendAttributes = false</code>, repeat it on the method; otherwise the method keeps the caller&#8217;s roles or attributes.
+Repeat <code>name</code> when the method can be called without an authentication, otherwise calling the method fails with a <code>ConfigurationException</code>.
+Methods without their own annotation use the class&#8217;s annotation.</p>
 </div>
 <div class="admonitionblock note">
 <table>
@@ -3028,6 +3046,64 @@ The use of <code>jakarta.annotation.security.RunAs</code> requires <code>io.micr
 </div>
 <div class="paragraph">
 <p>One good use case is a bean with <a href="../api/io/micronaut/scheduling/annotation/Scheduled.html">Scheduled</a> methods. Because <a href="https://docs.micronaut.io/latest/guide/#scheduling">scheduled tasks</a> do not run as part of an incoming authenticated request, <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a> lets the scheduled job delegate to services that expect an authenticated user.</p>
+</div>
+<div class="paragraph">
+<p>If a scheduled method without <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a> calls an asynchronous <a href="../api/io/micronaut/security/annotation/RunAs.html">@RunAs</a> method and chains work after the call, for example operators on a returned <code>Mono</code> or a <code>thenApply</code> on a returned <code>CompletionStage</code>, that work runs without an authentication, because the scheduled task has none. Move that work inside the annotated method.</p>
+</div>
+<div class="sect1">
+<h2 id="runAsAsync">Asynchronous methods</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>For asynchronous methods, code the caller chains after the call runs with the caller&#8217;s authentication, or without an authentication when the caller has none:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>For a method returning a reactive type such as <code>Publisher</code>, <code>Mono</code> or <code>Flux</code>, the method body runs with the run-as authentication. So does the work its publisher does when it is subscribed to, asked for more elements, or cancelled. Operators inside the method also find the run-as authentication in the Reactor context. Elements, errors and completion reach the subscriber with the authentication that was current when the returned publisher was subscribed to, or with no authentication when there was none. Callbacks the caller registers in the Reactor context, such as <code>doOnDiscard</code> or <code>onErrorContinue</code>, also run with the caller&#8217;s authentication, even though the method&#8217;s operators invoke them.</p>
+</li>
+<li>
+<p>For a method returning a <code>CompletionStage</code>, the method body and the tasks it submits to executors which propagate the context run with the run-as authentication. Dependent stages the caller chains to the returned stage, such as <code>thenApply</code> or <code>handle</code>, run with the authentication that was current when the method was called, or with no authentication when there was none. This holds even when another caller registers the dependent, so do not share a returned stage between callers. Cancelling the returned stage, or completing it before the method&#8217;s stage completes, for example with <code>orTimeout</code>, <code>complete</code> or <code>completeExceptionally</code>, also cancels or completes the method&#8217;s own stage when that stage is a <code>CompletableFuture</code> other than one from <code>minimalCompletionStage()</code>, and the callbacks the method attached to its stage then run with the run-as authentication.</p>
+</li>
+<li>
+<p>For a Kotlin <code>suspend</code> function, the function body runs with the run-as authentication, including after it suspends when the coroutine runs on a dispatcher, for example under <code>runBlocking</code> or on <code>Dispatchers.Default</code>. The caller&#8217;s code after the call runs with the caller&#8217;s authentication, or without an authentication when the caller had none.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A returned publisher uses the caller&#8217;s authentication at the time it is subscribed to, not at the time the method was called, because a publisher does no work until it is subscribed to.</p>
+</div>
+<div class="paragraph">
+<p>With Reactor&#8217;s automatic context propagation, which Micronaut Reactor enables when <code>io.micrometer:context-propagation</code> is on the classpath, the caller&#8217;s authentication for a returned <code>Mono</code> or <code>Flux</code> comes from the subscriber&#8217;s Reactor context instead. A Reactor subscriber, for example <code>block()</code>, sees the authentication that was current where it subscribed, while a subscriber that is not a Reactor subscriber receives the elements without an authentication.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+Move work which needs the run-as roles inside the annotated method.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The run-as authentication does not reach:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>callbacks the method attaches to a future that another thread completes, for example a <code>thenApply</code> on a future the method receives as an argument and which is completed elsewhere;</p>
+</li>
+<li>
+<p>values the method returns which do their work later, for example a publisher emitted as an element, a <code>Stream</code>, or a <code>Flow</code> returned by a Kotlin <code>suspend</code> function. That work runs with the authentication of the code that consumes the value;</p>
+</li>
+<li>
+<p>work that moves to another thread without context propagation, for example a task started with <code>CompletableFuture.supplyAsync</code>, or a dependent chained with an <code>*Async</code> method, on the common <code>ForkJoinPool</code>. Such work does not see the caller&#8217;s authentication either.</p>
+</li>
+</ul>
+</div>
+</div>
 </div>
 
 <h2 id="staticResourceAuthenticationBypass"><a class="anchor" href="#staticResourceAuthenticationBypass"></a>6.3 Static Resource Authentication Bypass</h2>
