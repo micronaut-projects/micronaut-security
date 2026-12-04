@@ -18,8 +18,6 @@ package io.micronaut.security.oauth2.endpoint.token.request;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.exceptions.ConfigurationException;
-import io.micronaut.context.exceptions.DisabledBeanException;
-import io.micronaut.context.exceptions.NoSuchBeanException;
 import io.micronaut.inject.BeanDefinition;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.util.StringUtils;
@@ -50,7 +48,6 @@ import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Optional;
@@ -239,6 +236,12 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
      * A blocking generator is adapted to run on the blocking executor. Without a generator,
      * {@link #secureRequest(MutableHttpRequest, TokenRequestContext)} applies.
      *
+     * <p>Each generator is resolved like any other bean, with {@link BeanContext#findBean(Class, io.micronaut.context.Qualifier)}: among
+     * several candidates of a type, a {@code @Primary} one, the one of highest precedence, or a non-{@code @Secondary}
+     * one is chosen. Only the chosen bean is created.</p>
+     *
+     * @throws io.micronaut.context.exceptions.NonUniqueBeanException if the client has several generators of a type
+     *                                                                and none of them is preferred
      * @throws ConfigurationException if the client has both a blocking and a reactive application generator
      */
     private Optional<ReactiveClientAssertionGenerator> findClientAssertionGenerator(OauthClientConfiguration clientConfiguration,
@@ -247,28 +250,23 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             return Optional.empty();
         }
         String name = clientConfiguration.getName();
-        // The definitions are selected by type before any bean is created, so that the local signer is only created
-        // for a client signing locally, and an application generator only for a client which uses it.
-        Collection<BeanDefinition<ClientAssertionGenerator>> blockingDefinitions = beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(name));
-        Collection<BeanDefinition<ReactiveClientAssertionGenerator>> reactiveDefinitions = beanContext.getBeanDefinitions(ReactiveClientAssertionGenerator.class, Qualifiers.byName(name));
         if (isLocalSigning(clientAssertion)) {
-            blockingDefinitions.stream().filter(definition -> !isLocal(definition)).forEach(definition -> warnOfIgnoredGenerator(name, definition));
-            reactiveDefinitions.forEach(definition -> warnOfIgnoredGenerator(name, definition));
-            return Optional.ofNullable(firstEnabled(blockingDefinitions.stream().filter(DefaultTokenEndpointClient::isLocal).toList()))
+            beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(name))
+                .forEach(definition -> warnOfIgnoredGenerator(name, definition));
+            beanContext.getBeanDefinitions(ReactiveClientAssertionGenerator.class, Qualifiers.byName(name))
+                .forEach(definition -> warnOfIgnoredGenerator(name, definition));
+            return beanContext.findBean(LocalClientAssertionGenerator.class, Qualifiers.byName(name))
                 .map(this::onBlockingExecutor);
         }
-        ClientAssertionGenerator blocking = firstEnabled(blockingDefinitions.stream().filter(definition -> !isLocal(definition)).toList());
-        ReactiveClientAssertionGenerator reactive = firstEnabled(reactiveDefinitions);
-        if (blocking != null && reactive != null) {
-            throw new ConfigurationException("OAuth client '" + name + "' has both a ClientAssertionGenerator (" + blocking.getClass().getName()
-                + ") and a ReactiveClientAssertionGenerator (" + reactive.getClass().getName() + ") annotated @Named(\"" + name
+        // The local signer is exposed only as a LocalClientAssertionGenerator, so it is not a candidate here
+        Optional<ClientAssertionGenerator> blocking = beanContext.findBean(ClientAssertionGenerator.class, Qualifiers.byName(name));
+        Optional<ReactiveClientAssertionGenerator> reactive = beanContext.findBean(ReactiveClientAssertionGenerator.class, Qualifiers.byName(name));
+        if (blocking.isPresent() && reactive.isPresent()) {
+            throw new ConfigurationException("OAuth client '" + name + "' has both a ClientAssertionGenerator (" + blocking.get().getClass().getName()
+                + ") and a ReactiveClientAssertionGenerator (" + reactive.get().getClass().getName() + ") annotated @Named(\"" + name
                 + "\"). Provide only one of them");
         }
-        return blocking != null ? Optional.of(onBlockingExecutor(blocking)) : Optional.ofNullable(reactive);
-    }
-
-    private static boolean isLocal(BeanDefinition<?> definition) {
-        return LocalClientAssertionGenerator.class.isAssignableFrom(definition.getBeanType());
+        return blocking.map(this::onBlockingExecutor).or(() -> reactive);
     }
 
     private void warnOfIgnoredGenerator(String name, BeanDefinition<?> definition) {
@@ -276,20 +274,6 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
             LOG.warn("Ignoring client assertion generator {} of OAuth client '{}' because {}token.client-assertion.remote-signing-enabled is false; signing with the configured private-key",
                 definition.getBeanType().getName(), name, propertyPrefix(name));
         }
-    }
-
-    /**
-     * @return The first enabled bean of the definitions, or {@code null}
-     */
-    private <T> @Nullable T firstEnabled(Collection<BeanDefinition<T>> definitions) {
-        for (BeanDefinition<T> definition : definitions) {
-            try {
-                return Objects.requireNonNull(beanContext).getBean(definition);
-            } catch (DisabledBeanException | NoSuchBeanException e) {
-                // a disabled candidate, for example the local signer of a client which does not use private_key_jwt
-            }
-        }
-        return null;
     }
 
     /**

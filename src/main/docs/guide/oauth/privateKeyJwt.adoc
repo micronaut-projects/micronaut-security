@@ -76,7 +76,7 @@ snippet::io.micronaut.security.docs.privatekeyjwt.ReactiveKmsClientAssertionGene
 
 <1> Return the publisher of a non-blocking signer, which builds the same claims and header as above. The token request may be subscribed on a Netty event loop thread, so a `ReactiveClientAssertionGenerator` must not block.
 
-The returned `Publisher` must be cold and emit the serialized signed JWT. A client must not have both a `ClientAssertionGenerator` and a `ReactiveClientAssertionGenerator`: its token requests then fail before they are sent.
+The returned `Publisher` must be cold and emit the serialized signed JWT. A client must not have both a `ClientAssertionGenerator` and a `ReactiveClientAssertionGenerator`, even if one of them is `@Primary`: its token requests then fail before they are sent. Among several generators of the same type, one is chosen like any other bean: the `@Primary` one, the one with the highest precedence (`@Order`), or the one which is not `@Secondary`. If none is preferred, token requests fail with a `NonUniqueBeanException` before they are sent. Beans named after different clients do not conflict. The name matches regardless of case, and a bean without `@Named` also matches a client named after its class: `KmsClientAssertionGenerator` matches the client `kms`.
 
 A generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
 
@@ -85,7 +85,7 @@ A generator builds the whole JWT, so it also chooses its headers, for example an
 The configuration of the client decides:
 
 - With `token.client-assertion` and `remote-signing-enabled: false` (the default), the client signs with `private-key`. An application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client is not used, even if it is `@Primary`, and a warning is logged.
-- With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. Without one, or with both, the token request fails before it is sent.
+- With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. Without one, with both a blocking and a reactive one, or with several of the same type and none preferred, the token request fails before it is sent.
 - Without `token.client-assertion`, an OpenID Connect client can use an application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. An explicitly selected `private_key_jwt` method requires a generator.
 
 If the client explicitly selects `private_key_jwt` or enables remote signing, the token request fails before transmission when the endpoint does not support the method. If only discovery advertises `private_key_jwt` and the client has no signer, it can use another advertised authentication method.

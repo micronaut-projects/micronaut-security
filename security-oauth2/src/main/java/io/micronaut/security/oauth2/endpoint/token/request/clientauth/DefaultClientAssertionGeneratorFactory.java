@@ -25,6 +25,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.micronaut.context.annotation.Bean;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Parameter;
@@ -66,6 +67,9 @@ import java.util.UUID;
 /**
  * Creates a {@link ClientAssertionGenerator} for each OAuth 2.0 client configured with the {@code private_key_jwt}
  * authentication method and a local PEM-encoded private key ({@code token.client-assertion.private-key}).
+ *
+ * <p>The generator is exposed only as a {@link LocalClientAssertionGenerator} bean, so that a lookup of the
+ * {@link ClientAssertionGenerator} beans named after a client finds only those provided by the application.</p>
  *
  * <p>No generator is created when {@code token.client-assertion.remote-signing-enabled} is {@code true}. In that case,
  * the application provides a {@link ClientAssertionGenerator} or {@link ReactiveClientAssertionGenerator} bean named
@@ -117,6 +121,7 @@ public class DefaultClientAssertionGeneratorFactory {
      * @return A client assertion generator signing with the configured local private key
      */
     @EachBean(OauthClientConfiguration.class)
+    @Bean(typed = LocalClientAssertionGenerator.class)
     LocalClientAssertionGenerator clientAssertionGenerator(@Parameter OauthClientConfiguration clientConfiguration) {
         String clientName = clientConfiguration.getName();
         ClientAssertionConfiguration config = localSigningConfiguration(clientConfiguration);
