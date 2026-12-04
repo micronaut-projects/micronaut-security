@@ -30,26 +30,25 @@ import java.util.List;
  * @author Sergio del Amo
  * @since 1.0
  */
-@Requires(property = TokenControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE, defaultValue = StringUtils.TRUE)
+@Requires(property = TokenControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE)
 @Internal
 @ConfigurationProperties(TokenControllerConfigurationProperties.PREFIX)
 public class TokenControllerConfigurationProperties extends ControllerConfigurationProperties implements TokenControllerConfiguration {
 
-    public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth";
+    public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth.token";
 
     /**
      * The default enable value.
      * @deprecated Not used. {@link ControllerConfigurationProperties#DEFAULT_ENABLED} is used instead.
      */
-    @Deprecated(forRemoval = true, since = "4.11.0")
     @SuppressWarnings("WeakerAccess")
-    public static final boolean DEFAULT_ENABLED = true;
+    public static final boolean DEFAULT_ENABLED = false;
 
     /**
      * The default path.
      */
     @SuppressWarnings("WeakerAccess")
-    public static final String DEFAULT_PATH = "/oauth/access_token";
+    public static final String DEFAULT_PATH = "/oauth/token";
 
     private List<String> authMethodsSupported = List.of("client_secret_post", "client_secret_basic", "none");
 

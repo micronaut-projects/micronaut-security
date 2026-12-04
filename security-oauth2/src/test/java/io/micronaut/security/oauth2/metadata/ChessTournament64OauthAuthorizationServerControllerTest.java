@@ -22,10 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@Property(name = "micronaut.security.endpoints.oauth-token.enabled", value = StringUtils.TRUE)
-@Property(name = "micronaut.security.endpoints.oauth-authorization.enabled", value = StringUtils.TRUE)
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
-@Property(name = "micronaut.security.endpoints.oauth-authorization-server.issuer", value = "https://app.chesstournament64.com")
+@Property(name = "micronaut.security.endpoints.oauth.token.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth.token.auth-methods-supported[0]", value = "none")
+@Property(name = "micronaut.security.endpoints.oauth.authorization.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
+@Property(name = "micronaut.security.endpoints.oauth.server.issuer", value = "https://app.chesstournament64.com")
 @Property(name = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
 @MicronautTest
 class ChessTournament64OauthAuthorizationServerControllerTest {
@@ -38,7 +39,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         assertEquals("https://app.chesstournament64.com", metadata.issuer());
         assertEquals("https://app.chesstournament64.com/oauth/authorize", metadata.authorizationEndpoint());
         assertEquals(List.of("authorization_code"), metadata.grantTypesSupported());
-//            "token_endpoint_auth_methods_supported":["none"],
+        assertEquals(List.of("none"), metadata.tokenEndpointAuthMethodsSupported());
 //            "scopes_supported":["mcp"],
 //            "client_id_metadata_document_supported":true,
         assertEquals("https://app.chesstournament64.com/oauth/token", metadata.tokenEndpoint());

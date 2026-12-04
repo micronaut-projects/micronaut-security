@@ -50,7 +50,7 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
      * The default path.
      */
     @SuppressWarnings("WeakerAccess")
-    public static final String DEFAULT_PATH = "/oauth//authorize";
+    public static final String DEFAULT_PATH = "/oauth/authorize";
 
     public AuthorizationControllerConfigurationProperties() {
         super(DEFAULT_PATH);

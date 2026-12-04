@@ -5,6 +5,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
+import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfiguration;
 import io.micronaut.security.oauth2.endpoint.authorization.request.ResponseType;
 import io.micronaut.security.oauth2.endpoint.token.TokenControllerConfiguration;
 import io.micronaut.security.oauth2.grants.GrantType;
@@ -23,6 +24,7 @@ final class OauthAuthorizationServerMetadataFactory {
 
     @Singleton
     OauthAuthorizationServerMetadata authorizationServerMetadata(Map<String, ReactiveGrantTypeHandler> handlers,
+                                                                 AuthorizationControllerConfiguration authorizationControllerConfiguration,
                                                                  TokenControllerConfiguration tokenControllerConfiguration,
                                                                  OauthAuthorizationServerControllerConfiguration oauthAuthorizationServerControllerConfiguration) {
         Set<String> grantTypes = handlers.values().stream().map(ReactiveGrantTypeHandler::getGrantType).collect(Collectors.toSet());
@@ -30,8 +32,16 @@ final class OauthAuthorizationServerMetadataFactory {
         String issuer = oauthAuthorizationServerControllerConfiguration.getIssuer();
         if (StringUtils.hasText(issuer)) {
             builder.issuer(issuer);
-            if (tokenControllerConfiguration.isEnabled() && StringUtils.hasText(tokenControllerConfiguration.getPath())) {
-                builder.tokenEndpoint(issuer + tokenControllerConfiguration.getPath());
+            if (tokenControllerConfiguration.isEnabled()) {
+                if (StringUtils.hasText(tokenControllerConfiguration.getPath())) {
+                    builder.tokenEndpoint(issuer + tokenControllerConfiguration.getPath());
+                }
+                if (CollectionUtils.isNotEmpty(tokenControllerConfiguration.getAuthMethodsSupported())) {
+                    builder.tokenEndpointAuthMethodsSupported(tokenControllerConfiguration.getAuthMethodsSupported());
+                }
+            }
+            if (authorizationControllerConfiguration.isEnabled() && StringUtils.hasText(authorizationControllerConfiguration.getPath())) {
+                builder.authorizationEndpoint(issuer + authorizationControllerConfiguration.getPath());
             }
         }
         if (CollectionUtils.isNotEmpty(grantTypes)) {

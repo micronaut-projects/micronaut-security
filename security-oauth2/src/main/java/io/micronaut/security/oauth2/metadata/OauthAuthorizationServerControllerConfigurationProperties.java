@@ -33,7 +33,7 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
     /**
      * The configuration prefix.
      */
-    public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth-authorization-server";
+    public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth.server";
 
     /**
      * The default enable value.
