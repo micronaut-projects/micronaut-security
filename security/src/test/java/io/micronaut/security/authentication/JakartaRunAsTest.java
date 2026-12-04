@@ -11,10 +11,12 @@ import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.authentication.provider.HttpRequestAuthenticationProvider;
+import io.micronaut.security.context.SecurityContextHolder;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.security.utils.SecurityService;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.annotation.security.RunAs;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -23,10 +25,14 @@ import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @Property(name = "spec.name", value = "JakartaRunAsTest")
 @MicronautTest
 class JakartaRunAsTest {
+
+    @Inject
+    MethodLevelRunAsService methodLevelRunAsService;
 
     @Test
     void verifyYouCanUseTheJakartaRunAsToAddARole(@Client("/") HttpClient httpClient) {
@@ -37,6 +43,15 @@ class JakartaRunAsTest {
         );
         SalaryAggregates expected = new SalaryAggregates(new BigDecimal("6900"), new BigDecimal("13000"), new BigDecimal("9826.00"), 5L);
         assertEquals(expected, aggregates);
+    }
+
+    @Test
+    void jakartaClassLevelRunAsIsReplacedByMethodLevel() {
+        Authentication authentication = methodLevelRunAsService.reader();
+
+        assertNotNull(authentication);
+        assertEquals("reader", authentication.getName());
+        assertEquals(List.of("ROLE_READER"), List.copyOf(authentication.getRoles()));
     }
 
     @Requires(property = "spec.name", value = "JakartaRunAsTest")
@@ -82,6 +97,16 @@ class JakartaRunAsTest {
                 return new SalaryAggregates(new BigDecimal("6900"), new BigDecimal("13000"), new BigDecimal("9826.00"), 5L);
             }
             return new SalaryAggregates(new BigDecimal("82000"), new BigDecimal("82000"), new BigDecimal("82000"), 1L);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "JakartaRunAsTest")
+    @RunAs("ROLE_ADMIN")
+    @Singleton
+    static class MethodLevelRunAsService {
+        @io.micronaut.security.annotation.RunAs(name = "reader", roles = "ROLE_READER")
+        Authentication reader() {
+            return SecurityContextHolder.getSecurityContext().getAuthentication();
         }
     }
 
