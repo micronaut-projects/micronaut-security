@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.oauth2.endpoint.token;
 
+import io.micronaut.security.oauth2.endpoint.token.request.AccessTokenRequest;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.async.publisher.Publishers;
@@ -31,7 +32,6 @@ import io.micronaut.http.annotation.CookieValue;
 import io.micronaut.http.annotation.Post;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.endpoints.TokenRefreshRequest;
-import io.micronaut.security.oauth2.grants.GrantTypeHandler;
 import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import io.micronaut.security.oauth2.client.ClientPassword;
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
@@ -104,12 +104,13 @@ public class ReactiveTokenController {
         if (body == null) {
             // TODO error
         }
-        Object grantType = body.get(GrantTypeHandler.GRANT_TYPE);
+        AccessTokenRequest accessTokenRequest = new AccessTokenRequest(body);
+        String grantType = accessTokenRequest.getGrantType();
         if (grantType == null) {
             //TODO answer error
         }
         ReactiveGrantTypeHandler handler = handlers.get(grantType);
-        return handler.handle(request, body, clientPassword);
+        return handler.handle(request, accessTokenRequest, clientPassword);
     }
 
 

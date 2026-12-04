@@ -5,12 +5,17 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
+import io.micronaut.security.oauth2.endpoint.authorization.request.ResponseType;
+import io.micronaut.security.oauth2.endpoint.token.TokenControllerConfiguration;
+import io.micronaut.security.oauth2.grants.GrantType;
 import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import jakarta.inject.Singleton;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Factory
 @Internal
@@ -18,24 +23,32 @@ final class OauthAuthorizationServerMetadataFactory {
 
     @Singleton
     OauthAuthorizationServerMetadata authorizationServerMetadata(Map<String, ReactiveGrantTypeHandler> handlers,
-                                                                 OauthControllerConfiguration oauthControllerConfiguration,
+                                                                 TokenControllerConfiguration tokenControllerConfiguration,
                                                                  OauthAuthorizationServerControllerConfiguration oauthAuthorizationServerControllerConfiguration) {
+        Set<String> grantTypes = handlers.values().stream().map(ReactiveGrantTypeHandler::getGrantType).collect(Collectors.toSet());
         OauthAuthorizationServerMetadata.Builder builder = OauthAuthorizationServerMetadata.builder();
         String issuer = oauthAuthorizationServerControllerConfiguration.getIssuer();
         if (StringUtils.hasText(issuer)) {
             builder.issuer(issuer);
-            if (oauthControllerConfiguration.isEnabled() && StringUtils.hasText(oauthControllerConfiguration.getPath())) {
-                builder.tokenEndpoint(issuer + oauthControllerConfiguration.getPath());
+            if (tokenControllerConfiguration.isEnabled() && StringUtils.hasText(tokenControllerConfiguration.getPath())) {
+                builder.tokenEndpoint(issuer + tokenControllerConfiguration.getPath());
             }
         }
-        List<String> grantTypesSupported = new ArrayList<>(handlers.keySet());
-        if (CollectionUtils.isNotEmpty(grantTypesSupported)) {
-            builder.grantTypesSupported(grantTypesSupported);
+        if (CollectionUtils.isNotEmpty(grantTypes)) {
+            builder.grantTypesSupported(new ArrayList<>(grantTypes));
         }
-
-        //TODO remove
-        builder.responseTypesSupported(List.of("code"));
-
+        populateResponseTypesSupported(grantTypes, builder);
         return builder.build();
     }
+
+    private static void populateResponseTypesSupported(Set<String> grantTypes,
+                                                OauthAuthorizationServerMetadata.Builder builder) {
+        List<String> responseTypesSupported = new ArrayList<>();
+        if (grantTypes.stream().anyMatch(k -> k.equals(GrantType.AUTHORIZATION_CODE.toString()))) {
+            responseTypesSupported.add(ResponseType.CODE.toString());
+        }
+        if (grantTypes.stream().anyMatch(k -> k.equals(GrantType.IMPLICIT.toString()))) {
+            responseTypesSupported.add(ResponseType.TOKEN.toString());
+        }
+        builder.responseTypesSupported(responseTypesSupported);    }
 }

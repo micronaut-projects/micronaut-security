@@ -15,13 +15,19 @@
  */
 package io.micronaut.security.oauth2.endpoint.token.request;
 
+import io.micronaut.core.util.StringUtils;
 import io.micronaut.serde.annotation.Serdeable;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Access token request of the OAuth 2.0 authorization code grant. The client sends these parameters to the token
@@ -31,58 +37,27 @@ import java.util.Objects;
  * @since 5.6.0
  * @see <a href="https://www.rfc-editor.org/info/rfc6749/#section-4.1.3">RFC 6749 4.1.3 Access Token Request</a>
  */
-@Serdeable
-@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-public class AccessTokenRequest {
+public class AccessTokenRequest implements Map<String, Object> {
+    private static final String GRANT_TYPE = "grant_type";
+    private static final String CODE = "code";
+    private static final String REDIRECT_URI = "redirect_uri";
+    private static final String CLIENT_ID = "client_id";
+    private static final String CLIENT_SECRET = "client_secret";
+    private final Map<String, Object> delegate;
 
     /**
-     * The grant type for the authorization code grant.
-     *
-     * @since 5.6.0
+     * @param parameters The access token request parameters, typically the decoded request body.
      */
-    public static final String GRANT_TYPE_AUTHORIZATION_CODE = "authorization_code";
+    public AccessTokenRequest(@Nullable Map<String, Object> parameters) {
+        this.delegate = parameters != null ? new HashMap<>(parameters) : new HashMap<>();
+    }
 
     /**
      * REQUIRED. Value MUST be set to {@code authorization_code}.
      */
     @NonNull
-    private final String grantType;
-
-    /**
-     * REQUIRED. The authorization code received from the authorization server.
-     */
-    @NonNull
-    private final String code;
-
-    /**
-     * REQUIRED if the {@code redirect_uri} parameter was included in the authorization request. If included, its
-     * value MUST be identical to the one in the authorization request.
-     */
-    @Nullable
-    private final String redirectUri;
-
-    /**
-     * REQUIRED if the client is not authenticating with the authorization server.
-     */
-    @Nullable
-    private final String clientId;
-
-    /**
-     * @param grantType Grant type. Value MUST be set to {@code authorization_code}.
-     * @param code The authorization code received from the authorization server.
-     * @param redirectUri Redirection URI, required if it was included in the authorization request. If included, its
-     *                    value MUST be identical to the one in the authorization request.
-     * @param clientId The client identifier, required if the client is not authenticating with the authorization server.
-     * @since 5.6.0
-     */
-    public AccessTokenRequest(@NonNull String grantType,
-                              @NonNull String code,
-                              @Nullable String redirectUri,
-                              @Nullable String clientId) {
-        this.grantType = grantType;
-        this.code = code;
-        this.redirectUri = redirectUri;
-        this.clientId = clientId;
+    public String grantType() {
+        return delegate.get(GRANT_TYPE).toString();
     }
 
     /**
@@ -91,7 +66,7 @@ public class AccessTokenRequest {
      */
     @NonNull
     public String getGrantType() {
-        return grantType;
+        return toString(GRANT_TYPE);
     }
 
     /**
@@ -100,7 +75,7 @@ public class AccessTokenRequest {
      */
     @NonNull
     public String getCode() {
-        return code;
+        return toString(CODE);
     }
 
     /**
@@ -110,7 +85,7 @@ public class AccessTokenRequest {
      */
     @Nullable
     public String getRedirectUri() {
-        return redirectUri;
+        return toString(REDIRECT_URI);
     }
 
     /**
@@ -119,100 +94,84 @@ public class AccessTokenRequest {
      */
     @Nullable
     public String getClientId() {
-        return clientId;
+        return toString(CLIENT_ID);
     }
 
     /**
-     * Creates a new builder instance.
-     *
-     * @return The builder
+     * @return The client secret
      * @since 5.6.0
      */
-    @NonNull
-    public static Builder builder() {
-        return new Builder();
+    @Nullable
+    public String getClientSecret() {
+        return toString(CLIENT_SECRET);
     }
 
-    /**
-     * Builder for {@link AccessTokenRequest}. {@code code} is required. {@code grantType} defaults to
-     * {@link #GRANT_TYPE_AUTHORIZATION_CODE}.
-     *
-     * @since 5.6.0
-     */
-    public static class Builder {
-        private String grantType = GRANT_TYPE_AUTHORIZATION_CODE;
-        @Nullable
-        private String code;
-        @Nullable
-        private String redirectUri;
-        @Nullable
-        private String clientId;
-
-        /**
-         * Use {@link AccessTokenRequest#builder()}.
-         *
-         * @since 5.6.0
-         */
-        protected Builder() {
+    @Nullable
+    private String toString(String key) {
+        Object value = delegate.get(key);
+        if (value == null) {
+            return null;
         }
+        return value.toString();
+    }
 
-        /**
-         * @param grantType Grant type. Value MUST be set to {@code authorization_code}.
-         * @return this builder
-         * @since 5.6.0
-         */
-        @NonNull
-        public Builder grantType(@NonNull String grantType) {
-            this.grantType = grantType;
-            return this;
-        }
+    @Override
+    public int size() {
+        return delegate.size();
+    }
 
-        /**
-         * @param code The authorization code received from the authorization server.
-         * @return this builder
-         * @since 5.6.0
-         */
-        @NonNull
-        public Builder code(@NonNull String code) {
-            this.code = code;
-            return this;
-        }
+    @Override
+    public boolean isEmpty() {
+        return delegate.isEmpty();
+    }
 
-        /**
-         * @param redirectUri Redirection URI, required if it was included in the authorization request. If included,
-         *                    its value MUST be identical to the one in the authorization request.
-         * @return this builder
-         * @since 5.6.0
-         */
-        @NonNull
-        public Builder redirectUri(@Nullable String redirectUri) {
-            this.redirectUri = redirectUri;
-            return this;
-        }
+    @Override
+    public boolean containsKey(Object key) {
+        return delegate.containsKey(key);
+    }
 
-        /**
-         * @param clientId The client identifier, required if the client is not authenticating with the authorization server.
-         * @return this builder
-         * @since 5.6.0
-         */
-        @NonNull
-        public Builder clientId(@Nullable String clientId) {
-            this.clientId = clientId;
-            return this;
-        }
+    @Override
+    public boolean containsValue(Object value) {
+        return delegate.containsValue(value);
+    }
 
-        /**
-         * Builds the access token request.
-         *
-         * @return The access token request
-         * @throws NullPointerException if {@code grantType} or {@code code} is not set
-         * @since 5.6.0
-         */
-        @NonNull
-        public AccessTokenRequest build() {
-            Objects.requireNonNull(grantType, "grantType must be set");
-            Objects.requireNonNull(code, "code must be set");
-            return new AccessTokenRequest(grantType, code, redirectUri, clientId);
-        }
+    @Override
+    public Object get(Object key) {
+        return delegate.get(key);
+    }
+
+    @Override
+    public Object put(String key, Object value) {
+        return delegate.put(key, value);
+    }
+
+    @Override
+    public Object remove(Object key) {
+        return delegate.remove(key);
+    }
+
+    @Override
+    public void putAll(Map<? extends String, ?> m) {
+        delegate.putAll(m);
+    }
+
+    @Override
+    public void clear() {
+        delegate.clear();
+    }
+
+    @Override
+    public Set<String> keySet() {
+        return delegate.keySet();
+    }
+
+    @Override
+    public Collection<Object> values() {
+        return delegate.values();
+    }
+
+    @Override
+    public Set<Entry<String, Object>> entrySet() {
+        return delegate.entrySet();
     }
 }

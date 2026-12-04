@@ -20,14 +20,13 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.config.SecurityConfigurationProperties;
 
-import java.util.List;
-
 /**
  * Configures the provided {@link OauthController}.
  *
  * @author Sergio del Amo
  * @since 1.0
  */
+@Deprecated(forRemoval = true)
 @Requires(property = OauthControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE, defaultValue = StringUtils.TRUE)
 @ConfigurationProperties(OauthControllerConfigurationProperties.PREFIX)
 public class OauthControllerConfigurationProperties extends ControllerConfigurationProperties implements OauthControllerConfiguration {
@@ -55,8 +54,6 @@ public class OauthControllerConfigurationProperties extends ControllerConfigurat
     public static final boolean DEFAULT_GETALLOWED = true;
 
     private boolean getAllowed = DEFAULT_GETALLOWED;
-
-    private List<String> authMethodsSupported = List.of("client_secret_post", "client_secret_basic", "none");
 
     public OauthControllerConfigurationProperties() {
         super(DEFAULT_PATH);
@@ -99,14 +96,5 @@ public class OauthControllerConfigurationProperties extends ControllerConfigurat
      */
     public void setGetAllowed(boolean getAllowed) {
         this.getAllowed = getAllowed;
-    }
-
-    @Override
-    public List<String> getAuthMethodsSupported() {
-        return authMethodsSupported;
-    }
-
-    public void setAuthMethodsSupported(List<String> authMethodsSupported) {
-        this.authMethodsSupported = authMethodsSupported;
     }
 }

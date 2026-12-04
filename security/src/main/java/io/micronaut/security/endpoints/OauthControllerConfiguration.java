@@ -15,20 +15,17 @@
  */
 package io.micronaut.security.endpoints;
 
-import java.util.List;
-
 /**
  * Encapsulates the configuration of {@link OauthController}.
  *
  * @author Sergio del Amo
  * @since 1.0
  */
+@Deprecated(forRemoval = true)
 public interface OauthControllerConfiguration extends ControllerConfiguration {
 
     /**
      * @return Whether GET requests are allowed to refresh tokens. Only applies to cookie based requests.
      */
     boolean isGetAllowed();
-
-    List<String> getAuthMethodsSupported();
 }

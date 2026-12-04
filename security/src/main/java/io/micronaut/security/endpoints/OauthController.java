@@ -16,9 +16,7 @@
 package io.micronaut.security.endpoints;
 
 import io.micronaut.context.annotation.Requires;
-import io.micronaut.security.handlers.GrantTypeHandler;
-import io.micronaut.security.handlers.ReactiveGrantTypeHandler;
-import io.micronaut.security.token.refresh.RefreshTokenGrantTypeHandler;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.async.publisher.Publishers;
@@ -34,22 +32,27 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.CookieValue;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
+import io.micronaut.http.cookie.Cookie;
 import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
+import io.micronaut.security.errors.OauthErrorResponseException;
 import io.micronaut.security.handlers.LoginHandler;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.security.token.cookie.RefreshTokenCookieConfiguration;
+import io.micronaut.security.token.cookie.RefreshTokenCookieConfigurationProperties;
 import io.micronaut.security.token.refresh.RefreshTokenPersistence;
 import io.micronaut.security.token.validator.RefreshTokenValidator;
 
 import java.util.Map;
 import java.util.Optional;
 
+import jakarta.inject.Inject;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
-import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN;
+import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE;
 
 
 /**
@@ -61,40 +64,42 @@ import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE_REF
  * @author Graeme Rocher
  * @since 1.0
  */
+@Deprecated(forRemoval = true)
 @Requires(property = OauthControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE)
 @Requires(classes = Controller.class)
+@Requires(beans = RefreshTokenPersistence.class)
+@Requires(beans = RefreshTokenValidator.class)
 @Controller("${" + OauthControllerConfigurationProperties.PREFIX + ".path:/oauth/access_token}")
 @Secured(SecurityRule.IS_ANONYMOUS)
 public class OauthController {
     private static final Logger LOG = LoggerFactory.getLogger(OauthController.class);
 
+    private final RefreshTokenPersistence refreshTokenPersistence;
+    private final RefreshTokenValidator refreshTokenValidator;
     private final OauthControllerConfiguration oauthControllerConfiguration;
-    private final Map<String, ReactiveGrantTypeHandler> handlers;
+    private final LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler;
 
-    public OauthController(Map<String, ReactiveGrantTypeHandler> handlers,
-                           OauthControllerConfiguration oauthControllerConfiguration) {
-        this.handlers = handlers;
-        this.oauthControllerConfiguration = oauthControllerConfiguration;
+    @Nullable
+    private final RefreshTokenCookieConfiguration refreshTokenCookieConfiguration;
 
-    }
     /**
      * @param refreshTokenPersistence The persistence mechanism for the refresh token
      * @param refreshTokenValidator The refresh token validator
      * @param oauthControllerConfiguration The controller configuration
      * @param loginHandler The login handler
      * @param refreshTokenCookieConfiguration Refresh Tooken Cookie Configuration
-     * @deprecated
      */
-    @Deprecated
-    public OauthController(@Nullable RefreshTokenPersistence refreshTokenPersistence,
-                           @Nullable RefreshTokenValidator refreshTokenValidator,
+    @Inject
+    public OauthController(RefreshTokenPersistence refreshTokenPersistence,
+                           RefreshTokenValidator refreshTokenValidator,
                            OauthControllerConfiguration oauthControllerConfiguration,
-                           @Nullable LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler,
+                           LoginHandler<HttpRequest<?>, MutableHttpResponse<?>> loginHandler,
                            @Nullable RefreshTokenCookieConfiguration refreshTokenCookieConfiguration) {
-        this(
-            Map.of(GRANT_TYPE_REFRESH_TOKEN, new RefreshTokenGrantTypeHandler(refreshTokenPersistence, refreshTokenValidator, refreshTokenCookieConfiguration, loginHandler)),
-            oauthControllerConfiguration
-            );
+        this.refreshTokenPersistence = refreshTokenPersistence;
+        this.refreshTokenValidator = refreshTokenValidator;
+        this.oauthControllerConfiguration = oauthControllerConfiguration;
+        this.loginHandler = loginHandler;
+        this.refreshTokenCookieConfiguration = refreshTokenCookieConfiguration;
     }
 
     /**
@@ -136,8 +141,8 @@ public class OauthController {
     @Consumes({MediaType.APPLICATION_FORM_URLENCODED, MediaType.APPLICATION_JSON})
     @Post
     @SingleResult
-    public Publisher<HttpResponse<?>> index(HttpRequest<?> request,
-                                                   @Nullable @Body Map<String, Object> body,
+    public Publisher<MutableHttpResponse<?>> index(HttpRequest<?> request,
+                                                   @Nullable @Body Map<String, String> body,
                                                    @Deprecated(forRemoval = true, since = "4.13.1") @Nullable @CookieValue("JWT_REFRESH_TOKEN") String cookieRefreshToken) {
         Optional<MediaType> contentTypeOptional = request.getContentType();
         if (!(contentTypeOptional.isPresent() && oauthControllerConfiguration.getPostContentTypes().contains(contentTypeOptional.get().getName()))) {
@@ -148,15 +153,10 @@ public class OauthController {
             }
             return Publishers.just(HttpResponse.status(HttpStatus.valueOf(oauthControllerConfiguration.getUnsupportedPostContentTypeStatus())));
         }
-        if (body == null) {
-            // TODO error
-        }
-        Object grantType = body.get(GrantTypeHandler.GRANT_TYPE);
-        if (grantType == null) {
-            //TODO answer error
-        }
-        ReactiveGrantTypeHandler handler = handlers.get(grantType);
-        return handler.handle(request, body);
+        TokenRefreshRequest tokenRefreshRequest = body == null ? null :
+            new TokenRefreshRequest(body.get(GRANT_TYPE), body.get(TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN));
+        String refreshToken = resolveRefreshToken(tokenRefreshRequest, refreshCookieValue(request, refreshTokenCookieConfiguration));
+        return createResponse(request, refreshToken);
     }
 
     /**
@@ -166,15 +166,54 @@ public class OauthController {
      */
     @Get
     @SingleResult
-    public Publisher<HttpResponse<?>> index(HttpRequest<?> request,
+    public Publisher<MutableHttpResponse<?>> index(HttpRequest<?> request,
                                                    @Deprecated(forRemoval = true, since = "4.13.1") @Nullable @CookieValue("JWT_REFRESH_TOKEN") String cookieRefreshToken) {
         if (!oauthControllerConfiguration.isGetAllowed()) {
             return Mono.just(HttpResponse.status(HttpStatus.METHOD_NOT_ALLOWED));
         }
-        if (handlers.get(RefreshTokenGrantTypeHandler.GRANT_TYPE_REFRESH_TOKEN_TYPE) instanceof RefreshTokenGrantTypeHandler refreshTokenGrantTypeHandler) {
-            return refreshTokenGrantTypeHandler.handle(request);
-        }
-        return Mono.just(HttpResponse.status(HttpStatus.METHOD_NOT_ALLOWED));
+        String refreshToken = resolveRefreshToken(null, refreshCookieValue(request, refreshTokenCookieConfiguration));
+        return createResponse(request, refreshToken);
     }
 
+    @SingleResult
+    private Publisher<MutableHttpResponse<?>> createResponse(HttpRequest<?> request, String refreshToken) {
+        Optional<String> validRefreshToken = refreshTokenValidator.validate(refreshToken);
+        if (!validRefreshToken.isPresent()) {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_GRANT, "Refresh token is invalid", null);
+        }
+        return Mono.from(refreshTokenPersistence.getAuthentication(validRefreshToken.get()))
+                .map(authentication -> loginHandler.loginRefresh(authentication, refreshToken, request));
+    }
+
+    @NonNull
+    private String resolveRefreshToken(TokenRefreshRequest tokenRefreshRequest, String cookieRefreshToken) {
+        String refreshToken = null;
+        if (tokenRefreshRequest != null) {
+            if (StringUtils.isEmpty(tokenRefreshRequest.getGrantType()) || StringUtils.isEmpty(tokenRefreshRequest.getRefreshToken())) {
+                throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token and grant_type are required", null);
+            }
+            if (!tokenRefreshRequest.getGrantType().equals(TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN)) {
+                throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.UNSUPPORTED_GRANT_TYPE, "grant_type must be refresh_token", null);
+            }
+            refreshToken = tokenRefreshRequest.getRefreshToken();
+        } else if (cookieRefreshToken != null) {
+            refreshToken = cookieRefreshToken;
+        } else {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token and grant_type are required", null);
+        }
+        if (StringUtils.isEmpty(refreshToken)) {
+            throw new OauthErrorResponseException(IssuingAnAccessTokenErrorCode.INVALID_REQUEST, "refresh_token is required", null);
+        }
+        return refreshToken;
+    }
+
+    @Nullable
+    static String refreshCookieValue(HttpRequest<?> request, @Nullable RefreshTokenCookieConfiguration refreshTokenCookieConfiguration) {
+        String cookieRefreshName = refreshTokenCookieConfiguration != null
+            ? refreshTokenCookieConfiguration.getCookieName()
+            : RefreshTokenCookieConfigurationProperties.DEFAULT_COOKIENAME;
+        return request.getCookies().findCookie(cookieRefreshName)
+            .map(Cookie::getValue)
+            .orElse(null);
+    }
 }

@@ -1,5 +1,6 @@
 package io.micronaut.security.oauth2.metadata;
 
+import io.micronaut.security.oauth2.endpoint.token.request.AccessTokenRequest;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
@@ -8,13 +9,14 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.client.BlockingHttpClient;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
+import io.micronaut.security.oauth2.client.ClientPassword;
 import io.micronaut.security.oauth2.grants.GrantTypeHandler;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,7 +85,7 @@ class GoogleAccountsOauthAuthorizationServerControllerTest {
         private static final String NAME = "urn:ietf:params:oauth:grant-type:device_code";
 
         @Override
-        public HttpResponse<?> handle(HttpRequest<?> request, Map<String, Object> body) {
+        public HttpResponse<?> handle(HttpRequest<?> request, AccessTokenRequest accessTokenRequest, @Nullable ClientPassword clientPassword) {
             return HttpResponse.ok();
         }
 
@@ -100,7 +102,7 @@ class GoogleAccountsOauthAuthorizationServerControllerTest {
         private static final String NAME = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
         @Override
-        public HttpResponse<?> handle(HttpRequest<?> request, Map<String, Object> body) {
+        public HttpResponse<?> handle(HttpRequest<?> request, AccessTokenRequest accessTokenRequest, @Nullable ClientPassword clientPassword) {
             return HttpResponse.ok();
         }
 
@@ -118,7 +120,7 @@ class GoogleAccountsOauthAuthorizationServerControllerTest {
         private static final String NAME = "authorization_code";
 
         @Override
-        public HttpResponse<?> handle(HttpRequest<?> request, Map<String, Object> body) {
+        public HttpResponse<?> handle(HttpRequest<?> request, AccessTokenRequest accessTokenRequest, @Nullable ClientPassword clientPassword) {
             return HttpResponse.ok();
         }
 

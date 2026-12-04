@@ -49,14 +49,6 @@ public class TokenControllerConfigurationProperties extends ControllerConfigurat
     @SuppressWarnings("WeakerAccess")
     public static final String DEFAULT_PATH = "/oauth/access_token";
 
-    /**
-     * Default Get Allowed.
-     */
-    @SuppressWarnings("WeakerAccess")
-    public static final boolean DEFAULT_GETALLOWED = true;
-
-    private boolean getAllowed = DEFAULT_GETALLOWED;
-
     private List<String> authMethodsSupported = List.of("client_secret_post", "client_secret_basic", "none");
 
     public TokenControllerConfigurationProperties() {
@@ -83,23 +75,6 @@ public class TokenControllerConfigurationProperties extends ControllerConfigurat
         if (StringUtils.isNotEmpty(path)) {
             super.setPath(path);
         }
-    }
-
-    /**
-     * @return True if refresh requests can be GET
-     */
-    @Override
-    public boolean isGetAllowed() {
-        return this.getAllowed;
-    }
-
-    /**
-     *  Enables HTTP GET invocations of refresh token requests. Only applies
-     *  to requests sending a cookie (JWT_REFRESH_TOKEN). Default value ({@value #DEFAULT_GETALLOWED}).
-     * @param getAllowed Whether Http GET should be supported.
-     */
-    public void setGetAllowed(boolean getAllowed) {
-        this.getAllowed = getAllowed;
     }
 
     @Override

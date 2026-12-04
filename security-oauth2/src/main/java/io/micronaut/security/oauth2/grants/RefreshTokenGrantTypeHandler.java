@@ -1,5 +1,6 @@
 package io.micronaut.security.oauth2.grants;
 
+import io.micronaut.security.oauth2.endpoint.token.request.AccessTokenRequest;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.NonNull;
 import io.micronaut.core.annotation.Nullable;
@@ -9,6 +10,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.cookie.Cookie;
+import io.micronaut.security.oauth2.client.ClientPassword;
 import io.micronaut.security.oauth2.grants.GrantTypeHandler;
 import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import io.micronaut.security.endpoints.TokenRefreshRequest;
@@ -24,7 +26,6 @@ import jakarta.inject.Singleton;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
-import java.util.Map;
 import java.util.Optional;
 
 @Named(RefreshTokenGrantTypeHandler.GRANT_TYPE_REFRESH_TOKEN_TYPE)
@@ -60,7 +61,7 @@ public class RefreshTokenGrantTypeHandler implements ReactiveGrantTypeHandler {
 
     @Override
     @SingleResult
-    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request, Map<String, Object> body) {
+    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request, AccessTokenRequest body, @Nullable ClientPassword clientPassword) {
         TokenRefreshRequest tokenRefreshRequest = null;
         if (body == null) {
             Object grantTypeObject = body.get(GrantTypeHandler.GRANT_TYPE);

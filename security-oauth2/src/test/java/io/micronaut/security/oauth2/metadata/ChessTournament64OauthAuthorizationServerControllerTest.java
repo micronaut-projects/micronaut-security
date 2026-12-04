@@ -1,5 +1,6 @@
 package io.micronaut.security.oauth2.metadata;
 
+import io.micronaut.security.oauth2.endpoint.token.request.AccessTokenRequest;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
@@ -8,6 +9,7 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.client.BlockingHttpClient;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
+import io.micronaut.security.oauth2.client.ClientPassword;
 import io.micronaut.security.oauth2.grants.GrantTypeHandler;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Named;
@@ -15,10 +17,10 @@ import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 @Property(name = "micronaut.security.endpoints.oauth-authorization-server.enabled", value = StringUtils.TRUE)
@@ -40,7 +42,8 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
 //            "scopes_supported":["mcp"],
 //            "client_id_metadata_document_supported":true,
         assertEquals("https://app.chesstournament64.com/oauth/token", metadata.tokenEndpoint());
-//            "authorization_response_iss_parameter_supported":true,
+        //assertTrue(metadata.authorizationResponseIssParameterSupported());
+        assertEquals(List.of("code"), metadata.responseTypesSupported());
 //            "response_types_supported":["code"],"code_challenge_methods_supported":["S256"]}
     }
 
@@ -51,7 +54,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         private static final String NAME = "authorization_code";
 
         @Override
-        public HttpResponse<?> handle(HttpRequest<?> request, Map<String, Object> body) {
+        public HttpResponse<?> handle(HttpRequest<?> request, AccessTokenRequest accessTokenRequest, ClientPassword clientPassword) {
             return HttpResponse.ok();
         }
 
