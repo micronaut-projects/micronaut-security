@@ -39,10 +39,41 @@ public interface JwksClientConfiguration {
     /**
      * How long a remote JWK Set retrieval may take before it is given up and treated as a failure.
      * It bounds the retrieval shared by concurrent callers even when the underlying {@link JwksClient} has no timeout of its own.
+     * It covers the whole retrieval, including its {@link #getRetryAttempts() retries} and the delays between them.
      * A zero or negative duration disables the timeout.
      *
      * @return The retrieval timeout.
      */
     @NonNull
     Duration getRetrievalTimeout();
+
+    /**
+     * How many times a failed remote JWK Set retrieval is retried with Micronaut Retry, after the first request, before the failure is recorded and the failure back-off starts.
+     * An error signal or an empty result from the {@link JwksClient} is retried, so is a timeout of the client itself.
+     * An unparseable response, a JWK Set without keys and the {@link #getRetrievalTimeout() retrieval timeout} are not retried.
+     * Zero or a negative value disables the retry. {@link DefaultJwkSetFetcher} retries at most 10 times.
+     * <p>
+     * The default implementation returns {@code 0}, so implementations written before the retry existed keep their behaviour.
+     * </p>
+     *
+     * @return The number of retries after the first request.
+     * @since 5.6.0
+     */
+    default int getRetryAttempts() {
+        return 0;
+    }
+
+    /**
+     * Fixed delay between a failed remote JWK Set retrieval attempt and the next one. A zero or negative duration retries immediately.
+     * <p>
+     * The default implementation returns {@link Duration#ZERO}.
+     * </p>
+     *
+     * @return The delay between retries.
+     * @since 5.6.0
+     */
+    @NonNull
+    default Duration getRetryDelay() {
+        return Duration.ZERO;
+    }
 }

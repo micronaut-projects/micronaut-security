@@ -56,6 +56,8 @@ class JwksFetchFailureBackoffTest {
 
     private static final String FAILURE_BACKOFF_PROPERTY = "micronaut.security.token.jwt.signatures.jwks-client.failure-backoff";
 
+    private static final String RETRY_ATTEMPTS_PROPERTY = JwksClientConfigurationProperties.RetryConfigurationProperties.PREFIX + ".attempts";
+
     static Stream<Arguments> fetchers() {
         return Stream.of(
             arguments(CacheableJwkSetFetcher.class, Map.of("micronaut.caches.jwks.expire-after-write", "1h")),
@@ -195,6 +197,8 @@ class JwksFetchFailureBackoffTest {
         Map<String, Object> config = new HashMap<>(fetcherConfig);
         config.put("spec.name", "JwksFetchFailureBackoffTest");
         config.put("micronaut.http.client.read-timeout", "5s");
+        // the subject is the back-off: one request per failed retrieval (the retry is covered by JwksFetchRetryTest)
+        config.put(RETRY_ATTEMPTS_PROPERTY, 0);
         config.put("micronaut.security.token.jwt.signatures.jwks.foo.url", jwksUrl(authServer));
         return config;
     }
