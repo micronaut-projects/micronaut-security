@@ -1,4 +1,4 @@
-package io.micronaut.security.handlers;
+package io.micronaut.security.oauth2.grants;
 
 import io.micronaut.core.async.publisher.Publishers;
 import io.micronaut.http.HttpRequest;
@@ -13,8 +13,8 @@ public class ReactiveGrantTypeHandlerAdapter implements ReactiveGrantTypeHandler
     }
 
     @Override
-    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request, Map<String, Object> body) {
-        return Publishers.just(delegate.handle(request, body));
+    public Publisher<HttpResponse<?>> handle(HttpRequest<?> request, Map<String, Object> body, ClientPassword clientPassword) {
+        return Publishers.just(delegate.handle(request, body, clientPassword));
     }
 
     @Override

@@ -1,4 +1,4 @@
-package io.micronaut.security.handlers;
+package io.micronaut.security.oauth2.grants;
 
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Factory;

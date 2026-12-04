@@ -5,7 +5,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.endpoints.OauthControllerConfiguration;
-import io.micronaut.security.handlers.ReactiveGrantTypeHandler;
+import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import jakarta.inject.Singleton;
 
 import java.util.ArrayList;

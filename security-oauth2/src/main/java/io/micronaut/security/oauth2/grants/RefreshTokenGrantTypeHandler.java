@@ -1,4 +1,4 @@
-package io.micronaut.security.token.refresh;
+package io.micronaut.security.oauth2.grants;
 
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.NonNull;
@@ -9,14 +9,15 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.cookie.Cookie;
-import io.micronaut.security.handlers.GrantTypeHandler;
-import io.micronaut.security.handlers.ReactiveGrantTypeHandler;
+import io.micronaut.security.oauth2.grants.GrantTypeHandler;
+import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import io.micronaut.security.endpoints.TokenRefreshRequest;
 import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
 import io.micronaut.security.errors.OauthErrorResponseException;
 import io.micronaut.security.handlers.LoginHandler;
 import io.micronaut.security.token.cookie.RefreshTokenCookieConfiguration;
 import io.micronaut.security.token.cookie.RefreshTokenCookieConfigurationProperties;
+import io.micronaut.security.token.refresh.RefreshTokenPersistence;
 import io.micronaut.security.token.validator.RefreshTokenValidator;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
