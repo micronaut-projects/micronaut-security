@@ -18,6 +18,8 @@ package io.micronaut.security.oauth2.metadata;
 import io.micronaut.security.endpoints.ControllerConfiguration;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * Configuration for {@link OauthAuthorizationServerController}, which exposes the OAuth 2.0 Authorization Server Metadata document.
  *
@@ -36,4 +38,15 @@ public interface OauthAuthorizationServerControllerConfiguration extends Control
      */
     @Nullable
     String getIssuer();
+
+    /**
+     * The OAuth 2.0 scope values that this authorization server supports, published as the {@code scopes_supported}
+     * metadata value. The server may leave out some of the scopes it supports.
+     *
+     * @return The supported scopes, or {@code null} if not configured, in which case {@code scopes_supported} is not published.
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2">RFC 8414 Section 2</a>
+     * @see <a href="https://www.rfc-editor.org/info/rfc6749/#section-3.3">RFC 6749 3.3 Access Token Scope</a>
+     */
+    @Nullable
+    List<String> getScopesSupported();
 }

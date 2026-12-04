@@ -21,6 +21,8 @@ import io.micronaut.security.config.SecurityConfigurationProperties;
 import io.micronaut.security.endpoints.ControllerConfigurationProperties;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * {@link ConfigurationProperties} implementation of {@link OauthAuthorizationServerControllerConfiguration}.
  *
@@ -49,6 +51,9 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
 
     @Nullable
     private String issuer;
+
+    @Nullable
+    private List<String> scopesSupported;
 
     /**
      * Creates the configuration with the default path ({@value #DEFAULT_PATH}).
@@ -92,5 +97,20 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
      */
     public void setIssuer(@Nullable String issuer) {
         this.issuer = issuer;
+    }
+
+    @Override
+    @Nullable
+    public List<String> getScopesSupported() {
+        return scopesSupported;
+    }
+
+    /**
+     * The OAuth 2.0 scope values that this authorization server supports, published as the {@code scopes_supported} metadata value. For example, {@code openid}, {@code profile} or {@code mcp}.
+     *
+     * @param scopesSupported The supported scopes
+     */
+    public void setScopesSupported(@Nullable List<String> scopesSupported) {
+        this.scopesSupported = scopesSupported;
     }
 }

@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Property(name = "micronaut.security.endpoints.oauth.authorization.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.issuer", value = "https://app.chesstournament64.com")
+@Property(name = "micronaut.security.endpoints.oauth-authorization-server.scopes-supported[0]", value = "mcp")
 @Property(name = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
 @MicronautTest
 class ChessTournament64OauthAuthorizationServerControllerTest {
@@ -40,7 +41,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         assertEquals("https://app.chesstournament64.com/oauth/authorize", metadata.authorizationEndpoint());
         assertEquals(List.of("authorization_code"), metadata.grantTypesSupported());
         assertEquals(List.of("none"), metadata.tokenEndpointAuthMethodsSupported());
-//            "scopes_supported":["mcp"],
+        assertEquals(List.of("mcp"), metadata.scopesSupported());
 //            "client_id_metadata_document_supported":true,
         assertEquals("https://app.chesstournament64.com/oauth/token", metadata.tokenEndpoint());
         //assertTrue(metadata.authorizationResponseIssParameterSupported());

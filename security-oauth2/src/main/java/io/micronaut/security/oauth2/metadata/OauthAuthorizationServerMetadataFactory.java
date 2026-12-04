@@ -44,6 +44,10 @@ final class OauthAuthorizationServerMetadataFactory {
                 builder.authorizationEndpoint(issuer + authorizationControllerConfiguration.getPath());
             }
         }
+        List<String> scopesSupported = oauthAuthorizationServerControllerConfiguration.getScopesSupported();
+        if (CollectionUtils.isNotEmpty(scopesSupported)) {
+            builder.scopesSupported(List.copyOf(scopesSupported));
+        }
         if (CollectionUtils.isNotEmpty(grantTypes)) {
             builder.grantTypesSupported(new ArrayList<>(grantTypes));
         }
