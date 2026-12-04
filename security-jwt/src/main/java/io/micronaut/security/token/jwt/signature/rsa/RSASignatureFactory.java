@@ -15,12 +15,17 @@
  */
 package io.micronaut.security.token.jwt.signature.rsa;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Factory;
-import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.security.token.jwt.signature.SignatureConfiguration;
 import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
 import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
+import jakarta.inject.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.security.interfaces.RSAPublicKey;
 
@@ -32,39 +37,94 @@ import java.security.interfaces.RSAPublicKey;
  */
 @Factory
 public class RSASignatureFactory {
+    private static final Logger LOG = LoggerFactory.getLogger(RSASignatureFactory.class);
+
+    private SignatureValidationConfiguration signatureValidationConfiguration;
+    private final boolean defaultSignatureValidationConfiguration;
 
     /**
-     * Creates the {@link SignatureConfiguration} for an {@link RSASignatureConfiguration} whose key
-     * {@link #signatureConfiguration(RSASignatureConfiguration, SignatureValidationConfiguration)} has already checked.
-     * Override this method to customize the signature configuration.
+     * Constructor which applies the default {@link SignatureValidationConfiguration}. When dependency injection creates a subclass
+     * bean which uses this constructor, it replaces the default with the configured policy through
+     * {@link #injectSignatureValidationConfiguration(SignatureValidationConfiguration)}.
      *
-     * @param configuration {@link RSASignatureConfiguration} bean.
-     * @return The {@link SignatureConfiguration}
+     * @deprecated Use {@link #RSASignatureFactory(SignatureValidationConfiguration)} instead.
      */
-    public SignatureConfiguration signatureConfiguration(RSASignatureConfiguration configuration) {
-        return new RSASignature(configuration);
+    @Deprecated(since = "5.6.0", forRemoval = true)
+    public RSASignatureFactory() {
+        this.signatureValidationConfiguration = new SignatureValidationConfigurationProperties();
+        this.defaultSignatureValidationConfiguration = true;
     }
 
     /**
-     * Creates {@link SignatureConfiguration} for each {@link RSASignatureConfiguration} bean. A key which is too small fails the creation of
-     * the signature configurations, which happens when they are first needed rather than at startup, because the
-     * {@link RSASignatureConfiguration} beans may depend on beans which only become available later.
-     *
-     * @param configuration {@link RSASignatureConfiguration} bean.
      * @param signatureValidationConfiguration Policy for the accepted keys
-     * @return The {@link SignatureConfiguration}
-     * @throws ConfigurationException if the public key is smaller than {@link SignatureValidationConfiguration#getMinimumRsaKeySize()}
      * @since 5.6.0
      */
-    @EachBean(RSASignatureConfiguration.class)
-    public SignatureConfiguration signatureConfiguration(RSASignatureConfiguration configuration,
-                                                         SignatureValidationConfiguration signatureValidationConfiguration) {
-        RSAPublicKey publicKey = configuration.getPublicKey();
-        if (publicKey != null && !signatureValidationConfiguration.isKeyAllowed(publicKey)) {
-            throw new ConfigurationException("The RSA public key has " + publicKey.getModulus().bitLength()
-                + " bits, less than the minimum of " + signatureValidationConfiguration.getMinimumRsaKeySize()
-                + " bits set by " + SignatureValidationConfigurationProperties.PREFIX + ".minimum-rsa-key-size");
+    @Inject
+    public RSASignatureFactory(SignatureValidationConfiguration signatureValidationConfiguration) {
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
+        this.defaultSignatureValidationConfiguration = false;
+    }
+
+    /**
+     * Called by dependency injection. Replaces the default policy of an instance created with the deprecated no-argument
+     * constructor by the configured one. A policy passed to {@link #RSASignatureFactory(SignatureValidationConfiguration)} is kept.
+     *
+     * @param signatureValidationConfiguration The configured policy for the accepted keys
+     * @since 5.6.0
+     */
+    @Inject
+    @Internal
+    public final void injectSignatureValidationConfiguration(SignatureValidationConfiguration signatureValidationConfiguration) {
+        if (defaultSignatureValidationConfiguration) {
+            this.signatureValidationConfiguration = signatureValidationConfiguration;
         }
-        return signatureConfiguration(configuration);
+    }
+
+    /**
+     * Creates {@link SignatureConfiguration} for each {@link RSASignatureConfiguration} bean. The public key is read once. If it is
+     * missing or smaller than {@link SignatureValidationConfiguration#getMinimumRsaKeySize()}, an error is logged and the returned
+     * signature configuration rejects every token, so that the key is never used while the application keeps serving requests.
+     *
+     * @param configuration {@link RSASignatureConfiguration} bean.
+     * @return The {@link SignatureConfiguration}
+     */
+    @EachBean(RSASignatureConfiguration.class)
+    public SignatureConfiguration signatureConfiguration(RSASignatureConfiguration configuration) {
+        RSAPublicKey publicKey = configuration.getPublicKey();
+        if (publicKey == null) {
+            LOG.error("The RSA signature configuration {} has no public key, so it rejects every JWT", configuration.getClass().getName());
+            return new RejectingSignature("The RSA signature configuration has no public key");
+        }
+        if (!signatureValidationConfiguration.isKeyAllowed(publicKey)) {
+            String message = "The RSA public key has " + publicKey.getModulus().bitLength() + " bits, less than the minimum of "
+                + signatureValidationConfiguration.getMinimumRsaKeySize() + " bits set by "
+                + SignatureValidationConfigurationProperties.PREFIX + ".minimum-rsa-key-size";
+            LOG.error("{}, so the RSA signature configuration {} rejects every JWT", message, configuration.getClass().getName());
+            return new RejectingSignature(message);
+        }
+        return new RSASignature(() -> publicKey);
+    }
+
+    /**
+     * Signature configuration for a key the policy does not allow. It verifies nothing. An empty list of signature configurations
+     * must be avoided, because unsigned tokens are accepted when no signature configuration exists.
+     *
+     * @param reason Why the key is rejected
+     */
+    private record RejectingSignature(String reason) implements SignatureConfiguration {
+        @Override
+        public String supportedAlgorithmsMessage() {
+            return reason;
+        }
+
+        @Override
+        public boolean supports(JWSAlgorithm algorithm) {
+            return false;
+        }
+
+        @Override
+        public boolean verify(SignedJWT jwt) {
+            return false;
+        }
     }
 }

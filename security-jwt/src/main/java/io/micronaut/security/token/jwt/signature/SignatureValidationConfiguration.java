@@ -15,7 +15,6 @@
  */
 package io.micronaut.security.token.jwt.signature;
 
-import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -77,21 +76,24 @@ public interface SignatureValidationConfiguration {
     }
 
     /**
-     * Only the size of RSA keys is checked by default. A key which cannot be converted to a Java public key is not rejected here,
-     * because it cannot verify any signature anyway, and the verifier reports the conversion error.
+     * Only the size of RSA keys is checked by default, other keys are allowed.
      *
      * @param jwk A JSON Web Key used to validate a JWT signature
      * @return Whether the key is strong enough according to this policy
      */
     default boolean isKeyAllowed(@NonNull JWK jwk) {
         if (jwk instanceof RSAKey rsaKey) {
-            // RSAKey#size() counts the bytes of the encoded modulus, which leading zero bytes would inflate.
-            try {
-                return isKeyAllowed(rsaKey.toRSAPublicKey());
-            } catch (JOSEException e) {
-                return true;
-            }
+            return rsaKeySize(rsaKey) >= getMinimumRsaKeySize();
         }
         return true;
+    }
+
+    /**
+     * @param rsaKey An RSA JSON Web Key
+     * @return The bit length of its modulus. Unlike {@link RSAKey#size()}, which counts the bytes of the encoded modulus,
+     * leading zero bytes do not inflate it.
+     */
+    static int rsaKeySize(@NonNull RSAKey rsaKey) {
+        return rsaKey.getModulus().decodeToBigInteger().bitLength();
     }
 }

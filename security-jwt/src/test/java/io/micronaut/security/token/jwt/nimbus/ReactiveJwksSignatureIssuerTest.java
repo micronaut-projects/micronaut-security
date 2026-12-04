@@ -141,7 +141,7 @@ class ReactiveJwksSignatureIssuerTest {
         JwksSignatureConfigurationProperties configuration = new JwksSignatureConfigurationProperties("test");
         configuration.setUrl("http://localhost:8081/keys");
         configuration.setIssuer(issuer);
-        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), fetcher);
+        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), fetcher, new SignatureValidationConfigurationProperties());
     }
 
     private static boolean verify(ReactiveJwksSignature signature, SignedJWT jwt) {

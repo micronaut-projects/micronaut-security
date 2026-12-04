@@ -26,20 +26,23 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import io.micronaut.security.token.jwt.signature.rsa.RSASignatureFactory;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.JWKSet;
+import io.micronaut.security.token.jwt.signature.SignatureConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultJwkValidatorPolicyTest {
@@ -121,12 +124,60 @@ class DefaultJwkValidatorPolicyTest {
 
     @Test
     void factoryRejectsStaticRsaPublicKeySmallerThanTheMinimum() throws Exception {
-        RSAPublicKey weak = (RSAPublicKey) rsaKeyPair(1024).getPublic();
-        RSAPublicKey strong = (RSAPublicKey) rsaKeyPair(2048).getPublic();
-        RSASignatureFactory factory = new RSASignatureFactory();
-        SignatureValidationConfigurationProperties defaults = new SignatureValidationConfigurationProperties();
-        assertThrows(ConfigurationException.class, () -> factory.signatureConfiguration(() -> weak, defaults));
-        assertDoesNotThrow(() -> factory.signatureConfiguration(() -> strong, defaults));
-        assertDoesNotThrow(() -> factory.signatureConfiguration(() -> weak, policy(Set.of(), 1024)));
+        KeyPair weak = rsaKeyPair(1024);
+        KeyPair strong = rsaKeyPair(2048);
+        RSASignatureFactory defaults = new RSASignatureFactory(new SignatureValidationConfigurationProperties());
+
+        SignatureConfiguration rejecting = defaults.signatureConfiguration(() -> (RSAPublicKey) weak.getPublic());
+        assertFalse(rejecting.supports(JWSAlgorithm.RS256));
+        assertFalse(rejecting.verify(rsaSigned(weak, JWSAlgorithm.RS256)));
+        assertTrue(rejecting.supportedAlgorithmsMessage().contains("1024"));
+
+        assertTrue(defaults.signatureConfiguration(() -> (RSAPublicKey) strong.getPublic()).verify(rsaSigned(strong, JWSAlgorithm.RS256)));
+        assertTrue(new RSASignatureFactory(policy(Set.of(), 1024)).signatureConfiguration(() -> (RSAPublicKey) weak.getPublic())
+            .verify(rsaSigned(weak, JWSAlgorithm.RS256)));
+        assertFalse(defaults.signatureConfiguration(() -> null).verify(rsaSigned(strong, JWSAlgorithm.RS256)));
+    }
+
+    @Test
+    void factoryVerifiesWithTheKeyItChecked() throws Exception {
+        KeyPair weak = rsaKeyPair(1024);
+        KeyPair strong = rsaKeyPair(2048);
+        // A key source returning the strong key first and the weak one afterwards.
+        Iterator<RSAPublicKey> keys = List.of((RSAPublicKey) strong.getPublic(), (RSAPublicKey) weak.getPublic(), (RSAPublicKey) weak.getPublic()).iterator();
+        SignatureConfiguration signature = new RSASignatureFactory(new SignatureValidationConfigurationProperties()).signatureConfiguration(keys::next);
+        assertTrue(signature.verify(rsaSigned(strong, JWSAlgorithm.RS256)));
+        assertFalse(signature.verify(rsaSigned(weak, JWSAlgorithm.RS256)));
+    }
+
+    @Test
+    void jwksSignaturesApplyThePolicyWhicheverJwkValidatorIsUsed() throws Exception {
+        KeyPair weak = rsaKeyPair(1024);
+        SignedJWT jwt = rsaSigned(weak, JWSAlgorithm.RS256);
+        JWKSet jwkSet = new JWKSet(jwk(weak));
+        JwkValidator policyUnaware = (token, key) -> {
+            try {
+                return token.verify(new RSASSAVerifier((RSAKey) key));
+            } catch (JOSEException e) {
+                return false;
+            }
+        };
+        assertTrue(policyUnaware.validate(jwt, jwk(weak)));
+        assertFalse(new JWKSetJwksSignature(policyUnaware, jwkSet, new SignatureValidationConfigurationProperties()).verify(jwt));
+        assertTrue(new JWKSetJwksSignature(policyUnaware, jwkSet, policy(Set.of(), 1024)).verify(jwt));
+        assertFalse(new JWKSetJwksSignature(policyUnaware, jwkSet, policy(Set.of("PS256"), 1024)).verify(jwt));
+    }
+
+    @Test
+    void customPolicyPassedToTheConstructorIsKeptWhenTheConfiguredOneIsInjected() throws Exception {
+        KeyPair keyPair = rsaKeyPair(2048);
+        DefaultJwkValidator strict = new DefaultJwkValidator(policy(Set.of(), 3072));
+        strict.injectSignatureValidationConfiguration(new SignatureValidationConfigurationProperties());
+        assertFalse(strict.validate(rsaSigned(keyPair, JWSAlgorithm.RS256), jwk(keyPair)));
+
+        @SuppressWarnings("removal")
+        DefaultJwkValidator legacy = new DefaultJwkValidator();
+        legacy.injectSignatureValidationConfiguration(policy(Set.of(), 3072));
+        assertFalse(legacy.validate(rsaSigned(keyPair, JWSAlgorithm.RS256), jwk(keyPair)));
     }
 }

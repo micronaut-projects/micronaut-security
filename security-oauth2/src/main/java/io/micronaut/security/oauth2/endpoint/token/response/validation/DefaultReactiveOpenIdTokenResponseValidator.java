@@ -205,7 +205,7 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
         return jwksSignatures.computeIfAbsent(new JwksKey(openIdProviderMetadata.getName(), openIdProviderMetadata.getJwksUri()), key -> {
             JwksSignatureConfigurationProperties jwksSignatureConfiguration = new JwksSignatureConfigurationProperties(key.providerName());
             jwksSignatureConfiguration.setUrl(key.jwksUri());
-            return new ReactiveJwksSignature(jwksSignatureConfiguration, jwkValidator, jwkSetFetcher);
+            return new ReactiveJwksSignature(jwksSignatureConfiguration, jwkValidator, jwkSetFetcher, signatureValidationConfiguration);
         });
     }
 

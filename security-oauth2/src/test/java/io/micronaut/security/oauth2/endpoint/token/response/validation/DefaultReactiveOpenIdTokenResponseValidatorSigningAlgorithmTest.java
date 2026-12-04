@@ -106,6 +106,22 @@ class DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest {
         }
     }
 
+    @Test
+    void minimumRsaKeySizeAppliesToIdTokensWhenTheJwkValidatorIsReplaced() {
+        // The mock provider's key has 2048 bits.
+        try (EmbeddedServer server = server(Map.of(
+            "spec.name", "DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest.replaced",
+            "micronaut.security.token.jwt.signature-validation.minimum-rsa-key-size", 3072))) {
+            assertTrue(server.getApplicationContext().getBean(JwkValidator.class) instanceof PolicyUnawareJwkValidator);
+            assertTrue(validate(server, JWSAlgorithm.RS256).isEmpty());
+        }
+        try (EmbeddedServer server = server(Map.of(
+            "spec.name", "DefaultReactiveOpenIdTokenResponseValidatorSigningAlgorithmTest.replaced",
+            "micronaut.security.token.jwt.signature-validation.minimum-rsa-key-size", 2048))) {
+            assertTrue(validate(server, JWSAlgorithm.RS256).isPresent());
+        }
+    }
+
     private static EmbeddedServer server(Map<String, Object> extra) {
         Map<String, Object> properties = new HashMap<>(Map.of(
             "micronaut.security.authentication", "cookie",

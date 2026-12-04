@@ -98,7 +98,7 @@ class ReactiveJwksSignatureUnavailableUrlTest {
             public void clearCache(String url) {
             }
         };
-        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), fetcher);
+        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), fetcher, new SignatureValidationConfigurationProperties());
     }
 
     private static SignedJWT signedJwt(RSAKey key) throws JOSEException {

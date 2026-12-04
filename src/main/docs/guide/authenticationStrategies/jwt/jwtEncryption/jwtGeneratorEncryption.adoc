@@ -10,11 +10,18 @@ pem:
 - Name the Signature configuration `generator` to make it participate in JWT token generation.
 - `pem.path` specifies the location of PEM file
 
-Generate an RSA private + public key pair of at least 3072 bits:
+Generate an RSA private + public key pair of at least 3072 bits in the PKCS#1 format that the `KeyPairProvider` below reads. With OpenSSL 3, which writes PKCS#8 by default, pass `-traditional`:
 
 [source, bash]
 ----
 openssl genrsa -traditional -out rsa-3072bit-key-pair.pem 3072
+----
+
+OpenSSL 1.1 and LibreSSL, the default `openssl` on macOS, do not know `-traditional` and already write PKCS#1:
+
+[source, bash]
+----
+openssl genrsa -out rsa-3072bit-key-pair.pem 3072
 ----
 
 snippet::io.micronaut.security.docs.jwtencryption.RSAOAEPEncryptionConfiguration[tags="clazz"]

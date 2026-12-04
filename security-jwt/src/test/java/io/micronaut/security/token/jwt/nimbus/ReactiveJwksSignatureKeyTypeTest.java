@@ -153,7 +153,7 @@ class ReactiveJwksSignatureKeyTypeTest {
         JwksSignatureConfigurationProperties configuration = new JwksSignatureConfigurationProperties("test");
         configuration.setUrl("http://localhost:8081/keys");
         configuration.setKeyType(keyType);
-        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), new StaticJwkSetFetcher());
+        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), new StaticJwkSetFetcher(), new SignatureValidationConfigurationProperties());
     }
 
     private static boolean verify(ReactiveJwksSignature signature, SignedJWT jwt) {
