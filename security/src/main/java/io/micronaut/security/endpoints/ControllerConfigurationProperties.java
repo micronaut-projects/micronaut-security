@@ -22,7 +22,7 @@ import io.micronaut.http.MediaType;
 import java.util.Set;
 
 @Internal
-abstract class ControllerConfigurationProperties implements ControllerConfiguration {
+public abstract class ControllerConfigurationProperties implements ControllerConfiguration {
     /**
      * The default enable value.
      */
@@ -44,7 +44,7 @@ abstract class ControllerConfigurationProperties implements ControllerConfigurat
      *
      * @param path The path where the controller is exposed.
      */
-    ControllerConfigurationProperties(String path) {
+    public ControllerConfigurationProperties(String path) {
         this.path = path;
     }
 

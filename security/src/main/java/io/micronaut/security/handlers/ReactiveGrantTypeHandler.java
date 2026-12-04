@@ -1,4 +1,4 @@
-package io.micronaut.security.endpoints;
+package io.micronaut.security.handlers;
 
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.naming.Named;

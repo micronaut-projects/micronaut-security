@@ -1,5 +1,6 @@
 package io.micronaut.security.token.refresh;
 
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.NonNull;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
@@ -8,8 +9,8 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.cookie.Cookie;
-import io.micronaut.security.endpoints.GrantTypeHandler;
-import io.micronaut.security.endpoints.ReactiveGrantTypeHandler;
+import io.micronaut.security.handlers.GrantTypeHandler;
+import io.micronaut.security.handlers.ReactiveGrantTypeHandler;
 import io.micronaut.security.endpoints.TokenRefreshRequest;
 import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
 import io.micronaut.security.errors.OauthErrorResponseException;
@@ -26,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 
 @Named(RefreshTokenGrantTypeHandler.GRANT_TYPE_REFRESH_TOKEN_TYPE)
+@Requires(beans = { RefreshTokenPersistence.class, RefreshTokenValidator.class, RefreshTokenCookieConfiguration.class, LoginHandler.class })
 @Singleton
 public class RefreshTokenGrantTypeHandler implements ReactiveGrantTypeHandler {
     public static final String GRANT_TYPE_REFRESH_TOKEN_TYPE = "refresh_token";

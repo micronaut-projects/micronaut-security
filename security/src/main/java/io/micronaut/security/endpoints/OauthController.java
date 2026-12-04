@@ -16,8 +16,9 @@
 package io.micronaut.security.endpoints;
 
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.security.handlers.GrantTypeHandler;
+import io.micronaut.security.handlers.ReactiveGrantTypeHandler;
 import io.micronaut.security.token.refresh.RefreshTokenGrantTypeHandler;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.async.publisher.Publishers;
@@ -33,27 +34,21 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.CookieValue;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
-import io.micronaut.http.cookie.Cookie;
 import io.micronaut.security.annotation.Secured;
-import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
-import io.micronaut.security.errors.OauthErrorResponseException;
 import io.micronaut.security.handlers.LoginHandler;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.security.token.cookie.RefreshTokenCookieConfiguration;
-import io.micronaut.security.token.cookie.RefreshTokenCookieConfigurationProperties;
 import io.micronaut.security.token.refresh.RefreshTokenPersistence;
 import io.micronaut.security.token.validator.RefreshTokenValidator;
 
 import java.util.Map;
 import java.util.Optional;
 
-import jakarta.inject.Inject;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
-import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE;
 import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE_REFRESH_TOKEN;
 
 
