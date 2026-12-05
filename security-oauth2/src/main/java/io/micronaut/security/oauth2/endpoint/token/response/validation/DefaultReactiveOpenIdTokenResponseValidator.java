@@ -25,11 +25,14 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.security.oauth2.client.OpenIdProviderMetadata;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.configuration.OpenIdClientConfiguration;
 import io.micronaut.security.oauth2.endpoint.token.response.JWTOpenIdClaims;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdClaims;
 import io.micronaut.security.oauth2.endpoint.token.response.OpenIdTokenResponse;
 import io.micronaut.security.token.jwt.nimbus.ReactiveJwksSignature;
 import io.micronaut.security.token.jwt.signature.ReactiveSignatureConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import io.micronaut.security.token.jwt.signature.jwks.JwkSetFetcher;
 import io.micronaut.security.token.jwt.signature.jwks.JwkValidator;
 import io.micronaut.security.token.jwt.signature.jwks.JwksSignatureConfigurationProperties;
@@ -44,6 +47,7 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 import java.text.ParseException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,6 +75,7 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
     private final JsonWebTokenParser<JWT> jsonWebTokenParser;
     private final JwkValidator jwkValidator;
     private final JwkSetFetcher<JWKSet> jwkSetFetcher;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
     private final Map<JwksKey, ReactiveSignatureConfiguration<SignedJWT>> jwksSignatures = new ConcurrentHashMap<>();
 
     /**
@@ -80,19 +85,22 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
      * @param jsonWebTokenParser JSON Web Token (JWT) parser
      * @param jwkValidator The JWK validator
      * @param jwkSetFetcher JSON Web Key Set fetcher
+     * @param signatureValidationConfiguration Policy for the accepted signature algorithms
      */
     DefaultReactiveOpenIdTokenResponseValidator(@NonNull Collection<OpenIdClaimsValidator> idTokenValidators,
                                                 @NonNull Collection<GenericJwtClaimsValidator<HttpRequest<?>>> genericJwtClaimsValidators,
                                                 @Nullable NonceClaimValidator nonceClaimValidator,
                                                 @NonNull JsonWebTokenParser<JWT> jsonWebTokenParser,
                                                 @NonNull JwkValidator jwkValidator,
-                                                @NonNull JwkSetFetcher<JWKSet> jwkSetFetcher) {
+                                                @NonNull JwkSetFetcher<JWKSet> jwkSetFetcher,
+                                                @NonNull SignatureValidationConfiguration signatureValidationConfiguration) {
         this.openIdClaimsValidators = idTokenValidators;
         this.genericJwtClaimsValidators = genericJwtClaimsValidators;
         this.nonceClaimValidator = nonceClaimValidator;
         this.jsonWebTokenParser = jsonWebTokenParser;
         this.jwkValidator = jwkValidator;
         this.jwkSetFetcher = jwkSetFetcher;
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     @Override
@@ -139,6 +147,21 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
             }
             return Mono.empty();
         }
+        // Checked here too, because the JwkValidator bean which also applies the policy may be replaced.
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(signedJwt.getHeader().getAlgorithm())) {
+            if (LOG.isErrorEnabled()) {
+                LOG.error("The ID token returned from provider [{}] is signed with algorithm [{}], which {}.allowed-algorithms does not allow",
+                    clientConfiguration.getName(), signedJwt.getHeader().getAlgorithm(), SignatureValidationConfigurationProperties.PREFIX);
+            }
+            return Mono.empty();
+        }
+        if (!isSigningAlgorithmAdvertised(clientConfiguration, openIdProviderMetadata, signedJwt)) {
+            if (LOG.isErrorEnabled()) {
+                LOG.error("The ID token returned from provider [{}] is signed with algorithm [{}], which the provider metadata does not list in id_token_signing_alg_values_supported",
+                    clientConfiguration.getName(), signedJwt.getHeader().getAlgorithm());
+            }
+            return Mono.empty();
+        }
         return Mono.from(jwksSignatureForOpenIdProviderMetadata(openIdProviderMetadata).verify(signedJwt))
                 .filter(Boolean::booleanValue)
                 .switchIfEmpty(Mono.defer(() -> {
@@ -152,6 +175,28 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
     }
 
     /**
+     * @param clientConfiguration The OAuth 2.0 client configuration
+     * @param openIdProviderMetadata The OpenID provider metadata
+     * @param signedJwt The ID token
+     * @return Whether the ID token algorithm is listed in the provider's {@code id_token_signing_alg_values_supported}, or the check does not apply
+     */
+    private static boolean isSigningAlgorithmAdvertised(@NonNull OauthClientConfiguration clientConfiguration,
+                                                        @NonNull OpenIdProviderMetadata openIdProviderMetadata,
+                                                        @NonNull SignedJWT signedJwt) {
+        boolean enforce = clientConfiguration.getOpenid()
+            .map(OpenIdClientConfiguration::isEnforceIdTokenSigningAlgorithms)
+            .orElse(OpenIdClientConfiguration.DEFAULT_ENFORCE_ID_TOKEN_SIGNING_ALGORITHMS);
+        if (!enforce) {
+            return true;
+        }
+        List<String> supported = openIdProviderMetadata.getIdTokenSigningAlgValuesSupported();
+        if (supported == null || supported.isEmpty()) {
+            return true;
+        }
+        return supported.contains(signedJwt.getHeader().getAlgorithm().getName());
+    }
+
+    /**
      * @param openIdProviderMetadata The OpenID provider metadata
      * @return A signature configuration backed by the JSON Web Key Set published by the OpenID provider
      */
@@ -160,7 +205,7 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
         return jwksSignatures.computeIfAbsent(new JwksKey(openIdProviderMetadata.getName(), openIdProviderMetadata.getJwksUri()), key -> {
             JwksSignatureConfigurationProperties jwksSignatureConfiguration = new JwksSignatureConfigurationProperties(key.providerName());
             jwksSignatureConfiguration.setUrl(key.jwksUri());
-            return new ReactiveJwksSignature(jwksSignatureConfiguration, jwkValidator, jwkSetFetcher);
+            return new ReactiveJwksSignature(jwksSignatureConfiguration, jwkValidator, jwkSetFetcher, signatureValidationConfiguration);
         });
     }
 

@@ -1,0 +1,22 @@
+Independently of which signature configuration or JSON Web Key verifies a token, you can restrict the signature algorithms and RSA key sizes Micronaut accepts:
+
+[configuration]
+----
+micronaut:
+  security:
+    token:
+      jwt:
+        signature-validation:
+          allowed-algorithms:
+            - RS256
+            - PS384
+            - ES384
+          minimum-rsa-key-size: 3072
+----
+
+- `allowed-algorithms` lists the JWS `alg` header values a signed token may use. A signed token with any other algorithm is rejected before its signature is verified. Names are case-sensitive; surrounding whitespace and blank entries are ignored. The list does not apply to unsigned tokens, which are only accepted when no signature configuration exists. Since each ECDSA algorithm fixes its curve (`ES256` uses P-256, `ES384` uses P-384), this list also restricts the accepted curves. By default, it is empty, and every algorithm a configured signature or key supports is accepted.
+- `minimum-rsa-key-size` is the minimum RSA modulus size in bits. Smaller keys in a JSON Web Key Set, including an OpenID provider's, are ignored, and the public key of an api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureConfiguration[] bean that is too small is not used: an error naming the setting is logged when the signature configurations are created, usually on the first request, and tokens signed with that key are rejected. A rejected JSON Web Key is logged as a warning. The default is 2048. Only the size of RSA keys is checked. Signature configurations you create yourself, for example by instantiating api:io.micronaut.security.token.jwt.signature.rsa.RSASignature[] or api:io.micronaut.security.token.jwt.signature.rsa.RSASignatureGenerator[], are not checked.
+
+The policy applies to the beans described in this section, whichever api:io.micronaut.security.token.jwt.signature.jwks.JwkValidator[] bean is used, and to the ID token which the OpenID provider's token endpoint returns.
+
+include::{includedir}configurationProperties/io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties.adoc[]
