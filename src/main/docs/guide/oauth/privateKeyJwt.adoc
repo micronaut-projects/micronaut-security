@@ -1,0 +1,123 @@
+Micronaut Security supports the `private_key_jwt` client authentication method (https://datatracker.ietf.org/doc/html/rfc7523[RFC 7523], https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication[OpenID Connect Core]) at the token endpoint. Instead of a client secret, the client sends a short-lived JWT (`client_assertion`) signed with its private key, together with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`. Neither a client secret nor an `Authorization` header is sent.
+
+NOTE: Local signing requires the `micronaut-security-jwt` module on the classpath.
+
+dependency:micronaut-security-jwt[groupId="io.micronaut.security"]
+
+== Local signing
+
+Set `token.authentication-method` to `private_key_jwt` and configure the private key under `token.client-assertion`:
+
+[configuration]
+----
+micronaut:
+  security:
+    oauth2:
+      clients:
+        companyauthserver:
+          client-id: 'XXX'
+          grant-type: client_credentials
+          token:
+            url: "https://foo.bar/token"
+            authentication-method: private_key_jwt
+            client-assertion:
+              private-key: "file:/run/secrets/client-assertion.pem"
+              key-id: 'my-key-id'
+              algorithm: ES256
+              lifetime: 60s
+              audience: "https://foo.bar"
+----
+
+- `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. It is loaded on the first token request of the client, and a missing or invalid key fails that request. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported; prefer PKCS#8, which names the key's algorithm and curve. The PEM content must hold a single key.
+- `key-id` is sent as the `kid` header of the client assertion.
+- `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`. `ES256K` needs a JCA provider that supports the secp256k1 curve, such as Bouncy Castle; the JDK does not.
+- `lifetime` is the validity of the client assertion, at most 5 minutes. Default `60s`.
+- `audience` specifies the authorization server's issuer identifier for non-OpenID clients. For OpenID Connect clients, it defaults to `openid.issuer-identifier` (or `openid.issuer` when no separate identifier is configured). When both are configured, they must match exactly.
+
+Each token request uses a new client assertion with the client id as `iss` and `sub` claims, a unique `jti` claim and the `typ` header `client-authentication+jwt`.
+
+IMPORTANT: https://www.rfc-editor.org/rfc/rfc10070.html#section-4[RFC 10070] requires the authorization server's issuer identifier as the sole `aud` claim value. The token request fails before it is sent if no issuer identifier is configured or if `audience` conflicts with it.
+
+WARNING: Keep the private key out of source control. Load it from a secret store or a file instead of inlining it in configuration files, and make the file readable only by the user running the application (for example mode `0400`).
+
+The private key is loaded once per client. To rotate it, replace the key, change `key-id` if the authorization server selects keys by `kid`, and restart the application: until then, it keeps signing with the old key.
+
+== Remote signing
+
+To sign the client assertion with a key which never leaves a KMS or HSM, set `token.authentication-method` to `private_key_jwt` and `token.client-assertion.remote-signing-enabled` to `true`, and provide a bean of type api:security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator[] named after the client:
+
+[configuration]
+----
+micronaut:
+  security:
+    oauth2:
+      clients:
+        companyauthserver:
+          client-id: 'XXX'
+          grant-type: client_credentials
+          token:
+            url: "https://foo.bar/token"
+            authentication-method: private_key_jwt
+            client-assertion:
+              remote-signing-enabled: true
+              key-name: 'my-kms-key'
+              audience: "https://foo.bar"
+----
+
+snippet::io.micronaut.security.docs.privatekeyjwt.KmsClientAssertionGenerator[tags="clazz"]
+
+<1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, set the `typ` header to `client-authentication+jwt`, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
+
+A `ClientAssertionGenerator` may block, for example while a synchronous KMS client signs. Micronaut Security calls it on the `TaskExecutors.BLOCKING` executor, never on the thread which subscribes to the token request, so it needs no scheduler. It must return the serialized signed JWT; a null or blank value fails the token request.
+
+For a non-blocking signer, provide a bean of type api:security.oauth2.endpoint.token.request.clientauth.ReactiveClientAssertionGenerator[] named after the client instead:
+
+snippet::io.micronaut.security.docs.privatekeyjwt.ReactiveKmsClientAssertionGenerator[tags="clazz"]
+
+<1> Return the publisher of a non-blocking signer, which builds the same claims and header as above. The token request may be subscribed on a Netty event loop thread, so a `ReactiveClientAssertionGenerator` must not block.
+
+The returned `Publisher` must be cold and emit the serialized signed JWT. A client must not have both a `ClientAssertionGenerator` and a `ReactiveClientAssertionGenerator`, even if one of them is `@Primary`: its token requests then fail before they are sent. Among several generators of the same type, one is chosen like any other bean: the `@Primary` one, the one with the highest precedence (`@Order`), or the one which is not `@Secondary`. If none is preferred, token requests fail with a `NonUniqueBeanException` before they are sent. Beans named after different clients do not conflict. The name matches regardless of case, and a bean without `@Named` also matches a client named after its class: `KmsClientAssertionGenerator` matches the client `kms`.
+
+A generator builds the whole JWT, so it also chooses its headers, for example an `x5t#S256` header instead of `kid`. `algorithm`, `lifetime` and `key-id` apply to local signing only.
+
+== Which generator signs
+
+The configuration of the client decides:
+
+- With `token.client-assertion` and `remote-signing-enabled: false` (the default), the client signs with `private-key`. An application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client is not used, even if it is `@Primary`, and a warning is logged.
+- With `remote-signing-enabled: true`, the client uses the application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. Without one, with both a blocking and a reactive one, or with several of the same type and none preferred, the token request fails before it is sent.
+- Without `token.client-assertion`, an OpenID Connect client can use an application `ClientAssertionGenerator` or `ReactiveClientAssertionGenerator` named after the client. An explicitly selected `private_key_jwt` method requires a generator.
+
+If the client explicitly selects `private_key_jwt` or enables remote signing, the token request fails before transmission when the endpoint does not support the method. If only discovery advertises `private_key_jwt` and the client has no signer, it can use another advertised authentication method.
+
+Each subscription generates a new assertion and adds it to a separate copy of the grant's form parameters. A custom grant can expose those parameters by implementing api:security.oauth2.grants.AsMap[]. The client rejects a grant containing `client_secret` before sending a signed request.
+
+== OpenID Connect clients
+
+For OpenID Connect clients, two properties are involved:
+
+- `openid.token.authentication-method` selects the authentication method the token endpoint uses. Without it, the methods come from the discovery document (`token_endpoint_auth_methods_supported`), and `private_key_jwt` is used when the document lists it.
+- `token.authentication-method: private_key_jwt` turns on the local signer, together with `token.client-assertion`.
+
+[configuration]
+----
+micronaut:
+  security:
+    oauth2:
+      clients:
+        keycloak:
+          client-id: 'my-app'
+          openid:
+            issuer: "https://idp.example.com/realms/demo"
+            token:
+              authentication-method: private_key_jwt # only if the discovery document does not list private_key_jwt
+          token:
+            authentication-method: private_key_jwt # turns on the local signer
+            client-assertion:
+              private-key: "file:/run/secrets/client-assertion.pem"
+              key-id: 'my-key-id'
+----
+
+The audience of the client assertion is `openid.issuer-identifier`, or `openid.issuer`.
+
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.configuration.OauthClientConfigurationProperties$TokenEndpointConfigurationProperties$ClientAssertionConfigurationProperties.adoc[]

@@ -21,6 +21,9 @@ import io.micronaut.core.annotation.Introspected;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Refresh Token Grant.
  * @see <a href="https://tools.ietf.org/html/rfc6749#section-6">Refreshing an Access Token</a>
@@ -30,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Introspected
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-public class RefreshTokenGrant {
+public class RefreshTokenGrant implements AsMap {
 
     private String grantType = GrantType.REFRESH_TOKEN.toString();
     private String refreshToken;
@@ -77,5 +80,20 @@ public class RefreshTokenGrant {
      */
     public void setRefreshToken(@NonNull String refreshToken) {
         this.refreshToken = refreshToken;
+    }
+
+    /**
+     * @return The refresh token grant as OAuth form parameters
+     * @since 5.6.0
+     */
+    @Override
+    public Map<String, String> toMap() {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("grant_type", getGrantType());
+        form.put("refresh_token", getRefreshToken());
+        if (scope != null) {
+            form.put("scope", scope);
+        }
+        return form;
     }
 }
