@@ -134,6 +134,7 @@ tokenendpoints:
   refresh: Refresh Controller
   keys: Keys Controller
   introspectionendpoint: Introspection Endpoint
+  authorizationServerMetadata: Authorization Server Metadata Endpoint
 retrievingAuthenticatedUser:
   title: Retrieve the authenticated user
   websocket: WebSocket methods
