@@ -76,7 +76,8 @@ import reactor.core.scheduler.Schedulers;
  *
  * <p>When the token endpoint supports {@code private_key_jwt} and a {@link ClientAssertionGenerator} or
  * {@link ReactiveClientAssertionGenerator} bean named after the client exists, the request is authenticated with a client
- * assertion (RFC 7523). A {@link ClientAssertionGenerator} is called on the {@code TaskExecutors.BLOCKING} executor.</p>
+ * assertion (RFC 7523). A {@link ClientAssertionGenerator} is resolved, created, and called on the
+ * {@code TaskExecutors.BLOCKING} executor.</p>
  *
  * @author James Kleeh
  * @since 1.2.0
@@ -172,8 +173,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
         if (supportsPrivateKeyJwt(requestContext)) {
             ClientAssertionConfiguration configuration = clientAssertion.orElse(null);
             Mono<Optional<ReactiveClientAssertionGenerator>> generator = Mono.fromCallable(() -> findClientAssertionGenerator(clientConfiguration, configuration));
-            if (beanContext != null && isLocalSigning(configuration)) {
-                // Creating the local signer reads and parses the private key, which must not happen on an event loop thread
+            if (createsBlockingGenerator(clientConfiguration.getName(), configuration)) {
                 generator = generator.subscribeOn(blockingScheduler.get());
             }
             return generator.flatMap(clientAssertionGenerator -> {
@@ -218,6 +218,24 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
 
     private static String propertyPrefix(String clientName) {
         return OauthConfigurationProperties.PREFIX + ".clients." + clientName + ".";
+    }
+
+    /**
+     * Whether resolving the client's generator may create a blocking bean, which must not happen on an event loop
+     * thread. Only bean definitions are inspected, so no bean is created here.
+     *
+     * @return {@code true} for local signing, whose signer reads and parses the private key, or when the client has an
+     * application {@link ClientAssertionGenerator}, whose construction may perform I/O (for example, to reach a KMS or HSM)
+     */
+    private boolean createsBlockingGenerator(String clientName, @Nullable ClientAssertionConfiguration clientAssertion) {
+        if (beanContext == null) {
+            return false;
+        }
+        if (isLocalSigning(clientAssertion)) {
+            return true;
+        }
+        // The local signer is exposed only as a LocalClientAssertionGenerator, so only application generators match
+        return !beanContext.getBeanDefinitions(ClientAssertionGenerator.class, Qualifiers.byName(clientName)).isEmpty();
     }
 
     private static boolean isLocalSigning(@Nullable ClientAssertionConfiguration clientAssertion) {

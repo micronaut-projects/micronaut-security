@@ -833,6 +833,21 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
+    void blockingApplicationSignerIsNotCreatedOnTheSubscribingThread() {
+        try (EmbeddedServer authServer = authServer()) {
+            Map<String, Object> config = privateKeyJwtConfig(authServer);
+            config.put("spec.name", "PrivateKeyJwtBlockingSignerConstruction");
+            config.put(PREFIX + "token.client-assertion.remote-signing-enabled", true);
+            try (ApplicationContext ctx = ApplicationContext.run(config)) {
+                assertTokenResponse(ctx);
+                assertEquals(REMOTE_ASSERTION, captured(authServer).form().get(SecureGrant.KEY_CLIENT_ASSERTION));
+                ConstructionThreadClientAssertionGenerator generator = ctx.getBean(ConstructionThreadClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
+                assertNotEquals(Thread.currentThread(), generator.constructionThread, "a blocking generator is created on the blocking executor");
+            }
+        }
+    }
+
+    @Test
     void sec1KeyOutsideTheCurveOrderFailsOnFirstUse() {
         // SEQUENCE { INTEGER 1, OCTET STRING of 32 zero bytes }: right length for P-256, but the scalar 0 is not a key
         byte[] der = new byte[39];
@@ -1508,6 +1523,18 @@ class PrivateKeyJwtAuthenticationTest {
             assertEquals(CLIENT_ID, clientId);
             assertEquals(ISSUER_IDENTIFIER, issuerIdentifier);
             thread = Thread.currentThread();
+            return REMOTE_ASSERTION;
+        }
+    }
+
+    @Requires(property = "spec.name", value = "PrivateKeyJwtBlockingSignerConstruction")
+    @Singleton
+    @Named(CLIENT)
+    static class ConstructionThreadClientAssertionGenerator implements ClientAssertionGenerator {
+        final Thread constructionThread = Thread.currentThread();
+
+        @Override
+        public String generateAssertion(String clientId, String issuerIdentifier) {
             return REMOTE_ASSERTION;
         }
     }

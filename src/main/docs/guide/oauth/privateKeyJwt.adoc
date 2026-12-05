@@ -68,7 +68,7 @@ snippet::io.micronaut.security.docs.privatekeyjwt.KmsClientAssertionGenerator[ta
 
 <1> Build the JWT claims (`iss`, `sub`, `aud`, `exp`, `iat`, `jti`), using `issuerIdentifier` as the sole audience, set the `typ` header to `client-authentication+jwt`, and sign them with the remote key. Micronaut Security does not read `token.client-assertion.key-name`; it is there for your generator to look up the name of that key, for example from the `@Named("companyauthserver")` api:security.oauth2.configuration.OauthClientConfiguration[] bean.
 
-A `ClientAssertionGenerator` may block, for example while a synchronous KMS client signs. Micronaut Security calls it on the `TaskExecutors.BLOCKING` executor, never on the thread which subscribes to the token request, so it needs no scheduler. It must return the serialized signed JWT; a null or blank value fails the token request.
+A `ClientAssertionGenerator` may block, for example while a synchronous KMS client signs. Micronaut Security creates and calls it on the `TaskExecutors.BLOCKING` executor, never on the thread which subscribes to the token request, so it needs no scheduler and its construction may perform I/O. It must return the serialized signed JWT; a null or blank value fails the token request.
 
 For a non-blocking signer, provide a bean of type api:security.oauth2.endpoint.token.request.clientauth.ReactiveClientAssertionGenerator[] named after the client instead:
 
