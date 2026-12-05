@@ -16,6 +16,8 @@
 package io.micronaut.security.oauth2.endpoint.token.request.password;
 
 import com.nimbusds.jwt.JWT;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.security.authentication.AuthenticationRequest;
 import io.micronaut.security.authentication.AuthenticationResponse;
 import io.micronaut.security.authentication.provider.ReactiveAuthenticationProvider;
@@ -35,6 +37,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.text.ParseException;
+import java.util.function.Supplier;
 
 /**
  * An {@link ReactiveAuthenticationProvider} that delegates to an OpenID provider using the
@@ -84,11 +87,25 @@ public class ReactiveOpenIdPasswordAuthenticationProvider<T, I, S> implements Re
     public Publisher<AuthenticationResponse> authenticate(T requestContext, AuthenticationRequest<I, S> authenticationRequest) {
         OpenIdPasswordTokenRequestContext openIdPasswordTokenRequestContext = new OpenIdPasswordTokenRequestContext(authenticationRequest, secureEndpoint, clientConfiguration);
         return Flux.from(tokenEndpointClient.sendRequest(openIdPasswordTokenRequestContext))
-            .flatMap(this::onTokenResponse, t -> ThrowableAuthenticationResponseAdapter.onTokenRequestError(t, clientConfiguration), Mono::empty);
+            .flatMap(openIdTokenResponse -> onTokenResponse(requestContext, openIdTokenResponse),
+                t -> ThrowableAuthenticationResponseAdapter.onTokenRequestError(t, clientConfiguration), Mono::empty);
     }
 
-    private Publisher<AuthenticationResponse> onTokenResponse(OpenIdTokenResponse openIdTokenResponse) {
-        return Flux.from(tokenResponseValidator.validate(clientConfiguration, openIdProviderMetadata, openIdTokenResponse, null))
+    /**
+     * Validates the ID token and maps it to an authentication response. When the request context is an
+     * {@link HttpRequest}, it is bound to {@link ServerRequestContext} during the validation, so that the
+     * {@link io.micronaut.security.token.jwt.validator.GenericJwtClaimsValidator} beans receive it.
+     *
+     * @param requestContext The request context
+     * @param openIdTokenResponse The token endpoint response
+     * @return The authentication response, or empty if the ID token is not valid
+     */
+    private Publisher<AuthenticationResponse> onTokenResponse(T requestContext, OpenIdTokenResponse openIdTokenResponse) {
+        Supplier<Publisher<JWT>> validation = () -> tokenResponseValidator.validate(clientConfiguration, openIdProviderMetadata, openIdTokenResponse, null);
+        Publisher<JWT> jwtPublisher = requestContext instanceof HttpRequest<?> request
+            ? ServerRequestContext.with(request, validation)
+            : validation.get();
+        return Flux.from(jwtPublisher)
             .flatMap(jwt -> {
                 try {
                     OpenIdClaims claims = new JWTOpenIdClaims(jwt.getJWTClaimsSet());

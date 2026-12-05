@@ -56,6 +56,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link OpenIdProviderMetadata#getJwksUri()} of the provider that issued it, as required by the
  * <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation">ID Token Validation</a> section of the
  * OpenID Connect specification. The signature configurations used to validate request credentials are not consulted.
+ * <p>
+ * The {@link GenericJwtClaimsValidator} beans receive the request bound to {@link ServerRequestContext} when
+ * {@link #validate} is called. While they validate the ID token, that request carries the
+ * {@link #ID_TOKEN_VALIDATION_ATTRIBUTE} attribute, so that a validator meant for request credentials can tell the two apart.
  *
  * @author Sergio del Amo
  * @since 4.8.0
@@ -163,25 +167,27 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
         try {
             JWTClaimsSet claimsSet = jwt.getJWTClaimsSet();
             OpenIdClaims claims = new JWTOpenIdClaims(claimsSet);
-            if (genericJwtClaimsValidators.stream().allMatch(validator -> validator.validate(claims, request))) {
-                if (openIdClaimsValidators.stream().allMatch(validator ->
-                        validator.validate(claims, clientConfiguration, openIdProviderMetadata))) {
-                    if (nonceClaimValidator == null) {
-                        if (LOG.isTraceEnabled()) {
-                            LOG.trace("Skipping nonce validation because no bean of type {} present. ", NonceClaimValidator.class.getSimpleName());
-                        }
-                        return true;
+            GenericJwtClaimsValidator<HttpRequest<?>> refusingValidator = firstRefusingGenericValidator(claims, request);
+            if (refusingValidator != null) {
+                if (LOG.isErrorEnabled()) {
+                    LOG.error("ID token returned by provider [{}] rejected by generic claims validator [{}]",
+                        clientConfiguration.getName(), refusingValidator.getClass().getName());
+                }
+            } else if (openIdClaimsValidators.stream().allMatch(validator ->
+                    validator.validate(claims, clientConfiguration, openIdProviderMetadata))) {
+                if (nonceClaimValidator == null) {
+                    if (LOG.isTraceEnabled()) {
+                        LOG.trace("Skipping nonce validation because no bean of type {} present. ", NonceClaimValidator.class.getSimpleName());
                     }
-                    if (nonceClaimValidator.validate(claims, clientConfiguration, openIdProviderMetadata, nonce)) {
-                        return true;
-                    } else if (LOG.isErrorEnabled()) {
-                        LOG.error("Nonce validation failed for provider [{}]", clientConfiguration.getName());
-                    }
+                    return true;
+                }
+                if (nonceClaimValidator.validate(claims, clientConfiguration, openIdProviderMetadata, nonce)) {
+                    return true;
                 } else if (LOG.isErrorEnabled()) {
-                    LOG.error("JWT OpenID specific claims validation failed for provider [{}]", clientConfiguration.getName());
+                    LOG.error("Nonce validation failed for provider [{}]", clientConfiguration.getName());
                 }
             } else if (LOG.isErrorEnabled()) {
-                LOG.error("JWT generic claims validation failed for provider [{}]", clientConfiguration.getName());
+                LOG.error("JWT OpenID specific claims validation failed for provider [{}]", clientConfiguration.getName());
             }
         } catch (ParseException e) {
             if (LOG.isErrorEnabled()) {
@@ -189,6 +195,39 @@ class DefaultReactiveOpenIdTokenResponseValidator implements ReactiveOpenIdToken
             }
         }
         return false;
+    }
+
+    /**
+     * Runs the {@link GenericJwtClaimsValidator} beans in order until one of them refuses the ID token. While they run,
+     * the request carries the {@link #ID_TOKEN_VALIDATION_ATTRIBUTE} attribute.
+     *
+     * @param claims The ID token claims
+     * @param request The current request, if any
+     * @return The first validator which refused the ID token, or {@code null} if every validator accepted it
+     */
+    @Nullable
+    private GenericJwtClaimsValidator<HttpRequest<?>> firstRefusingGenericValidator(@NonNull OpenIdClaims claims,
+                                                                                   @Nullable HttpRequest<?> request) {
+        if (request == null) {
+            return firstRefusingGenericValidatorOf(claims, null);
+        }
+        request.setAttribute(ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.TRUE);
+        try {
+            return firstRefusingGenericValidatorOf(claims, request);
+        } finally {
+            request.removeAttribute(ID_TOKEN_VALIDATION_ATTRIBUTE, Boolean.class);
+        }
+    }
+
+    @Nullable
+    private GenericJwtClaimsValidator<HttpRequest<?>> firstRefusingGenericValidatorOf(@NonNull OpenIdClaims claims,
+                                                                                     @Nullable HttpRequest<?> request) {
+        for (GenericJwtClaimsValidator<HttpRequest<?>> validator : genericJwtClaimsValidators) {
+            if (!validator.validate(claims, request)) {
+                return validator;
+            }
+        }
+        return null;
     }
 
     /**
