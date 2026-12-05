@@ -46,7 +46,7 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         assertEquals("https://app.chesstournament64.com/oauth/token", metadata.tokenEndpoint());
         //assertTrue(metadata.authorizationResponseIssParameterSupported());
         assertEquals(List.of("code"), metadata.responseTypesSupported());
-//,"code_challenge_methods_supported":["S256"]}
+        assertEquals(List.of("S256"), metadata.codeChallengeMethodsSupported());
     }
 
     @Requires(property = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")

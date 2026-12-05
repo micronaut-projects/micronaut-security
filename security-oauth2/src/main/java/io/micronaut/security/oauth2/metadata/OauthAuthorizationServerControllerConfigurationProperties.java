@@ -19,6 +19,8 @@ import io.micronaut.context.annotation.ConfigurationProperties;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.config.SecurityConfigurationProperties;
 import io.micronaut.security.endpoints.ControllerConfigurationProperties;
+import io.micronaut.security.oauth2.endpoint.authorization.pkce.S256PkceGenerator;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -49,8 +51,17 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
     @SuppressWarnings("WeakerAccess")
     public static final String DEFAULT_PATH = "/.well-known/oauth-authorization-server";
 
+    /**
+     * The default supported code challenge methods: {@code S256}.
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final List<String> DEFAULT_CODE_CHALLENGE_METHODS_SUPPORTED = List.of(S256PkceGenerator.CODE_CHALLENGE_METHOD_S256);
+
     @Nullable
     private String issuer;
+
+    @NonNull
+    private List<String> codeChallengeMethodsSupported = DEFAULT_CODE_CHALLENGE_METHODS_SUPPORTED;
 
     @Nullable
     private List<String> scopesSupported;
@@ -112,5 +123,20 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
      */
     public void setScopesSupported(@Nullable List<String> scopesSupported) {
         this.scopesSupported = scopesSupported;
+    }
+
+    @Override
+    @NonNull
+    public List<String> getCodeChallengeMethodsSupported() {
+        return codeChallengeMethodsSupported;
+    }
+
+    /**
+     * The PKCE code challenge methods that this authorization server accepts, published as the {@code code_challenge_methods_supported} metadata value. Supported values are {@code S256} and {@code plain}. Default value ({@code S256}). Only add {@code plain} for clients that cannot use {@code S256}. An empty list disables PKCE.
+     *
+     * @param codeChallengeMethodsSupported The supported code challenge methods
+     */
+    public void setCodeChallengeMethodsSupported(@Nullable List<String> codeChallengeMethodsSupported) {
+        this.codeChallengeMethodsSupported = codeChallengeMethodsSupported == null ? List.of() : codeChallengeMethodsSupported;
     }
 }

@@ -16,6 +16,7 @@
 package io.micronaut.security.oauth2.metadata;
 
 import io.micronaut.security.endpoints.ControllerConfiguration;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -49,4 +50,16 @@ public interface OauthAuthorizationServerControllerConfiguration extends Control
      */
     @Nullable
     List<String> getScopesSupported();
+
+    /**
+     * The Proof Key for Code Exchange (PKCE) code challenge methods that this authorization server accepts, published
+     * as the {@code code_challenge_methods_supported} metadata value. Each method needs a
+     * {@link io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier} bean of the same name.
+     *
+     * @return The supported code challenge methods. An empty list means the authorization server does not support PKCE.
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2">RFC 8414 Section 2</a>
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.2">RFC 7636 Section 4.2</a>
+     */
+    @NonNull
+    List<String> getCodeChallengeMethodsSupported();
 }

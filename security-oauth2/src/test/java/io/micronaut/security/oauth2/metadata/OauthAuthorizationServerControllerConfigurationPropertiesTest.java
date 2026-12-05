@@ -17,6 +17,7 @@ class OauthAuthorizationServerControllerConfigurationPropertiesTest {
             OauthAuthorizationServerControllerConfiguration configuration = context.getBean(OauthAuthorizationServerControllerConfiguration.class);
             assertNull(configuration.getIssuer());
             assertNull(configuration.getScopesSupported());
+            assertEquals(List.of("S256"), configuration.getCodeChallengeMethodsSupported());
         }
     }
 
@@ -35,6 +36,15 @@ class OauthAuthorizationServerControllerConfigurationPropertiesTest {
         try (ApplicationContext context = ApplicationContext.run(properties)) {
             OauthAuthorizationServerControllerConfiguration configuration = context.getBean(OauthAuthorizationServerControllerConfiguration.class);
             assertEquals(List.of("openid", "profile", "mcp"), configuration.getScopesSupported());
+        }
+    }
+
+    @Test
+    void codeChallengeMethodsSupportedIsBoundFromConfiguration() {
+        Map<String, Object> properties = Map.of("micronaut.security.endpoints.oauth.server.code-challenge-methods-supported", List.of("plain", "S256"));
+        try (ApplicationContext context = ApplicationContext.run(properties)) {
+            OauthAuthorizationServerControllerConfiguration configuration = context.getBean(OauthAuthorizationServerControllerConfiguration.class);
+            assertEquals(List.of("plain", "S256"), configuration.getCodeChallengeMethodsSupported());
         }
     }
 }
