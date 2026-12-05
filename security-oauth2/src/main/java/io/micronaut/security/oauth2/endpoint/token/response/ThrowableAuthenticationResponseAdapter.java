@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -234,7 +235,7 @@ public final class ThrowableAuthenticationResponseAdapter extends Authentication
     private static boolean isJson(@NonNull MediaType contentType) {
         return MediaType.APPLICATION_JSON_TYPE.getType().equalsIgnoreCase(contentType.getType())
             && (MediaType.APPLICATION_JSON_TYPE.getSubtype().equalsIgnoreCase(contentType.getSubtype())
-                || contentType.getSubtype().toLowerCase().endsWith("+json"));
+                || contentType.getSubtype().toLowerCase(Locale.ROOT).endsWith("+json"));
     }
 
     private static boolean isErrorCode(@NonNull String value) {

@@ -169,6 +169,9 @@ class ThrowableAuthenticationResponseAdapterTest {
         assertEquals(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH, new ThrowableAuthenticationResponseAdapter(
             response(400, tokenError("invalid_grant"), MediaType.of("application/problem+json")), CLIENT_NAME).getReason());
         assertEquals(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH, new ThrowableAuthenticationResponseAdapter(
+            response(400, tokenError("invalid_grant"), MediaType.of("application/vnd.api+JSON")), CLIENT_NAME).getReason(),
+            "the +json suffix is matched regardless of its case");
+        assertEquals(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH, new ThrowableAuthenticationResponseAdapter(
             response(400, tokenError("invalid_grant")), CLIENT_NAME).getReason());
         assertTrue(ThrowableAuthenticationResponseAdapter.isRejection(response(400, tokenError("invalid_client"), MediaType.TEXT_HTML_TYPE)),
             "an error code the decoder is not asked for cannot reject the client");
