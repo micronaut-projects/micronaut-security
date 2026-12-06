@@ -46,6 +46,8 @@ The private key is loaded once per client. To rotate it, replace the key, change
 
 To sign the client assertion with a key which never leaves a KMS or HSM, set `token.authentication-method` to `private_key_jwt` and `token.client-assertion.remote-signing-enabled` to `true`, and provide a bean of type api:security.oauth2.endpoint.token.request.clientauth.ClientAssertionGenerator[] named after the client:
 
+The client credentials flow in this example also requires Nimbus JOSE + JWT at runtime to check the access token's expiration, even when the application supplies its own signer and the token response contains `expires_in`. The `micronaut-security-jwt` dependency above provides Nimbus; see <<clientcredentials, Client Credentials>>.
+
 [configuration]
 ----
 micronaut:
