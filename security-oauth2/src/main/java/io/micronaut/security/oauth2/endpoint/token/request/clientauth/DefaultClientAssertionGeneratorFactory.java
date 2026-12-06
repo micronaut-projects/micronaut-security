@@ -98,6 +98,7 @@ public class DefaultClientAssertionGeneratorFactory {
      * A client assertion is sent once, right after it is signed, so a captured one must not stay usable for long.
      */
     private static final Duration MAX_LIFETIME = Duration.ofMinutes(5);
+    private static final Duration MIN_LIFETIME = Duration.ofSeconds(1);
     /**
      * The {@code typ} header RFC 10070 recommends for client authentication JWTs.
      */
@@ -129,8 +130,8 @@ public class DefaultClientAssertionGeneratorFactory {
             .filter(StringUtils::hasText)
             .orElseThrow(() -> new ConfigurationException("OAuth client '" + clientName + "' uses private_key_jwt with local signing but no client-assertion.private-key is configured"));
         Duration lifetime = config.getLifetime();
-        if (lifetime.isZero() || lifetime.isNegative() || lifetime.compareTo(MAX_LIFETIME) > 0) {
-            throw new ConfigurationException("OAuth client '" + clientName + "' client-assertion.lifetime must be positive and at most 5 minutes");
+        if (lifetime.compareTo(MIN_LIFETIME) < 0 || lifetime.compareTo(MAX_LIFETIME) > 0) {
+            throw new ConfigurationException("OAuth client '" + clientName + "' client-assertion.lifetime must be at least 1 second and at most 5 minutes");
         }
         JWSAlgorithm algorithm;
         JWSSigner signer;

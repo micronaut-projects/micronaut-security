@@ -686,13 +686,26 @@ class PrivateKeyJwtAuthenticationTest {
     }
 
     @Test
-    void lifetimeMustBePositive() throws Exception {
+    void lifetimeMustBeAtLeastOneSecondAndAtMostFiveMinutes() throws Exception {
         KeyPair keyPair = ecKeyPair("secp256r1");
-        for (String lifetime : List.of("0s", "-1s", "301s", "1h")) {
+        for (String lifetime : List.of("0s", "-1s", "1ns", "999ms", "301s", "1h")) {
             Map<String, Object> config = localSigningConfig("ES256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
             config.put(PREFIX + "token.client-assertion.lifetime", lifetime);
             ConfigurationException e = assertLocalSigningFails(config);
-            assertTrue(e.getMessage().contains("client-assertion.lifetime must be positive and at most 5 minutes"), lifetime);
+            assertTrue(e.getMessage().contains("client-assertion.lifetime must be at least 1 second and at most 5 minutes"), lifetime);
+        }
+    }
+
+    @Test
+    void lifetimeOfOneSecondIsAccepted() throws Exception {
+        KeyPair keyPair = ecKeyPair("secp256r1");
+        Map<String, Object> config = localSigningConfig("ES256", pem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+        config.put(PREFIX + "token.client-assertion.lifetime", "1s");
+        try (ApplicationContext ctx = ApplicationContext.run(config)) {
+            LocalClientAssertionGenerator generator = ctx.getBean(LocalClientAssertionGenerator.class, Qualifiers.byName(CLIENT));
+            SignedJWT jwt = SignedJWT.parse(generator.generateAssertion(CLIENT_ID, ISSUER_IDENTIFIER));
+            JWTClaimsSet claims = jwt.getJWTClaimsSet();
+            assertEquals(1_000, claims.getExpirationTime().getTime() - claims.getIssueTime().getTime());
         }
     }
 

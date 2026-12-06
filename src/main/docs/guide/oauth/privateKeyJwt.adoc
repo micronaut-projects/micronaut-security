@@ -31,7 +31,7 @@ micronaut:
 - `private-key` is a PEM-encoded private key, inline or loaded from a `classpath:` or `file:` resource. It is loaded on the first token request of the client, and a missing or invalid key fails that request. PKCS#8 (`BEGIN PRIVATE KEY`), PKCS#1 (`BEGIN RSA PRIVATE KEY`) and SEC1 (`BEGIN EC PRIVATE KEY`) formats are supported; prefer PKCS#8, which names the key's algorithm and curve. The PEM content must hold a single key.
 - `key-id` is sent as the `kid` header of the client assertion.
 - `algorithm` is an RSA (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`) or EC (`ES256`, `ES384`, `ES512`, `ES256K`) JWS algorithm. Default `RS256`. `ES256K` needs a JCA provider that supports the secp256k1 curve, such as Bouncy Castle; the JDK does not.
-- `lifetime` is the validity of the client assertion, at most 5 minutes. Default `60s`.
+- `lifetime` is the validity of the client assertion, at least 1 second and at most 5 minutes. Default `60s`.
 - `audience` specifies the authorization server's issuer identifier for non-OpenID clients. For OpenID Connect clients, it defaults to `openid.issuer-identifier` (or `openid.issuer` when no separate identifier is configured). When both are configured, they must match exactly.
 
 Each token request uses a new client assertion with the client id as `iss` and `sub` claims, a unique `jti` claim and the `typ` header `client-authentication+jwt`.

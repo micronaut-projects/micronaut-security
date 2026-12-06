@@ -596,7 +596,7 @@ public class OauthClientConfigurationProperties implements OauthClientConfigurat
             }
 
             /**
-             * The lifetime of the client assertion. It must be positive and at most 5 minutes. Local signing only. Default value (60s).
+             * The lifetime of the client assertion. It must be at least 1 second and at most 5 minutes. Local signing only. Default value (60s).
              *
              * @param lifetime The client assertion lifetime
              */
