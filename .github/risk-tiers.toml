@@ -9,5 +9,13 @@ a change of default behaviour, or anything breaking."""
 paths = ["security*/src/main/**"]
 
 [review]
-# Enforce the review policy here: T1 needs a maintainer's approval, T2 one from the owners in .github/CODEOWNERS.
+# Enforce the review policy here: T1 needs a maintainer's approval, T2 one from the owners below.
 enforce = true
+
+# Owners of the T2 areas: the review-policy check needs one of them to approve a T2 pull request that changes their
+# files, and request-reviewers.yml asks them once its checks have passed and the AI review is in. The last matching
+# entry wins. Keep them in step with the T2 paths. See "Review policy" in micronaut-project-template's MAINTAINING.md.
+
+[[review.owners]]
+paths = ["security*/src/main/**"]
+owners = ["sdelamo", "graemerocher", "alvarosanchez"]
