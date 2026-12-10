@@ -2,10 +2,6 @@ plugins {
     id "io.micronaut.build.internal.parent"
 }
 
-repositories {
-    mavenCentral()
-}
-
 project(":test-suite-keycloak-docker") {
     if (System.getenv("SONAR_TOKEN") != null) {
         sonar {

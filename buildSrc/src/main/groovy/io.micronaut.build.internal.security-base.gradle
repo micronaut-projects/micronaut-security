@@ -1,6 +1,3 @@
-repositories {
-    mavenCentral()
-}
 
 tasks.withType(Test) {
     systemProperty "testcontainers", System.getProperty('testcontainers') ?: true

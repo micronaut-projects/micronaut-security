@@ -2,11 +2,6 @@ plugins {
     id 'groovy-gradle-plugin'
 }
 
-repositories {
-    mavenCentral()
-    gradlePluginPortal()
-}
-
 dependencies {
     implementation(libs.graalvm.native.buildtools)
     implementation(libs.micronaut.errorprone.no.reflection.gradle.plugin)
