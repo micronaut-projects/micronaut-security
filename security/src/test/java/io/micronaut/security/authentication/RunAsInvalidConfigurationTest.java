@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RunAsInvalidConfigurationTest {
@@ -34,7 +35,11 @@ class RunAsInvalidConfigurationTest {
         try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", "RunAsInvalidConfigurationTest"))) {
             BlankNameService service = context.getBean(BlankNameService.class);
 
-            assertThrows(ConfigurationException.class, service::call);
+            ConfigurationException exception = assertThrows(ConfigurationException.class, service::call);
+
+            assertEquals("@RunAs name cannot be blank on " + BlankNameService.class.getName() + "#call when there is"
+                + " no current authentication. Set name on the method's @RunAs: a method-level @RunAs does not use the"
+                + " name of the class-level @RunAs.", exception.getMessage());
         }
     }
 
@@ -43,7 +48,10 @@ class RunAsInvalidConfigurationTest {
         try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", "RunAsInvalidConfigurationTest"))) {
             BlankRoleService service = context.getBean(BlankRoleService.class);
 
-            assertThrows(ConfigurationException.class, service::call);
+            ConfigurationException exception = assertThrows(ConfigurationException.class, service::call);
+
+            assertEquals("@RunAs roles cannot contain blank values on " + BlankRoleService.class.getName() + "#call",
+                exception.getMessage());
         }
     }
 
@@ -52,7 +60,10 @@ class RunAsInvalidConfigurationTest {
         try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", "RunAsInvalidConfigurationTest"))) {
             BlankAttributeKeyService service = context.getBean(BlankAttributeKeyService.class);
 
-            assertThrows(ConfigurationException.class, service::call);
+            ConfigurationException exception = assertThrows(ConfigurationException.class, service::call);
+
+            assertEquals("@RunAs attribute keys cannot be blank on " + BlankAttributeKeyService.class.getName() + "#call",
+                exception.getMessage());
         }
     }
 
