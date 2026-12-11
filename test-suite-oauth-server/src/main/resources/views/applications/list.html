@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(#{applications.list.title})}"></head>
+<body>
+<nav th:replace="~{fragments :: navbar}"></nav>
+<main class="container">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0" th:text="#{applications.list.title}">Your applications</h1>
+        <a class="btn btn-primary" th:href="@{/applications/new}" href="/applications/new" th:text="#{applications.list.register}">Register an application</a>
+    </div>
+    <p th:if="${#lists.isEmpty(applications)}" th:text="#{applications.list.empty}">You have not registered any application.</p>
+    <table class="table align-middle" th:unless="${#lists.isEmpty(applications)}">
+        <thead>
+        <tr>
+            <th scope="col" th:text="#{applications.list.name}">Name</th>
+            <th scope="col" th:text="#{applications.list.clientId}">Client ID</th>
+            <th scope="col" th:text="#{applications.list.type}">Type</th>
+            <th scope="col" th:text="#{applications.list.redirectUrls}">Redirect URLs</th>
+            <th scope="col"><span class="visually-hidden" th:text="#{common.actions}">Actions</span></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="application : ${applications}">
+            <td th:text="${application.name()}">Example</td>
+            <td><code th:text="${application.clientId()}">client-id</code></td>
+            <td th:text="${application.publicClient()} ? #{applications.list.type.public} : #{applications.list.type.confidential}">Confidential</td>
+            <td>
+                <div th:each="redirectUrl : ${application.redirectUrlList()}" th:text="${redirectUrl}">https://client.example.com/callback</div>
+            </td>
+            <td class="text-end text-nowrap">
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/applications/{id}/edit(id=${application.clientId()})}" th:text="#{applications.list.edit}">Edit</a>
+                <form method="post" class="d-inline" th:action="@{/applications/{id}/delete(id=${application.clientId()})}">
+                    <input type="hidden" name="csrfToken" th:if="${csrfToken}" th:value="${csrfToken}">
+                    <button type="submit" class="btn btn-outline-danger btn-sm" th:text="#{applications.list.delete}">Delete</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

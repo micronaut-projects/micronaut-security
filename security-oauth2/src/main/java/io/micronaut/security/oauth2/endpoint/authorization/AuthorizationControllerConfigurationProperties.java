@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2023 original authors
+ * Copyright 2017-2026 original authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,32 +16,31 @@
 package io.micronaut.security.oauth2.endpoint.authorization;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.config.SecurityConfigurationProperties;
 import io.micronaut.security.endpoints.ControllerConfigurationProperties;
-import io.micronaut.security.oauth2.endpoint.token.ReactiveTokenController;
-import io.micronaut.security.oauth2.endpoint.token.TokenControllerConfiguration;
+import org.jspecify.annotations.NonNull;
 
-import java.util.List;
+import java.time.Duration;
 
 /**
- * Configures the provided {@link ReactiveTokenController}.
+ * {@link ConfigurationProperties} implementation of {@link AuthorizationControllerConfiguration}.
  *
  * @author Sergio del Amo
- * @since 1.0
+ * @since 5.6.0
  */
-@Requires(property = AuthorizationControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE, defaultValue = StringUtils.TRUE)
 @Internal
 @ConfigurationProperties(AuthorizationControllerConfigurationProperties.PREFIX)
 public class AuthorizationControllerConfigurationProperties extends ControllerConfigurationProperties implements AuthorizationControllerConfiguration {
 
+    /**
+     * The configuration prefix.
+     */
     public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth.authorization";
 
     /**
      * The default enable value.
-     * @deprecated Not used. {@link ControllerConfigurationProperties#DEFAULT_ENABLED} is used instead.
      */
     @SuppressWarnings("WeakerAccess")
     public static final boolean DEFAULT_ENABLED = false;
@@ -52,12 +51,33 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
     @SuppressWarnings("WeakerAccess")
     public static final String DEFAULT_PATH = "/oauth/authorize";
 
+    /**
+     * The default lifetime of an authorization code in seconds.
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final long DEFAULT_CODE_EXPIRATION_SECONDS = 60;
+
+    /**
+     * The default value of whether PKCE is required.
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final boolean DEFAULT_PKCE_REQUIRED = true;
+
+    @NonNull
+    private Duration codeExpiration = Duration.ofSeconds(DEFAULT_CODE_EXPIRATION_SECONDS);
+
+    private boolean pkceRequired = DEFAULT_PKCE_REQUIRED;
+
+    /**
+     * Creates the configuration with the default path ({@value #DEFAULT_PATH}).
+     */
     public AuthorizationControllerConfigurationProperties() {
         super(DEFAULT_PATH);
+        super.setEnabled(DEFAULT_ENABLED);
     }
 
     /**
-     * Sets whether the {@link ReactiveTokenController} is enabled. Default value ({@value #DEFAULT_ENABLED}).
+     * Sets whether the {@link AuthorizationController} is enabled. Default value ({@value #DEFAULT_ENABLED}).
      *
      * @param enabled True if is enabled
      */
@@ -67,7 +87,7 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
     }
 
     /**
-     * Sets the path to map the {@link ReactiveTokenController} to. Default value ({@value #DEFAULT_PATH}).
+     * Sets the path to map the {@link AuthorizationController} to. Default value ({@value #DEFAULT_PATH}).
      *
      * @param path The path
      */
@@ -76,5 +96,34 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
         if (StringUtils.isNotEmpty(path)) {
             super.setPath(path);
         }
+    }
+
+    @Override
+    @NonNull
+    public Duration getCodeExpiration() {
+        return codeExpiration;
+    }
+
+    /**
+     * How long an authorization code can be redeemed after it is issued. Keep it short: RFC 6749 recommends a maximum of 10 minutes. Default value (60 seconds).
+     *
+     * @param codeExpiration The lifetime of an authorization code
+     */
+    public void setCodeExpiration(@NonNull Duration codeExpiration) {
+        this.codeExpiration = codeExpiration;
+    }
+
+    @Override
+    public boolean isPkceRequired() {
+        return pkceRequired;
+    }
+
+    /**
+     * Whether an authorization request must include a PKCE code challenge. It has no effect if the authorization server supports no code challenge method. Default value ({@value #DEFAULT_PKCE_REQUIRED}).
+     *
+     * @param pkceRequired True if a code challenge is required
+     */
+    public void setPkceRequired(boolean pkceRequired) {
+        this.pkceRequired = pkceRequired;
     }
 }

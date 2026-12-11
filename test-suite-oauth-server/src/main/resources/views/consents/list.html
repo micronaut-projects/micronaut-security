@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(#{consents.list.title})}"></head>
+<body>
+<nav th:replace="~{fragments :: navbar}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3" th:text="#{consents.list.title}">Authorized applications</h1>
+    <p th:if="${#lists.isEmpty(consents)}" th:text="#{consents.list.empty}">You have not authorized any application.</p>
+    <table class="table align-middle" th:unless="${#lists.isEmpty(consents)}">
+        <thead>
+        <tr>
+            <th scope="col" th:text="#{consents.list.application}">Application</th>
+            <th scope="col" th:text="#{consents.list.permissions}">Permissions</th>
+            <th scope="col"><span class="visually-hidden" th:text="#{common.actions}">Actions</span></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="consent : ${consents}">
+            <td th:text="${consent.applicationName()}">Example</td>
+            <td>
+                <span th:if="${#lists.isEmpty(consent.scopes())}" class="text-body-secondary" th:text="#{consents.list.noPermissions}">None</span>
+                <code th:each="scope : ${consent.scopes()}" th:text="${scope}" class="me-2">profile</code>
+            </td>
+            <td class="text-end">
+                <form method="post" th:action="@{/consents/{id}/revoke(id=${consent.id()})}">
+                    <input type="hidden" name="csrfToken" th:if="${csrfToken}" th:value="${csrfToken}">
+                    <button type="submit" class="btn btn-outline-danger btn-sm" th:text="#{consents.list.revoke}">Revoke access</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

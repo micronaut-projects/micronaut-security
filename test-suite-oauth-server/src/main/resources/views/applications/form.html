@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${title})}"></head>
+<body>
+<nav th:replace="~{fragments :: navbar}"></nav>
+<main class="container" style="max-width: 40rem;">
+    <h1 class="h3 mb-3" th:text="${title}">Register an application</h1>
+    <div class="alert alert-danger" role="alert" th:unless="${#lists.isEmpty(errors)}">
+        <ul class="mb-0">
+            <li th:each="error : ${errors}" th:text="${error}">Name is required</li>
+        </ul>
+    </div>
+    <form method="post" th:action="${action}">
+        <input type="hidden" name="csrfToken" th:if="${csrfToken}" th:value="${csrfToken}">
+        <div class="mb-3">
+            <label for="name" class="form-label" th:text="#{applications.form.name}">Name</label>
+            <input type="text" class="form-control" id="name" name="name" th:value="${form.name()}" required maxlength="255" aria-describedby="name-help">
+            <div id="name-help" class="form-text" th:text="#{applications.form.name.help}">Users see it when the application asks them for access.</div>
+        </div>
+        <div class="mb-3">
+            <label for="redirectUrls" class="form-label" th:text="#{applications.form.redirectUrls}">Redirect URLs</label>
+            <textarea class="form-control" id="redirectUrls" name="redirectUrls" rows="3" required aria-describedby="redirect-help" th:text="${form.redirectUrls()}"></textarea>
+            <div id="redirect-help" class="form-text" th:text="#{applications.form.redirectUrls.help}">One per line. Users are only sent back to one of these URLs, and it has to match exactly.</div>
+        </div>
+        <div class="mb-3">
+            <label for="homepageUrl" class="form-label"><span th:text="#{applications.form.homepageUrl}">Home page URL</span> <span class="text-body-secondary" th:text="#{applications.form.optional}">(optional)</span></label>
+            <input type="url" class="form-control" id="homepageUrl" name="homepageUrl" th:value="${form.homepageUrl()}">
+        </div>
+        <div class="mb-3">
+            <label for="description" class="form-label"><span th:text="#{applications.form.description}">Description</span> <span class="text-body-secondary" th:text="#{applications.form.optional}">(optional)</span></label>
+            <input type="text" class="form-control" id="description" name="description" th:value="${form.description()}">
+        </div>
+        <div class="mb-3">
+            <label for="privacyPolicyUrl" class="form-label"><span th:text="#{applications.form.privacyPolicyUrl}">Privacy policy URL</span> <span class="text-body-secondary" th:text="#{applications.form.optional}">(optional)</span></label>
+            <input type="url" class="form-control" id="privacyPolicyUrl" name="privacyPolicyUrl" th:value="${form.privacyPolicyUrl()}">
+        </div>
+        <div class="mb-3">
+            <label for="iconUrl" class="form-label"><span th:text="#{applications.form.iconUrl}">Icon URL</span> <span class="text-body-secondary" th:text="#{applications.form.optional}">(optional)</span></label>
+            <input type="url" class="form-control" id="iconUrl" name="iconUrl" th:value="${form.iconUrl()}">
+        </div>
+        <div class="form-check mb-3" th:if="${registering}">
+            <input class="form-check-input" type="checkbox" id="publicClient" name="publicClient" value="true" th:checked="${form.publicClient()}" aria-describedby="public-help">
+            <label class="form-check-label" for="publicClient" th:text="#{applications.form.publicClient}">Public client</label>
+            <div id="public-help" class="form-text" th:text="#{applications.form.publicClient.help}">For a native or a single-page application, which cannot keep a secret. It gets no client secret and has to use PKCE.</div>
+        </div>
+        <button type="submit" class="btn btn-primary" th:text="${registering} ? #{applications.form.register} : #{applications.form.save}">Register</button>
+        <a class="btn btn-link" th:href="@{/applications}" href="/applications" th:text="#{applications.form.cancel}">Cancel</a>
+    </form>
+</main>
+</body>
+</html>

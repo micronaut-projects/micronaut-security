@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(#{login.title})}"></head>
+<body>
+<nav th:replace="~{fragments :: navbar}"></nav>
+<main class="container" style="max-width: 26rem;">
+    <h1 class="h3 mb-3" th:text="#{login.title}">Log in</h1>
+    <div class="alert alert-danger" role="alert" th:if="${failed}" th:text="#{login.failed}">The username or the password is wrong.</div>
+    <form method="post" th:action="@{/login}" action="/login">
+        <div class="mb-3">
+            <label for="username" class="form-label" th:text="#{login.username}">Username</label>
+            <input type="text" class="form-control" id="username" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="mb-3">
+            <label for="password" class="form-label" th:text="#{login.password}">Password</label>
+            <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary w-100" th:text="#{login.submit}">Log in</button>
+    </form>
+</main>
+</body>
+</html>
