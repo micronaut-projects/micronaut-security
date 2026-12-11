@@ -23,16 +23,22 @@ import com.nimbusds.jose.jwk.JWKMatcher;
 import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyType;
+import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.util.CollectionUtils;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -42,6 +48,8 @@ import java.util.stream.Collectors;
 public final class JwksSignatureUtils {
 
     private static final Logger LOG = LoggerFactory.getLogger(JwksSignatureUtils.class);
+    private static final int MAX_LOGGED_REJECTED_KEYS = 64;
+    private static final Set<String> LOGGED_REJECTED_KEYS = ConcurrentHashMap.newKeySet();
 
     private JwksSignatureUtils() {
 
@@ -77,6 +85,65 @@ public final class JwksSignatureUtils {
             LOG.debug("Found {} matching JWKs", matches.size());
         }
         return CollectionUtils.isNotEmpty(matches) && verify(jwkValidator, matches, jwt);
+    }
+
+    /**
+     * Verify a signed JWT with the keys of the given type which the signature validation policy allows. The policy is applied
+     * before the keys reach the {@link JwkValidator}, so that it holds whichever validator is used.
+     *
+     * @param jwt the signed JWT
+     * @param jwkSet JSON Web Key Set
+     * @param jwkValidator JWK Validator
+     * @param keyType Key Type ({@code kty}) the verifying key must have, or {@code null} to consider keys of any type
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys
+     * @return whether the signed JWT is verified with an allowed key of the key set whose type matches {@code keyType}
+     * @throws JOSEException exception when verifying the JWT
+     * @since 5.6.0
+     */
+    public static boolean verify(SignedJWT jwt,
+                                 JWKSet jwkSet,
+                                 JwkValidator jwkValidator,
+                                 @Nullable KeyType keyType,
+                                 SignatureValidationConfiguration signatureValidationConfiguration) throws JOSEException {
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(jwt.getHeader().getAlgorithm())) {
+            return false;
+        }
+        List<JWK> matches = new ArrayList<>(matches(jwt, jwkSet, keyType));
+        matches.removeIf(jwk -> {
+            if (signatureValidationConfiguration.isKeyAllowed(jwk)) {
+                return false;
+            }
+            logRejectedKey(jwk, signatureValidationConfiguration);
+            return true;
+        });
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("Found {} matching JWKs allowed by the signature validation policy", matches.size());
+        }
+        return !matches.isEmpty() && verify(jwkValidator, matches, jwt);
+    }
+
+    /**
+     * Logs once per key, up to a bound, that the signature validation policy rejects a JSON Web Key. The keys come from a
+     * configured JSON Web Key Set, not from the token, but a rejected key would otherwise be logged on every request.
+     *
+     * @param jwk The rejected key
+     * @param signatureValidationConfiguration The policy which rejected it
+     */
+    static void logRejectedKey(JWK jwk, SignatureValidationConfiguration signatureValidationConfiguration) {
+        if (!LOG.isWarnEnabled() || LOGGED_REJECTED_KEYS.size() >= MAX_LOGGED_REJECTED_KEYS) {
+            return;
+        }
+        String description = jwk instanceof RSAKey rsaKey
+            ? "RSA key " + jwk.getKeyID() + " (" + SignatureValidationConfiguration.rsaKeySize(rsaKey) + " bits)"
+            : jwk.getKeyType() + " key " + jwk.getKeyID();
+        if (LOGGED_REJECTED_KEYS.add(description)) {
+            if (jwk instanceof RSAKey) {
+                LOG.warn("JSON Web Key {} is not used to validate JWT signatures because RSA keys need at least {} bits ({}.minimum-rsa-key-size)",
+                    description, signatureValidationConfiguration.getMinimumRsaKeySize(), SignatureValidationConfigurationProperties.PREFIX);
+            } else {
+                LOG.warn("JSON Web Key {} is not used to validate JWT signatures because the signature validation policy rejects it", description);
+            }
+        }
     }
 
     /**

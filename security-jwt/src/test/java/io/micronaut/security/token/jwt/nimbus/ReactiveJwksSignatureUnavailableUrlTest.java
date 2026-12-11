@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.token.jwt.nimbus;
 
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -97,7 +98,7 @@ class ReactiveJwksSignatureUnavailableUrlTest {
             public void clearCache(String url) {
             }
         };
-        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(), fetcher);
+        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), fetcher, new SignatureValidationConfigurationProperties());
     }
 
     private static SignedJWT signedJwt(RSAKey key) throws JOSEException {

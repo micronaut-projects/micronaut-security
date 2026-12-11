@@ -21,6 +21,9 @@ import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.security.token.jwt.signature.SignatureConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
+import jakarta.inject.Inject;
 import io.micronaut.security.token.jwt.validator.JsonWebTokenSignatureValidator;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
@@ -39,9 +42,17 @@ import java.util.List;
 class NimbusJsonWebTokenSignatureValidator implements JsonWebTokenSignatureValidator<SignedJWT> {
     private static final Logger LOG = LoggerFactory.getLogger(NimbusJsonWebTokenSignatureValidator.class);
     private final List<SignatureConfiguration> signatures;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
 
-    public NimbusJsonWebTokenSignatureValidator(List<SignatureConfiguration> signatures) {
+    NimbusJsonWebTokenSignatureValidator(List<SignatureConfiguration> signatures) {
+        this(signatures, new SignatureValidationConfigurationProperties());
+    }
+
+    @Inject
+    NimbusJsonWebTokenSignatureValidator(List<SignatureConfiguration> signatures,
+                                         SignatureValidationConfiguration signatureValidationConfiguration) {
         this.signatures = signatures;
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     @Override
@@ -50,6 +61,12 @@ class NimbusJsonWebTokenSignatureValidator implements JsonWebTokenSignatureValid
         // unbounded structure (e.g. a cache), because a client could send a distinct value per request
         // and exhaust memory. The configuration list is small, so we partition it on every call instead.
         JWSAlgorithm algorithm = signedToken.getHeader().getAlgorithm();
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(algorithm)) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("JWT signature algorithm {} is not allowed", algorithm);
+            }
+            return false;
+        }
         List<SignatureConfiguration> supporting = new ArrayList<>(signatures.size());
         List<SignatureConfiguration> notSupporting = new ArrayList<>(signatures.size());
         for (SignatureConfiguration signature : signatures) {
