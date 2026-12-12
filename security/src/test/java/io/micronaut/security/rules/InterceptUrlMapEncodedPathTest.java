@@ -115,19 +115,18 @@ class InterceptUrlMapEncodedPathTest {
     }
 
     /**
-     * Security must not reject the authorized request to a path whose path variable holds an encoded slash: the answer
-     * is 404, not 403. The 404 does not show which entry matched, because the permissive {@code /**} entry would admit
-     * the request too; {@link #protectedPatternsRejectEncodedSlashes(String)} proves the match. The 404 itself comes
-     * from the router, which since Micronaut Core 5.2.23 does not bind a value that decodes to a slash to a
-     * single-segment path variable. If the router serves these paths again, expect the controller's response here
-     * instead.
+     * Security must not reject the authorized request to a path whose path variable holds an encoded slash: the
+     * controller answers it. The answer does not show which entry matched, because the permissive {@code /**} entry
+     * would admit the request too; {@link #protectedPatternsRejectEncodedSlashes(String)} proves the match. Since
+     * Micronaut Core 5.3, which exposes the raw values of path variables, the router binds a value that decodes to a
+     * slash to a single-segment path variable and serves these paths.
      *
      * @param path A path whose path variable holds an encoded slash
      */
     @ParameterizedTest
     @MethodSource("encodedSlashPaths")
-    void authorizedRequestToEncodedSlashPassesSecurityButIsNotRouted(String path) {
-        assertStatus(httpClient.toBlocking(), HttpRequest.GET(path).bearerAuth(ADMIN_TOKEN), HttpStatus.NOT_FOUND);
+    void authorizedRequestToEncodedSlashIsServed(String path) {
+        assertEquals("ok", httpClient.toBlocking().retrieve(HttpRequest.GET(path).accept(MediaType.TEXT_PLAIN).bearerAuth(ADMIN_TOKEN)));
     }
 
     private static Stream<String> encodedSlashPaths() {
@@ -170,12 +169,11 @@ class InterceptUrlMapEncodedPathTest {
     }
 
     /**
-     * An encoded slash under a public route is not rejected by security: the anonymous request reaches the router,
-     * which answers 404 because the value decodes to a slash.
+     * An encoded slash under a public route is not rejected by security: the anonymous request reaches the controller.
      */
     @Test
     void encodedSlashUnderPublicRouteIsNotRejectedBySecurity() {
-        assertStatus(httpClient.toBlocking(), HttpRequest.GET("/public/x%2Fy"), HttpStatus.NOT_FOUND);
+        assertEquals("ok", httpClient.toBlocking().retrieve(HttpRequest.GET("/public/x%2Fy").accept(MediaType.TEXT_PLAIN)));
     }
 
     private static void assertStatus(BlockingHttpClient client, MutableHttpRequest<?> request, HttpStatus expectedStatus) {
