@@ -1,0 +1,22 @@
+Once the authorization server is confirmed, an api:security.indieauth.IndieAuthAuthenticationMapper[] creates the authentication from an api:security.indieauth.IndieAuthProfile[].
+
+The default mapper accepts every user. The authentication:
+
+* is named after the canonical profile URL;
+* has no roles;
+* has the attributes `oauth2Provider` (`indieauth`), `me` (the profile URL), `issuer` (the issuer of the authorization server, unless it was discovered without metadata; not `iss`, which would replace the `iss` claim of the JSON Web Token the application issues) and `profile` (the `name`, `url`, `photo` and `email` the server returned, if any).
+
+Replace the mapper to grant roles, or to refuse users. The mapper runs on the blocking executor, so it may query a database; it is not bounded by the deadline of the IndieAuth requests:
+
+[source,java]
+----
+include::{testssecurityindieauth}/IndieAuthAuthenticationMapperTest.java[tag=clazz,indent=0]
+----
+
+<1> Replace the default mapper.
+<2> The canonical profile URLs of the administrators, from the configuration, for example `app.admins: https://alice.example/`.
+<3> Decide with the whole profile URL, which the authorization server confirmed. Compare it exactly, never by prefix, suffix or host: anyone can own `https://attacker.example/alice/`, and anyone who can publish a page, or abuse an open redirect, on `alice.example` may obtain a profile URL on that host. The comparison is literal, so one site can also sign in under several profile URLs, such as `https://alice.example/` and `https://alice.example/?x`.
+<4> Keep the attributes of the default mapper that the application uses.
+<5> A failure refuses the user: the callback publishes a `LoginFailedEvent` and redirects to the login failure URL.
+
+WARNING: Do not identify users or decide what they may do with the `profile` information. The authorization server returns what the user entered there, and nothing confirms it.

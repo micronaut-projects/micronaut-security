@@ -1,0 +1,19 @@
+Add the Micronaut Security IndieAuth dependency:
+
+dependency:micronaut-security-indieauth[groupId=io.micronaut.security]
+
+The module depends on Micronaut Security OAuth 2.0, on the Netty HTTP client (`micronaut-http-client`), which it uses to fetch profile pages, metadata documents and authorization endpoints, and on https://jsoup.org[jsoup], which it uses to read the `<link>` elements of profile pages. The module is tested with jsoup 1.24.1, the version it declares; do not let an older jsoup win dependency resolution, since older versions have parser vulnerabilities and the module parses pages that anonymous users choose.
+
+Signing in ends with a redirect, so set `micronaut.security.authentication` to `cookie` or `session` (see <<builtInHandlers,Built-in Login and Logout Handlers>>). Each mode needs one more dependency.
+
+The `cookie` mode keeps the user signed in with a JSON Web Token in a cookie. It needs Micronaut Security JWT and a signing secret, `micronaut.security.token.jwt.signatures.secret.generator.secret`; without them the application fails to start because no `AccessRefreshTokenGenerator` exists:
+
+dependency:micronaut-security-jwt[groupId=io.micronaut.security]
+
+The `session` mode keeps the user signed in with the HTTP session. It needs Micronaut Security Session:
+
+dependency:micronaut-security-session[groupId=io.micronaut.security]
+
+The `idtoken` mode needs an OpenID Connect ID token, which IndieAuth does not provide, and the `bearer` mode has no redirect. In those modes the IndieAuth routes are not registered and the application logs a warning at startup.
+
+The module registers its routes only when the client identifier is set (see <<indieauthConfiguration,Configuration>>). Setting `micronaut.security.indieauth.enabled`, `micronaut.security.oauth2.enabled` or `micronaut.security.enabled` to `false` disables it.

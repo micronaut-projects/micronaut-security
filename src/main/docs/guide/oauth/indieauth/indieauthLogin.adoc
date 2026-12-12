@@ -1,0 +1,62 @@
+The module registers two routes:
+
+* `GET /oauth/login/indieauth?me=<profile URL>` starts the sign-in.
+* `GET` and `POST /oauth/callback/indieauth` receive the response of the authorization server. This URL is the `redirect_uri` of the authorization request.
+
+Add a form that asks for the profile URL:
+
+[source,html]
+----
+<form action="/oauth/login/indieauth" method="get">
+    <label for="me">Your website</label>
+    <input id="me" name="me" type="text" inputmode="url" autocomplete="url"
+           autocapitalize="none" autocorrect="off" spellcheck="false"
+           placeholder="example.com" required aria-describedby="me-help">
+    <p id="me-help">Enter your domain, for example example.com.</p>
+    <button type="submit">Sign in</button>
+</form>
+----
+
+The user may enter a host only, such as `example.com`, which becomes `https://example.com/`, so the field is a text field rather than a `url` one, which browsers would refuse to submit without a scheme. Profile URLs longer than 2048 characters are refused, and so are `http` URLs unless `allow-http` is set, which is why the help text asks for the domain only. The login fetches the user's website before it redirects, which can take several seconds, so consider disabling the button and showing a message such as "Contacting your website…" when the form is submitted. If the application has a context path, prefix the form action with it.
+
+== Login
+
+The login route:
+
+. Validates and canonicalizes the profile URL: the scheme and host are lowercased, a missing path becomes `/`, and a URL with a fragment, user information, a port, dot segments or an IP address host is refused.
+. Fetches the profile URL, following redirects, and looks for an `indieauth-metadata` link in the `Link` headers, then in the `<link>` elements of the HTML `<head>`. The first `Link` header takes precedence over the first `<link>` element. A `Link` header value with an `anchor` parameter is not used, because it describes another resource.
+. Reads the metadata document, which must have an `issuer`, an `authorization_endpoint`, and `S256` in `code_challenge_methods_supported`. The issuer must be an `https` URL (or `http` with `allow-http`) without user information, query or fragment, with the same scheme, host and port as the URL the metadata was served from, after redirects, and a path that is a prefix of the metadata path in whole segments: `https://auth.example/as` is a prefix of `https://auth.example/as/metadata`, not of `https://auth.example/as-evil/metadata`.
+. Without metadata, falls back to an `authorization_endpoint` link, unless `legacy-discovery` is `false`.
+. Redirects to the authorization endpoint with `response_type=code`, `client_id`, `redirect_uri`, `state`, an `S256` PKCE `code_challenge`, `me` and the configured `scope`. The redirect has a `Cache-Control: no-store` header.
+
+If the profile URL is not valid, or discovery fails, the user is redirected to `micronaut.security.redirect.login-failure`. No `LoginFailedEvent` is published, because no authentication was attempted. Enable `DEBUG` logging for `io.micronaut.security.indieauth` to see the reason.
+
+The redirect carries no reason, so that the application does not reveal what it can reach, and the default failure URL is `/`. Set `login-failure` to a page that says that sign-in failed and shows the form again, for example with "We couldn't sign you in with that website. Check the address, and that your site supports IndieAuth." The `login-failure` URL is shared by every login method of the application, so word the page for all of them.
+
+== Callback
+
+The callback route:
+
+. Redirects an `error` response to the login failure URL.
+. Validates `state`.
+. Requires the `iss` parameter to be the issuer of the authorization server, when it has metadata.
+. Redeems the code at the authorization endpoint with the PKCE `code_verifier`, and reads the profile URL (`me`) and the optional `profile` from the JSON response.
+. Confirms the authorization server: the profile URL returned by the authorization server may differ from the one the user entered, so the module discovers the authorization server of the returned profile URL and requires the same authorization endpoint, the same issuer, and, when that server has an issuer, an `iss` parameter equal to it.
+. Calls the <<indieauthAuthenticationMapper,authentication mapper>>.
+
+A rejected callback publishes a `LoginFailedEvent` and redirects to the login failure URL. A successful one publishes a `LoginSuccessfulEvent` and logs the user in with the configured authentication mode.
+
+== Client Metadata
+
+Authorization servers fetch the client identifier URL to show the name of your application and to check the `redirect_uri`. The module does not serve this document. Serve it with a controller at the path of your client identifier:
+
+[source,java]
+----
+include::{testssecurityindieauth}/ClientMetadataController.java[tag=clazz]
+----
+
+<1> The path of the client identifier, `https://app.example/indieauth/client`.
+<2> The configured client identifier, `micronaut.security.indieauth.client-id`.
+<3> The callback URL of the IndieAuth client, on the host of the client identifier, never on the host of the request: a cache or a proxy that forwards a forged `Host` header could otherwise store a document that lists another callback.
+
+The `redirect_uri` of the authorization request is built from the host of the request. Authorization servers refuse a `redirect_uri` whose host differs from the host of the client identifier and that the document does not list. Behind a reverse proxy, configure `micronaut.server.host-resolution` so that the application resolves the public host, the one of `client-id`.
