@@ -112,9 +112,12 @@ class KeyMaterialTest {
     @Test
     void findsBothKeySources(JsonMapper jsonMapper) throws IOException {
         String both = "\"jwks\":{\"keys\":[]},\"jwks_uri\":\"https://example.org/jwks\"";
-        assertTrue(KeyMaterial.hasBothKeySources(json(jsonMapper, both), metadata(jsonMapper, both)));
+        for (String properties : List.of(both, "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"",
+            "\"jwks\":{\"keys\":[]},\"jwks_uri\":null", "\"jwks\":null,\"jwks_uri\":null")) {
+            assertTrue(KeyMaterial.hasBothKeySources(json(jsonMapper, properties), metadata(jsonMapper, properties)), properties);
+        }
         for (String properties : List.of("", "\"jwks\":{\"keys\":[]}", "\"jwks_uri\":\"https://example.org/jwks\"",
-            "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"", "\"jwks\":{},\"jwks_uri\":null")) {
+            "\"jwks\":null", "\"jwks_uri\":null")) {
             assertFalse(KeyMaterial.hasBothKeySources(json(jsonMapper, properties), metadata(jsonMapper, properties)), properties);
         }
         // a reader which disagrees with the tree

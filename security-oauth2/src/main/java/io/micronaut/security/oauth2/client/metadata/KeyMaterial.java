@@ -87,14 +87,10 @@ final class KeyMaterial {
     /**
      * @param document The document
      * @param metadata The metadata read from the document
-     * @return Whether both {@code jwks} and {@code jwks_uri} are present, and not {@code null}
+     * @return Whether both {@code jwks} and {@code jwks_uri} are present, whatever their values, {@code null} included
      */
     static boolean hasBothKeySources(JsonNode document, ClientMetadata metadata) {
-        return isPresent(document.get(JWKS)) && isPresent(document.get(JWKS_URI))
+        return document.get(JWKS) != null && document.get(JWKS_URI) != null
             || metadata.jwks() != null && metadata.jwksUri() != null;
-    }
-
-    private static boolean isPresent(@Nullable JsonNode node) {
-        return node != null && !node.isNull();
     }
 }

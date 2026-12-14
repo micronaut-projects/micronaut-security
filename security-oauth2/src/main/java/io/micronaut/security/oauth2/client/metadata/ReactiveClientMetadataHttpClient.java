@@ -51,7 +51,7 @@ import org.reactivestreams.Publisher;
  *     {@code kty} (RFC 7517, Sections 4.1 and 5).</li>
  *     <li>No key of {@code jwks} has private key material (the private members of the IANA JSON Web Key Parameters
  *     registry: {@code d}, {@code p}, {@code q}, {@code dp}, {@code dq}, {@code qi}, {@code oth}, {@code k} and
- *     {@code priv}), and the document does not have both {@code jwks} and {@code jwks_uri}
+ *     {@code priv}), and the document does not have both {@code jwks} and {@code jwks_uri}, even if one is {@code null}
  *     (Section 4.1).</li>
  *     <li>When the document has both {@code token_endpoint_auth_method} and {@code token_endpoint_auth_methods_supported},
  *     the method is one of the methods supported (Section 5).</li>

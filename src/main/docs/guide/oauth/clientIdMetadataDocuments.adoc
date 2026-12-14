@@ -58,7 +58,7 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |`CLIENT_ID_MISMATCH` |The `client_id` of the document is not exactly equal to the URL it was fetched from.
 |`SHARED_SECRET` |The document contains a shared secret, a symmetric key, or an authentication method based on a shared secret.
 |`PRIVATE_KEY` |A key of `jwks` contains private key material.
-|`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`.
+|`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`, even if one is `null`.
 |`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
 |`NONE_SIGNING_ALG` |The `token_endpoint_auth_signing_alg` is `none`.
 |===

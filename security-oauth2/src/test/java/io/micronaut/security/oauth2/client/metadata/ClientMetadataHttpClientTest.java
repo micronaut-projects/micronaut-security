@@ -230,8 +230,8 @@ class ClientMetadataHttpClientTest {
         "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "," + PUBLIC_EC_KEY + "]}",
         "\"jwks\":{\"keys\":[" + PUBLIC_AKP_KEY + "]}",
         "\"jwks_uri\":\"https://example.org/jwks\"",
-        "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"",
-        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":null"
+        "\"jwks\":null",
+        "\"jwks_uri\":null"
     })
     void acceptsPublicKeys(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
         String clientId = documentClientId(server, properties);
@@ -301,9 +301,17 @@ class ClientMetadataHttpClientTest {
         }
     }
 
-    @Test
-    void rejectsBothJwksAndJwksUri(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
-        String clientId = documentClientId(server, "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":\"https://example.org/jwks\"");
+    /**
+     * Section 4.1 of the draft: both must not be present, whatever their values.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":\"https://example.org/jwks\"",
+        "\"jwks\":null,\"jwks_uri\":\"https://example.org/jwks\"",
+        "\"jwks\":{\"keys\":[" + PUBLIC_RSA_KEY + "]},\"jwks_uri\":null"
+    })
+    void rejectsBothJwksAndJwksUri(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, properties);
         for (InvalidClientMetadataException e : List.of(
             assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
             assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
