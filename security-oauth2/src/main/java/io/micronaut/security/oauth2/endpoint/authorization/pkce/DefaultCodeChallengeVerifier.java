@@ -26,7 +26,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,23 +45,20 @@ final class DefaultCodeChallengeVerifier implements CodeChallengeVerifier {
 
     /**
      * @param configuration Authorization server configuration
-     * @param codeChallengeMethods Code challenge method beans
-     * @throws ConfigurationException if two beans share a method name, or a configured method has no {@link CodeChallengeMethod} bean of the same name.
+     * @param codeChallengeMethods Code challenge method beans by the name of their {@link jakarta.inject.Named} qualifier. Injecting them fails if two beans share a name.
+     * @throws ConfigurationException if the {@link jakarta.inject.Named} qualifier of a bean differs from its {@link CodeChallengeMethod#getName()}, or a configured method has no {@link CodeChallengeMethod} bean of the same name.
      */
     DefaultCodeChallengeVerifier(OauthAuthorizationServerControllerConfiguration configuration,
-                                 List<CodeChallengeMethod> codeChallengeMethods) {
-        Map<String, CodeChallengeMethod> available = new HashMap<>();
-        for (CodeChallengeMethod method : codeChallengeMethods) {
-            CodeChallengeMethod other = available.putIfAbsent(method.getName(), method);
-            if (other != null) {
-                throw new ConfigurationException("Several code challenge method beans are named '" + method.getName() + "': "
-                    + other.getClass().getName() + " and " + method.getClass().getName()
-                    + ". Use @Replaces to replace a code challenge method");
+                                 Map<String, CodeChallengeMethod> codeChallengeMethods) {
+        codeChallengeMethods.forEach((name, method) -> {
+            if (!name.equals(method.getName())) {
+                throw new ConfigurationException("The code challenge method bean " + method.getClass().getName() + " is qualified as '" + name
+                    + "' but its name is '" + method.getName() + "'. Annotate it with @Named(\"" + method.getName() + "\")");
             }
-        }
+        });
         Map<String, CodeChallengeMethod> accepted = new LinkedHashMap<>();
         for (String name : configuration.getCodeChallengeMethodsSupported()) {
-            CodeChallengeMethod method = available.get(name);
+            CodeChallengeMethod method = codeChallengeMethods.get(name);
             if (method == null) {
                 throw new ConfigurationException("No code challenge method bean is named '" + name
                     + "' set in " + OauthAuthorizationServerControllerConfigurationProperties.PREFIX + ".code-challenge-methods-supported");

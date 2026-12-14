@@ -21,9 +21,9 @@ import org.jspecify.annotations.NonNull;
 
 /**
  * A Proof Key for Code Exchange (PKCE) code challenge method: how a code challenge is derived from a code verifier.
- * There is one bean per method, and {@link #getName()} is the single source of the method name, for example
- * {@code S256}. Two beans must not share a name: to change a built-in method, replace its bean with
- * {@link io.micronaut.context.annotation.Replaces}.
+ * There is one bean per method. {@link #getName()} returns the method name, for example {@code S256}, and the bean
+ * must be qualified with the same name: {@code @Named("S256")}. Two beans must not share a name: to change a
+ * built-in method, replace its bean with {@link io.micronaut.context.annotation.Replaces}.
  *
  * <p>An implementation only transforms a code verifier. {@link CodeChallengeVerifier} checks that the code verifier
  * is well-formed and compares the result with the code challenge in constant time. A bean existing does not mean

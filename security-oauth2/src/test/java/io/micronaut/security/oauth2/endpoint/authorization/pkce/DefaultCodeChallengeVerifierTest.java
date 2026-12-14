@@ -7,6 +7,7 @@ import io.micronaut.context.exceptions.BeanInstantiationException;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -93,9 +94,7 @@ class DefaultCodeChallengeVerifierTest {
     void twoMethodBeansWithTheSameNameFailAtStartup() {
         try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME, "duplicate", "true"))) {
             BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> context.getBean(CodeChallengeVerifier.class));
-            ConfigurationException cause = assertInstanceOf(ConfigurationException.class, e.getCause());
-            assertTrue(cause.getMessage().contains("'S256'"));
-            assertTrue(cause.getMessage().contains("@Replaces"));
+            assertTrue(e.getMessage().contains("Duplicate key S256"));
         }
     }
 
@@ -106,6 +105,15 @@ class DefaultCodeChallengeVerifierTest {
 
             assertEquals(List.of("S256"), verifier.getCodeChallengeMethodsSupported());
             assertInstanceOf(ReplacementS256.class, context.getBean(CodeChallengeMethod.class, Qualifiers.byName("S256")));
+        }
+    }
+
+    @Test
+    void aMethodBeanWhoseQualifierDiffersFromItsNameFailsAtStartup() {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME, "unnamed", "true"))) {
+            BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> context.getBean(CodeChallengeVerifier.class));
+            ConfigurationException cause = assertInstanceOf(ConfigurationException.class, e.getCause());
+            assertTrue(cause.getMessage().contains("@Named(\"identity\")"));
         }
     }
 
@@ -218,7 +226,25 @@ class DefaultCodeChallengeVerifierTest {
     @Requires(property = "spec.name", value = SPEC_NAME)
     @Requires(property = "duplicate", value = "true")
     @Singleton
+    @jakarta.inject.Named("S256")
     static class DuplicateS256 implements CodeChallengeMethod {
+
+        @Override
+        @NonNull
+        public String codeChallenge(@NonNull String codeVerifier) {
+            return codeVerifier;
+        }
+
+        @Override
+        public String getName() {
+            return "S256";
+        }
+    }
+
+    @Requires(property = "spec.name", value = SPEC_NAME)
+    @Requires(property = "unnamed", value = "true")
+    @Singleton
+    static class Unqualified implements CodeChallengeMethod {
 
         @Override
         public String codeChallenge(String codeVerifier) {
@@ -227,7 +253,7 @@ class DefaultCodeChallengeVerifierTest {
 
         @Override
         public String getName() {
-            return "S256";
+            return "identity";
         }
     }
 
