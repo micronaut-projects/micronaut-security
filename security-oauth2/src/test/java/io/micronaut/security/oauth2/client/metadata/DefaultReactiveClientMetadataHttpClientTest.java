@@ -6,6 +6,7 @@ import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.client.HttpVersionSelection;
 import io.micronaut.http.client.LoadBalancer;
+import io.micronaut.http.HttpVersion;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.context.annotation.Replaces;
@@ -293,4 +294,59 @@ class DefaultReactiveClientMetadataHttpClientTest {
         }
     }
 
+
+    /**
+     * The deprecated HTTP version takes precedence over the ALPN and plaintext modes in Micronaut Core.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP_2_0", "HTTP_1_1", "HTTP_1_0"})
+    @SuppressWarnings("deprecation")
+    void usesOnlyHttp1WhateverTheHttpVersionOfTheDefaultConfiguration(String version) {
+        HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
+        defaultConfiguration.setHttpVersion(HttpVersion.valueOf(version));
+        defaultConfiguration.setAlpnModes(List.of("h2", "http/1.1"));
+        defaultConfiguration.setPlaintextMode(HttpVersionSelection.PlaintextMode.H2C);
+        HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+        assertEquals(HttpVersion.HTTP_1_1, configuration.getHttpVersion());
+        assertTrue(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        assertEquals(HttpVersion.valueOf(version), defaultConfiguration.getHttpVersion());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void findsWhetherAConfigurationUsesOnlyHttp1() {
+        HttpClientConfiguration configuration = new DefaultHttpClientConfiguration();
+        configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.HTTP_1);
+        configuration.setAlpnModes(List.of("http/1.1"));
+        assertTrue(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setAlpnModes(List.of("h2", "http/1.1"));
+        assertFalse(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setAlpnModes(List.of("h3"));
+        assertFalse(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setAlpnModes(List.of("http/1.1"));
+        configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.H2C);
+        assertFalse(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.H2C_PRIOR_KNOWLEDGE);
+        assertFalse(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setHttpVersion(HttpVersion.HTTP_1_1);
+        assertTrue(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setHttpVersion(HttpVersion.HTTP_1_0);
+        assertTrue(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+        configuration.setHttpVersion(HttpVersion.HTTP_2_0);
+        assertFalse(DefaultReactiveClientMetadataHttpClient.usesOnlyHttp1(configuration));
+    }
+
+    /**
+     * Micronaut Core does not let a configuration go back to no HTTP version, so the configuration is not a copy.
+     */
+    @Test
+    void failsClosedWithAConfigurationWhichDoesNotUseOnlyHttp1() {
+        HttpClientConfiguration configuration = new DefaultHttpClientConfiguration();
+        configuration.setAlpnModes(List.of("h3"));
+        BeanContext beanContext = mock(BeanContext.class);
+        ConfigurationException e = assertThrows(ConfigurationException.class,
+            () -> DefaultReactiveClientMetadataHttpClient.createGuardedClient(beanContext, configuration));
+        assertEquals("Client metadata documents can only be fetched with HTTP/1.1", e.getMessage());
+        verifyNoInteractions(beanContext);
+    }
 }

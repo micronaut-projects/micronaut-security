@@ -177,10 +177,23 @@ class ClientMetadataConnectionGuardTest {
         assertFalse(channel.isOpen());
     }
 
+    /**
+     * For example an HTTP/2 connection, which has no HTTP/1.1 codec.
+     */
+    @Test
+    void closesAConnectionWhichDoesNotUseHttp1() {
+        requests.add(HttpRequest.GET(URL));
+        Channel channel = new EmbeddedChannel();
+        guard.specializeForBootstrap(bootstrap("client.example.org", 80)).specializeForChannel(channel, ChannelRole.CONNECTION).onStreamPipelineBuilt();
+        assertFalse(channel.isOpen());
+    }
+
     @Test
     void closesAConnectionItCannotGuard() {
         requests.add(HttpRequest.GET(URL));
-        Channel channel = new EmbeddedChannel();
+        EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast(ChannelPipelineCustomizer.HANDLER_HTTP_CLIENT_CODEC, new HttpClientCodec());
+        channel.pipeline().addLast("micronaut-security-oauth2-client-metadata-guard", new HttpClientCodec());
         NettyClientCustomizer customizer = guard.specializeForBootstrap(bootstrap("client.example.org", 80)).specializeForChannel(channel, ChannelRole.CONNECTION);
         assertThrows(RuntimeException.class, customizer::onStreamPipelineBuilt);
         assertFalse(channel.isOpen());

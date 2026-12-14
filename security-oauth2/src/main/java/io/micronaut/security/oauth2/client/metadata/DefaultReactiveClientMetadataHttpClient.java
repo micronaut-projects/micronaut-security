@@ -24,6 +24,7 @@ import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.HttpVersion;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.client.HttpClient;
@@ -155,9 +156,20 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         }
     }
 
-    private static HttpClient createGuardedClient(BeanContext beanContext, HttpClientConfiguration clientConfiguration) {
+    /**
+     * Checks the configuration first, so that a connection the guard cannot check is never made: an HTTP/3 connection does
+     * not even use the resolver of the configuration.
+     *
+     * @param beanContext The bean context
+     * @param clientConfiguration The configuration of the client
+     * @return The client
+     */
+    static HttpClient createGuardedClient(BeanContext beanContext, HttpClientConfiguration clientConfiguration) {
         if (clientConfiguration.getProxyAddress().isPresent() || clientConfiguration.getProxySelector().isPresent()) {
             throw new ConfigurationException("Client metadata documents cannot be fetched through an HTTP proxy, which would resolve the host of the client identifier itself");
+        }
+        if (!usesOnlyHttp1(clientConfiguration)) {
+            throw new ConfigurationException("Client metadata documents can only be fetched with HTTP/1.1");
         }
         HttpClient client = beanContext.createBean(HttpClient.class, LoadBalancer.empty(), clientConfiguration);
         if (client instanceof DefaultHttpClient nettyClient && nettyClient.getConfiguration() == clientConfiguration) {
@@ -193,13 +205,34 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         configuration.setRequestTimeout(atMost(configuration.getRequestTimeout(), REQUEST_TIMEOUT));
         configuration.setConnectionPoolIdleTimeout(atMost(configuration.getConnectionPoolIdleTimeout().orElse(null), CONNECTION_POOL_IDLE_TIMEOUT));
         configuration.setAddressResolverGroupName(UnguardedAddressResolverGroup.NAME);
-        // HTTP/3 does not use the resolver group
+        // HTTP/1.1 only: ClientMetadataConnectionGuard checks HTTP/1.1 requests, and HTTP/3 does not use the resolver group.
+        // The deprecated HTTP version, which the default configuration may set, takes precedence over the other two
+        setHttpVersion(configuration);
         configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.HTTP_1);
         configuration.setAlpnModes(List.of(HttpVersionSelection.ALPN_HTTP_1));
         // a compressed document could exceed the maximum content length once decompressed
         configuration.setDecompressionEnabled(false);
         configuration.setExceptionOnErrorStatus(true);
         return configuration;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void setHttpVersion(HttpClientConfiguration configuration) {
+        configuration.setHttpVersion(HttpVersion.HTTP_1_1);
+    }
+
+    /**
+     * @param configuration A client configuration
+     * @return Whether a client with that configuration uses only HTTP/1.1, also over TLS and without TLS
+     */
+    @SuppressWarnings("deprecation")
+    static boolean usesOnlyHttp1(HttpClientConfiguration configuration) {
+        HttpVersion version = configuration.getHttpVersion();
+        if (version != null) {
+            return version == HttpVersion.HTTP_1_1 || version == HttpVersion.HTTP_1_0;
+        }
+        return configuration.getPlaintextMode() == HttpVersionSelection.PlaintextMode.HTTP_1
+            && List.of(HttpVersionSelection.ALPN_HTTP_1).equals(configuration.getAlpnModes());
     }
 
     /**

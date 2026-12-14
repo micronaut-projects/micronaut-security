@@ -37,7 +37,8 @@ import org.reactivestreams.Publisher;
  *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
  *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed (Section 6).</li>
- *     <li>Only a {@code GET} request for the client identifier is sent, without a body, and with no other headers than
+ *     <li>The request uses HTTP/1.1, whatever HTTP version the default HTTP client is configured with, and a connection
+ *     which does not is closed. Only a {@code GET} request for the client identifier is sent, without a body, and with no other headers than
  *     {@code Host}, {@code Accept} and {@code Connection}. This is checked after the client filters of the application ran.
  *     A connection is only made to the host of the client identifier, and a filter which replaces the request by another
  *     request makes the fetch fail.</li>

@@ -49,7 +49,8 @@ import java.nio.channels.ClosedChannelException;
  *
  * <p>A connection is only made to the host and port of a request in flight ({@link ClientMetadataRequests}), through
  * {@link ClientMetadataAddressResolverGroup}. On it, only a {@code GET} request for the validated URL of the request in
- * flight which is sent on that connection, without a body, is sent. Its headers are replaced by those of this client. Anything else closes the connection.</p>
+ * flight which is sent on that connection, without a body, is sent. Its headers are replaced by those of this client. Anything else closes the connection,
+ * and so does a connection which does not use HTTP/1.1.</p>
  *
  * <p>It recognizes these connections by their {@link UnguardedAddressResolverGroup}, which only the configuration of that
  * client names. That resolver fails, so nothing is sent if this guard is not applied.</p>
@@ -67,6 +68,8 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
 
     private final RateLimitedWarning refused = new RateLimitedWarning(LOG,
         "A request for a client metadata document was not sent, as a client filter replaced it by another request");
+    private final RateLimitedWarning unchecked = new RateLimitedWarning(LOG,
+        "A connection for a client metadata document was closed, as it does not use HTTP/1.1");
     private final ClientMetadataRequests requests;
     private final UnguardedAddressResolverGroup unguarded;
     private final ClientMetadataAddressResolverGroup resolverGroup;
@@ -131,6 +134,12 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
         @Override
         public void onStreamPipelineBuilt() {
             if (channel != null) {
+                if (channel.pipeline().get(ChannelPipelineCustomizer.HANDLER_HTTP_CLIENT_CODEC) == null) {
+                    // another protocol than HTTP/1.1, whose requests are not checked
+                    unchecked.log();
+                    channel.close();
+                    return;
+                }
                 try {
                     channel.pipeline().addAfter(ChannelPipelineCustomizer.HANDLER_HTTP_CLIENT_CODEC, HANDLER, new RequestGuard(remote));
                 } catch (RuntimeException e) {

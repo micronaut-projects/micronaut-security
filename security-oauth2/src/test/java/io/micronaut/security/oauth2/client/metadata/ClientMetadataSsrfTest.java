@@ -15,10 +15,14 @@ import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.MediaType;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.ClientFilter;
+import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Filter;
+import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
@@ -30,7 +34,9 @@ import io.micronaut.http.ssl.ClientSslConfiguration;
 import io.micronaut.http.ssl.SslConfiguration;
 import io.micronaut.http.filter.HttpClientFilter;
 import io.micronaut.http.uri.UriBuilder;
+import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
+import io.micronaut.security.rules.SecurityRule;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
@@ -774,6 +780,50 @@ class ClientMetadataSsrfTest {
             assertEquals(1, seen.size());
         } finally {
             server.stop(0);
+        }
+    }
+
+    /**
+     * The client fetches over HTTP/1.1, which its connections are checked for, whatever HTTP version the default HTTP
+     * client is configured with, from a server which also offers HTTP/2.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP_2_0", "HTTP_1_1", ""})
+    void fetchesOverHttp1WhateverTheHttpVersionOfTheDefaultClient(String httpVersion, @TempDir Path dir) throws Exception {
+        Path serverKeyStore = keyStore(dir, "server", "client.test");
+        Map<String, Object> serverConfig = Map.of(
+            "spec.name", "ClientMetadataSsrfTestHttp2Server",
+            "micronaut.server.host", "127.0.0.1",
+            "micronaut.server.http-version", "2.0",
+            "micronaut.server.ssl.enabled", true,
+            "micronaut.server.ssl.port", -1,
+            "micronaut.server.ssl.key-store.path", "file:" + serverKeyStore,
+            "micronaut.server.ssl.key-store.type", "PKCS12",
+            "micronaut.server.ssl.key-store.password", PASSWORD);
+        Map<String, Object> clientConfig = new HashMap<>(Map.of("test.trust-store", trustStore(dir, serverKeyStore, "server").toString(),
+            "micronaut.http.client.alpn-modes", "h2,http/1.1", "micronaut.http.client.plaintext-mode", "H2C"));
+        if (!httpVersion.isEmpty()) {
+            clientConfig.put("micronaut.http.client.http-version", httpVersion);
+        }
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, serverConfig);
+             ApplicationContext ctx = run(false, true, true, clientConfig)) {
+            ctx.getBean(FakeHostLookup.class).answer("client.test", "127.0.0.1");
+            String clientId = "https://client.test:" + server.getPort() + "/client-metadata";
+            assertEquals(clientId, ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId).clientId());
+            assertEquals(List.of("HTTP_1_1"), server.getApplicationContext().getBean(Http2ServerController.class).versions);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "ClientMetadataSsrfTestHttp2Server")
+    @Controller
+    static class Http2ServerController {
+        final List<String> versions = new CopyOnWriteArrayList<>();
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(value = "/client-metadata", produces = MediaType.APPLICATION_JSON)
+        String clientMetadata(HttpRequest<?> request) {
+            versions.add(request.getHttpVersion().name());
+            return "{\"client_id\":\"https://" + request.getHeaders().get("Host") + "/client-metadata\"}";
         }
     }
 
