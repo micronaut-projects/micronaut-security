@@ -1,12 +1,17 @@
 package io.micronaut.security.docs.clientmetadata;
 
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MediaType;
+import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.annotation.Get;
 import io.micronaut.http.client.BlockingHttpClient;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
 import io.micronaut.security.errors.OauthErrorResponseException;
 import io.micronaut.security.oauth2.client.metadata.ClientMetadata;
@@ -14,6 +19,7 @@ import io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClient;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
 import io.micronaut.security.oauth2.client.metadata.ReactiveClientMetadataHttpClient;
+import io.micronaut.security.rules.SecurityRule;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -116,6 +122,8 @@ class ClientMetadataDocsTest {
         normalized.put("https://app.example.com/app/", "https://app.example.com/app/");
         normalized.put("https://app.example.com?x=1", "https://app.example.com?x=1");
         normalized.put("https://app.example.com#f", "https://app.example.com#f");
+        normalized.put("https://app.example.com?", "https://app.example.com?");
+        normalized.put("https://app.example.com#", "https://app.example.com#");
         normalized.put("app.example.com", "app.example.com");
         normalized.put("mailto:a@example.com", "mailto:a@example.com");
         normalized.put("https://app.example.com/a b", "https://app.example.com/a b");
@@ -123,5 +131,35 @@ class ClientMetadataDocsTest {
             assertEquals(expected, IndieAuthClientIds.normalize(clientId), clientId);
             assertEquals(expected, IndieAuthClientIds.normalize(expected), expected);
         });
+    }
+
+    /**
+     * A normalized IndieAuth client identifier with an empty path is fetched with allow-root-path, from a server on the
+     * loopback address, which allow-loopback allows as the client runs on it.
+     */
+    @Test
+    void theNormalizedClientIdentifierIsFetched() {
+        Map<String, Object> config = Map.of(
+            "spec.name", "ClientMetadataDocsTestRootPath",
+            "micronaut.server.host", "127.0.0.1",
+            "micronaut.security.oauth2.client-metadata.allow-root-path", true,
+            "micronaut.security.oauth2.client-metadata.allow-http", true,
+            "micronaut.security.oauth2.client-metadata.allow-custom-ports", true,
+            "micronaut.security.oauth2.client-metadata.allow-loopback", true);
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, config)) {
+            String clientId = IndieAuthClientIds.normalize("http://127.0.0.1:" + server.getPort());
+            assertEquals("http://127.0.0.1:" + server.getPort() + "/", clientId);
+            assertEquals(clientId, server.getApplicationContext().getBean(ClientMetadataHttpClient.class).clientMetadata(clientId).clientId());
+        }
+    }
+
+    @Requires(property = "spec.name", value = "ClientMetadataDocsTestRootPath")
+    @Controller
+    static class HomePageController {
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(value = "/", produces = MediaType.APPLICATION_JSON)
+        String home(HttpRequest<?> request) {
+            return "{\"client_id\":\"http://" + request.getHeaders().get("Host") + "/\"}";
+        }
     }
 }

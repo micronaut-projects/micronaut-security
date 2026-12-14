@@ -4,6 +4,10 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.http.HttpHeaders;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
@@ -17,8 +21,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,6 +52,8 @@ class ClientMetadataRootPathTest {
     void reset(HomePage homePage) {
         homePage.requests.set(0);
         homePage.withoutSlash = false;
+        homePage.answer = "document";
+        homePage.accept.clear();
     }
 
     @Test
@@ -50,6 +61,20 @@ class ClientMetadataRootPathTest {
         String clientId = server.getURL() + "/";
         assertEquals(clientId, Mono.from(client.clientMetadata(clientId)).block().clientId());
         assertEquals("IndieAuth client", blockingClient.clientMetadata(clientId).clientName());
+        assertEquals(2, homePage.requests.get());
+        assertEquals(List.of(MediaType.APPLICATION_JSON, MediaType.APPLICATION_JSON), homePage.accept);
+    }
+
+    /**
+     * The other rules of the client apply to the path / too: redirects are not followed, and only JSON is read.
+     */
+    @Test
+    void theRulesOfTheResponseStillApply(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient, HomePage homePage) {
+        String clientId = server.getURL() + "/";
+        homePage.answer = "redirect";
+        assertEquals(Reason.REDIRECT, assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)).getReason());
+        homePage.answer = "html";
+        assertEquals(Reason.UNSUPPORTED_CONTENT_TYPE, assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
         assertEquals(2, homePage.requests.get());
     }
 
@@ -85,15 +110,25 @@ class ClientMetadataRootPathTest {
     }
 
     /**
-     * The URLs are valid with allow-root-path, so the rejection comes from the address check: no connection is made.
+     * The URLs are valid with allow-root-path and allow-custom-ports, so the rejection comes from the address check: a server
+     * listens on the loopback address, and no connection reaches it. Only loopback addresses are used, so that nothing
+     * else can be connected to even if the address check were broken.
      */
     @Test
-    void forbiddenAddressesStayForbidden() {
-        try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.security.oauth2.client-metadata.allow-root-path", true))) {
-            ClientMetadataHttpClient client = ctx.getBean(ClientMetadataHttpClient.class);
-            for (String clientId : List.of("https://127.0.0.1/", "https://[::1]/", "https://10.0.0.1/", "https://169.254.169.254/", "https://[fd00::1]/")) {
-                InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class, () -> client.clientMetadata(clientId));
+    void theAddressCheckStillApplies() throws IOException {
+        Map<String, Object> config = Map.of(
+            "micronaut.security.oauth2.client-metadata.allow-root-path", true,
+            "micronaut.security.oauth2.client-metadata.allow-custom-ports", true);
+        for (String address : List.of("127.0.0.1", "::1")) {
+            try (ServerSocket target = new ServerSocket(0, 50, InetAddress.ofLiteral(address));
+                 ApplicationContext ctx = ApplicationContext.run(config)) {
+                target.setSoTimeout(200);
+                String host = address.contains(":") ? "[" + address + "]" : address;
+                String clientId = "https://" + host + ":" + target.getLocalPort() + "/";
+                InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+                    () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId));
                 assertEquals(Reason.UNREACHABLE, e.getReason(), clientId);
+                assertThrows(SocketTimeoutException.class, () -> target.accept().close(), "no connection to " + clientId);
             }
         }
     }
@@ -102,7 +137,9 @@ class ClientMetadataRootPathTest {
     @Singleton
     static class HomePage {
         final AtomicInteger requests = new AtomicInteger();
+        final List<String> accept = new CopyOnWriteArrayList<>();
         volatile boolean withoutSlash;
+        volatile String answer = "document";
     }
 
     @Requires(property = "spec.name", value = "ClientMetadataRootPathTest")
@@ -117,11 +154,17 @@ class ClientMetadataRootPathTest {
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)
-        @Get(value = "/", produces = MediaType.APPLICATION_JSON)
-        String home() {
+        @Get("/")
+        HttpResponse<?> home(HttpRequest<?> request) {
             homePage.requests.incrementAndGet();
+            homePage.accept.addAll(request.getHeaders().getAll(HttpHeaders.ACCEPT));
             String clientId = embeddedServer.getURL() + (homePage.withoutSlash ? "" : "/");
-            return "{\"client_id\":\"" + clientId + "\",\"client_name\":\"IndieAuth client\",\"redirect_uris\":[\"" + embeddedServer.getURL() + "/callback\"]}";
+            return switch (homePage.answer) {
+                case "redirect" -> HttpResponse.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, "/client-metadata.json");
+                case "html" -> HttpResponse.ok("<!doctype html><title>IndieAuth client</title>").contentType(MediaType.TEXT_HTML_TYPE);
+                default -> HttpResponse.ok("{\"client_id\":\"" + clientId + "\",\"client_name\":\"IndieAuth client\",\"redirect_uris\":[\""
+                    + embeddedServer.getURL() + "/callback\"]}").contentType(MediaType.APPLICATION_JSON_TYPE);
+            };
         }
     }
 }

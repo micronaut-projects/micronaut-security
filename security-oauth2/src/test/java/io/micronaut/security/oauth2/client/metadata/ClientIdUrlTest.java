@@ -1,5 +1,6 @@
 package io.micronaut.security.oauth2.client.metadata;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -8,7 +9,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.URI;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,20 +91,30 @@ class ClientIdUrlTest {
     }
 
     /**
-     * Except for the path /, the client identifiers which are rejected without the setting are rejected with it too, with
-     * the same message, unless their path is empty.
+     * Each client identifier which is rejected without the setting, with its result with the setting: a new invalid client
+     * identifier must be classified here too.
      */
     @ParameterizedTest
-    @MethodSource("invalidClientIdentifiers")
-    void theRootPathSettingChangesNoOtherRule(String clientId, String expectedMessage) {
-        String path = expectedMessage.equals(NO_PATH) ? URI.create(clientId).getPath() : null;
-        if ("/".equals(path)) {
-            assertNull(validateWithRootPath(clientId, false, false));
-        } else if (path != null) {
-            assertEquals(PATH_REQUIRED, validateWithRootPath(clientId, false, false));
-        } else {
-            assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
-        }
+    @MethodSource("invalidClientIdentifiersWithTheRootPath")
+    void theRootPathSettingChangesNoOtherRule(String clientId, @Nullable String expectedMessage) {
+        assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
+    }
+
+    @Test
+    void everyInvalidClientIdentifierIsClassifiedWithTheRootPath() {
+        assertEquals(invalidClientIdentifiers().map(arguments -> arguments.get()[0]).toList(),
+            invalidClientIdentifiersWithTheRootPath().map(arguments -> arguments.get()[0]).toList());
+    }
+
+    static Stream<Arguments> invalidClientIdentifiersWithTheRootPath() {
+        Map<String, @Nullable String> changed = new HashMap<>();
+        changed.put("https://example.org", PATH_REQUIRED);
+        changed.put("https://example.org/", null);
+        changed.put("https://example.org?version=1", PATH_REQUIRED);
+        return invalidClientIdentifiers().map(arguments -> {
+            String clientId = (String) arguments.get()[0];
+            return changed.containsKey(clientId) ? Arguments.of(clientId, changed.get(clientId)) : arguments;
+        });
     }
 
     @ParameterizedTest
@@ -119,6 +131,23 @@ class ClientIdUrlTest {
     })
     void rejectsTheRootPathWhenAnotherRuleIsBroken(String clientId, String expectedMessage) {
         assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
+    }
+
+    /**
+     * Without the setting, a client identifier with the path / and another violation gets the message it got before the
+     * setting existed: the checks run in the same order.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "https://app.example.com/?a=b | " + NO_PATH,
+        "https://app.example.com/? | " + NO_PATH,
+        "https://app.example.com/#f | The client identifier URL must not contain a fragment",
+        "https://user@app.example.com/ | The client identifier URL must not contain user information",
+        "https://app.example.com/../ | The client identifier URL must not contain '.' or '..' path segments",
+        "https://app.example.com/./ | The client identifier URL must not contain '.' or '..' path segments"
+    })
+    void combinedViolationsKeepTheirMessageWithoutTheSetting(String clientId, String expectedMessage) {
+        assertEquals(expectedMessage, validate(clientId, false, false));
     }
 
     @Test
