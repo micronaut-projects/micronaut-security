@@ -27,7 +27,6 @@ graalvm-native-buildtools = "1.1.18"
 micronaut-errorprone-no-reflection = "1.0.3" # https://github.com/micronaut-projects/errorprone-no-reflection/releases
 jsonassert = "1.5.3"
 commons-codec = "1.23.0"
-bootstrap = "5.3.3"
 
 [libraries]
 # Core
@@ -63,7 +62,6 @@ unboundid-ldapsdk = { module = "com.unboundid:unboundid-ldapsdk", version.ref = 
 system-stubs-core = { module = "uk.org.webcompere:system-stubs-core", version.ref = "system-stubs-core" }
 jsonassert = { module = 'org.skyscreamer:jsonassert', version.ref = 'jsonassert'}
 commons-codec = {module = 'commons-codec:commons-codec', version.ref = 'commons-codec'}
-bootstrap = { module = "org.webjars.npm:bootstrap", version.ref = "bootstrap" }
 testcontainers-selenium = { module = "org.testcontainers:testcontainers-selenium"}
 testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter"}
 testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql" }
