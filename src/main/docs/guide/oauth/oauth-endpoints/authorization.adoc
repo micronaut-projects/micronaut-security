@@ -2,7 +2,7 @@ Micronaut Security can expose the https://www.rfc-editor.org/rfc/rfc6749#section
 
 NOTE: This is the authorization server side. To log users in to your application with another authorization server see the <<authorization-code, authorization code flow>>.
 
-The endpoint is disabled by default. You can configure it with:
+The endpoint is enabled by default, but it is only exposed if your application provides the <<authorizationEndpointBeans, beans it requires>>. To never expose it, set `micronaut.security.endpoints.oauth.authorization.enabled` to `false`. You can configure it with:
 
 include::{includedir}configurationProperties/io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfigurationProperties.adoc[]
 
@@ -14,6 +14,7 @@ PKCE is required by default and only the `S256` code challenge method is accepte
 
 When your token endpoint redeems an authorization code, verify the `code_verifier` of the token request with api:security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier[], passing the code challenge and the code challenge method stored with the code.
 
+[[authorizationEndpointBeans]]
 == Beans your application provides
 
 The endpoint is only exposed if your application provides beans of these types:

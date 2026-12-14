@@ -19,7 +19,7 @@ class AuthorizationControllerConfigurationPropertiesTest {
         try (ApplicationContext context = ApplicationContext.run()) {
             AuthorizationControllerConfiguration configuration = context.getBean(AuthorizationControllerConfiguration.class);
 
-            assertFalse(configuration.isEnabled());
+            assertTrue(configuration.isEnabled());
             assertEquals("/oauth/authorize", configuration.getPath());
             assertEquals(Duration.ofSeconds(60), configuration.getCodeExpiration());
             assertTrue(configuration.isPkceRequired());
@@ -29,13 +29,13 @@ class AuthorizationControllerConfigurationPropertiesTest {
     @Test
     void bindsConfiguration() {
         try (ApplicationContext context = ApplicationContext.run(Map.of(
-            PREFIX + ".enabled", "true",
+            PREFIX + ".enabled", "false",
             PREFIX + ".path", "/authorize",
             PREFIX + ".code-expiration", "5m",
             PREFIX + ".pkce-required", "false"))) {
             AuthorizationControllerConfiguration configuration = context.getBean(AuthorizationControllerConfiguration.class);
 
-            assertTrue(configuration.isEnabled());
+            assertFalse(configuration.isEnabled());
             assertEquals("/authorize", configuration.getPath());
             assertEquals(Duration.ofMinutes(5), configuration.getCodeExpiration());
             assertFalse(configuration.isPkceRequired());

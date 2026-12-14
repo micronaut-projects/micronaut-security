@@ -341,7 +341,7 @@ class AuthorizationControllerTest {
     }
 
     @Test
-    void controllerIsRegisteredWhenEnabledAndTheRequiredBeansExist() {
+    void controllerIsRegisteredWhenTheRequiredBeansExist() {
         assertTrue(server.getApplicationContext().containsBean(AuthorizationController.class));
     }
 
@@ -393,7 +393,6 @@ class AuthorizationControllerTest {
     void pkceRequiredWithoutACodeChallengeMethodIsAConfigurationError() {
         try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME,
             "test.store", StringUtils.TRUE,
-            ENABLED, StringUtils.TRUE,
             CODE_CHALLENGE_METHODS_SUPPORTED, List.of()))) {
             BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> context.getBean(AuthorizationRequestValidator.class));
             ConfigurationException cause = assertInstanceOf(ConfigurationException.class, e.getCause());
@@ -419,23 +418,40 @@ class AuthorizationControllerTest {
     }
 
     @Test
-    void controllerIsDisabledByDefault() {
-        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME, "test.store", StringUtils.TRUE))) {
-            assertFalse(context.containsBean(AuthorizationController.class));
-            assertFalse(context.getBean(AuthorizationControllerConfiguration.class).isEnabled());
+    void controllerIsEnabledByDefaultWhenTheRequiredBeansExist() {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME,
+            "test.store", StringUtils.TRUE,
+            "micronaut.security.endpoints.oauth.server.issuer", ISSUER))) {
+            assertTrue(context.getBean(AuthorizationControllerConfiguration.class).isEnabled());
+            assertTrue(context.containsBean(AuthorizationController.class));
+            assertEquals(ISSUER + "/oauth/authorize", context.getBean(OauthAuthorizationServerMetadata.class).authorizationEndpoint());
         }
     }
 
     @Test
-    void metadataDoesNotPublishTheAuthorizationEndpointWhenItIsDisabled() {
+    void controllerCanBeDisabled() {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME,
+            "test.store", StringUtils.TRUE,
+            ENABLED, StringUtils.FALSE,
+            "micronaut.security.endpoints.oauth.server.issuer", ISSUER))) {
+            assertFalse(context.getBean(AuthorizationControllerConfiguration.class).isEnabled());
+            assertFalse(context.containsBean(AuthorizationController.class));
+            assertNull(context.getBean(OauthAuthorizationServerMetadata.class).authorizationEndpoint());
+        }
+    }
+
+    @Test
+    void metadataDoesNotPublishTheAuthorizationEndpointWhenTheControllerIsNotLoaded() {
         try (ApplicationContext context = ApplicationContext.run(Map.of("micronaut.security.endpoints.oauth.server.issuer", ISSUER))) {
+            assertTrue(context.getBean(AuthorizationControllerConfiguration.class).isEnabled());
+            assertFalse(context.containsBean(AuthorizationController.class));
             assertNull(context.getBean(OauthAuthorizationServerMetadata.class).authorizationEndpoint());
         }
     }
 
     @Test
     void controllerNeedsAnAuthorizationCodeStore() {
-        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME, ENABLED, StringUtils.TRUE))) {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME))) {
             assertTrue(context.containsBean(OauthApplicationProvider.class));
             assertFalse(context.containsBean(AuthorizationController.class));
         }
@@ -443,7 +459,7 @@ class AuthorizationControllerTest {
 
     @Test
     void controllerNeedsAnOauthApplicationProvider() {
-        try (ApplicationContext context = ApplicationContext.run(Map.of(ENABLED, StringUtils.TRUE))) {
+        try (ApplicationContext context = ApplicationContext.run()) {
             assertFalse(context.containsBean(AuthorizationController.class));
         }
     }
@@ -452,7 +468,6 @@ class AuthorizationControllerTest {
         Map<String, Object> configuration = new HashMap<>(Map.of(
             "spec.name", SPEC_NAME,
             "test.store", StringUtils.TRUE,
-            ENABLED, StringUtils.TRUE,
             "micronaut.security.endpoints.oauth.server.issuer", ISSUER,
             "micronaut.security.endpoints.oauth.server.scopes-supported", List.of("read", "write"),
             "micronaut.security.redirect.unauthorized.url", "/login",

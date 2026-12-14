@@ -19,6 +19,7 @@ import io.micronaut.context.annotation.Factory;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationController;
 import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfiguration;
 import io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier;
 import io.micronaut.security.oauth2.endpoint.authorization.request.ResponseType;
@@ -26,6 +27,7 @@ import io.micronaut.security.oauth2.endpoint.token.TokenControllerConfiguration;
 import io.micronaut.security.oauth2.grants.GrantType;
 import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +44,8 @@ final class OauthAuthorizationServerMetadataFactory {
                                                                  AuthorizationControllerConfiguration authorizationControllerConfiguration,
                                                                  TokenControllerConfiguration tokenControllerConfiguration,
                                                                  OauthAuthorizationServerControllerConfiguration oauthAuthorizationServerControllerConfiguration,
-                                                                 CodeChallengeVerifier codeChallengeVerifier) {
+                                                                 CodeChallengeVerifier codeChallengeVerifier,
+                                                                 @Nullable AuthorizationController authorizationController) {
         Set<String> grantTypes = handlers.values().stream().map(ReactiveGrantTypeHandler::getGrantType).collect(Collectors.toSet());
         OauthAuthorizationServerMetadata.Builder builder = OauthAuthorizationServerMetadata.builder();
         String issuer = oauthAuthorizationServerControllerConfiguration.getIssuer();
@@ -56,7 +59,8 @@ final class OauthAuthorizationServerMetadataFactory {
                     builder.tokenEndpointAuthMethodsSupported(tokenControllerConfiguration.getAuthMethodsSupported());
                 }
             }
-            if (authorizationControllerConfiguration.isEnabled() && StringUtils.hasText(authorizationControllerConfiguration.getPath())) {
+            // the authorization endpoint is enabled by default, but it only exists if the application provides the beans the controller requires
+            if (authorizationController != null && StringUtils.hasText(authorizationControllerConfiguration.getPath())) {
                 builder.authorizationEndpoint(issuer + authorizationControllerConfiguration.getPath());
             }
         }

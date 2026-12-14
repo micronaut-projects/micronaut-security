@@ -40,10 +40,11 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
     public static final String PREFIX = SecurityConfigurationProperties.PREFIX + ".endpoints.oauth.authorization";
 
     /**
-     * The default enable value.
+     * The default enable value. The {@link AuthorizationController} is enabled by default, but it is only loaded if
+     * the application provides the beans it requires.
      */
     @SuppressWarnings("WeakerAccess")
-    public static final boolean DEFAULT_ENABLED = false;
+    public static final boolean DEFAULT_ENABLED = true;
 
     /**
      * The default path.
@@ -77,7 +78,7 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
     }
 
     /**
-     * Sets whether the {@link AuthorizationController} is enabled. Default value ({@value #DEFAULT_ENABLED}).
+     * Sets whether the {@link AuthorizationController} is enabled. Default value ({@value #DEFAULT_ENABLED}). Even if enabled, the endpoint is only exposed if the application provides the beans it requires.
      *
      * @param enabled True if is enabled
      */

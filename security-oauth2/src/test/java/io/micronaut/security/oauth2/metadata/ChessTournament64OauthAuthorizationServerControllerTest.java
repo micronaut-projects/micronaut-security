@@ -10,6 +10,10 @@ import io.micronaut.http.client.BlockingHttpClient;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.security.oauth2.client.ClientPassword;
+import io.micronaut.security.oauth2.client.OauthApplication;
+import io.micronaut.security.oauth2.client.OauthApplicationProvider;
+import io.micronaut.security.oauth2.endpoint.authorization.server.AuthorizationCodeDetails;
+import io.micronaut.security.oauth2.endpoint.authorization.server.AuthorizationCodeStore;
 import io.micronaut.security.oauth2.grants.GrantTypeHandler;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Named;
@@ -24,7 +28,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Property(name = "micronaut.security.endpoints.oauth.token.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.token.auth-methods-supported[0]", value = "none")
-@Property(name = "micronaut.security.endpoints.oauth.authorization.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.enabled", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.endpoints.oauth.server.issuer", value = "https://app.chesstournament64.com")
 @Property(name = "micronaut.security.endpoints.oauth.server.scopes-supported[0]", value = "mcp")
@@ -66,4 +69,32 @@ class ChessTournament64OauthAuthorizationServerControllerTest {
         }
     }
 
+    /**
+     * The authorization endpoint is only exposed, and published in the metadata, if the application provides an
+     * {@link OauthApplicationProvider} and an {@link AuthorizationCodeStore}.
+     */
+    @Requires(property = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
+    @Singleton
+    static class NoOauthApplicationProvider implements OauthApplicationProvider {
+
+        @Override
+        public OauthApplication findByClientId(String clientId) {
+            return null;
+        }
+    }
+
+    @Requires(property = "spec.name", value = "ChessTournament64OauthAuthorizationServerControllerTest")
+    @Singleton
+    static class NoAuthorizationCodeStore implements AuthorizationCodeStore {
+
+        @Override
+        public void save(String code, AuthorizationCodeDetails details) {
+            // the test does not issue authorization codes
+        }
+
+        @Override
+        public AuthorizationCodeDetails consume(String code) {
+            return null;
+        }
+    }
 }
