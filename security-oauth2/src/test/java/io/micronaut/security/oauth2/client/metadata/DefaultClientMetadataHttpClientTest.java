@@ -4,17 +4,25 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataException.Reason;
+import io.netty.channel.DefaultEventLoop;
+import io.netty.channel.EventLoop;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultClientMetadataHttpClientTest {
 
@@ -23,12 +31,12 @@ class DefaultClientMetadataHttpClientTest {
     @Test
     void returnsTheMetadataOfTheReactiveClient() {
         ClientMetadata metadata = ClientMetadata.builder().clientId(CLIENT_ID).build();
-        assertSame(metadata, new DefaultClientMetadataHttpClient(clientId -> Mono.just(metadata)).clientMetadata(CLIENT_ID));
+        assertSame(metadata, new DefaultClientMetadataHttpClient(clientId -> Mono.just(metadata), () -> true).clientMetadata(CLIENT_ID));
     }
 
     @Test
     void passesTheClientIdentifier() {
-        ClientMetadata metadata = new DefaultClientMetadataHttpClient(clientId -> Mono.just(ClientMetadata.builder().clientId(clientId).build()))
+        ClientMetadata metadata = new DefaultClientMetadataHttpClient(clientId -> Mono.just(ClientMetadata.builder().clientId(clientId).build()), () -> true)
             .clientMetadata(CLIENT_ID);
         assertEquals(CLIENT_ID, metadata.clientId());
     }
@@ -37,7 +45,7 @@ class DefaultClientMetadataHttpClientTest {
     void throwsTheErrorOfTheReactiveClient() {
         InvalidClientMetadataException error = new InvalidClientMetadataException(Reason.REDIRECT, "message");
         assertSame(error, assertThrows(InvalidClientMetadataException.class,
-            () -> new DefaultClientMetadataHttpClient(clientId -> Mono.error(error)).clientMetadata(CLIENT_ID)));
+            () -> new DefaultClientMetadataHttpClient(clientId -> Mono.error(error), () -> true).clientMetadata(CLIENT_ID)));
     }
 
     @Test
@@ -64,10 +72,39 @@ class DefaultClientMetadataHttpClientTest {
 
     @Test
     void blockingClientRejectsEmptyPublisher() {
-        ClientMetadataHttpClient client = new DefaultClientMetadataHttpClient(clientId -> Mono.empty());
+        ClientMetadataHttpClient client = new DefaultClientMetadataHttpClient(clientId -> Mono.empty(), () -> true);
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> client.clientMetadata("https://example.org/client-metadata"));
         assertEquals(Reason.NO_DOCUMENT, e.getReason());
         assertEquals("No client metadata document was returned", e.getMessage());
+    }
+
+    /**
+     * Neither the reactive client is called nor its publisher subscribed to.
+     */
+    @Test
+    void doesNotFetchOnAThreadWhichMayNotBlock() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger subscriptions = new AtomicInteger();
+        ClientMetadataHttpClient client = new DefaultClientMetadataHttpClient(clientId -> {
+            calls.incrementAndGet();
+            return Mono.<ClientMetadata>never().doOnSubscribe(_ -> subscriptions.incrementAndGet());
+        }, new NettyBlockingCalls());
+        Callable<String> call = () -> assertThrows(IllegalStateException.class, () -> client.clientMetadata(CLIENT_ID)).getMessage();
+
+        // a thread of Reactor, which is not one of Netty
+        String message = Mono.fromCallable(call).subscribeOn(Schedulers.parallel()).toFuture().get(10, TimeUnit.SECONDS);
+        assertTrue(message.startsWith("The blocking client metadata client was called on the thread parallel-"), message);
+
+        // an event loop of Netty, whose thread Reactor does not know
+        EventLoop eventLoop = new DefaultEventLoop();
+        try {
+            assertFalse(eventLoop.submit(Schedulers::isInNonBlockingThread).get(10, TimeUnit.SECONDS));
+            eventLoop.submit(call).get(10, TimeUnit.SECONDS);
+        } finally {
+            eventLoop.shutdownGracefully(0, 0, TimeUnit.SECONDS);
+        }
+        assertEquals(0, calls.get());
+        assertEquals(0, subscriptions.get());
     }
 }

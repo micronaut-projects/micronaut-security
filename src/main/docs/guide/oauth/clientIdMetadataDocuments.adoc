@@ -36,7 +36,7 @@ snippet::io.micronaut.security.docs.clientmetadata.BlockingClientRegistration[ta
 
 <1> The call blocks until the document is fetched and validated.
 
-WARNING: Do not call the blocking client on a Netty event loop thread: it fails with an `IllegalStateException`. Call it from a blocking thread, for example in a controller annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`, or use the reactive client.
+WARNING: Do not call the blocking client on a Netty event loop thread: it fails with an `IllegalStateException`, without fetching the document. Call it from a blocking thread, for example in a controller annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`, or use the reactive client.
 
 == Errors
 

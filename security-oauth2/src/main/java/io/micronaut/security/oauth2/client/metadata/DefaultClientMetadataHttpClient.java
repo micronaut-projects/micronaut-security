@@ -30,19 +30,27 @@ import reactor.core.publisher.Mono;
 @Requires(beans = ReactiveClientMetadataHttpClient.class)
 final class DefaultClientMetadataHttpClient implements ClientMetadataHttpClient {
     private final ReactiveClientMetadataHttpClient delegate;
+    private final BlockingCalls blockingCalls;
 
     /**
      * @param delegate The reactive client used to fetch the client metadata.
+     * @param blockingCalls Tells whether the calling thread may block.
      */
-    DefaultClientMetadataHttpClient(ReactiveClientMetadataHttpClient delegate) {
+    DefaultClientMetadataHttpClient(ReactiveClientMetadataHttpClient delegate, BlockingCalls blockingCalls) {
         this.delegate = delegate;
+        this.blockingCalls = blockingCalls;
     }
 
     @Override
     public ClientMetadata clientMetadata(String clientId) {
+        // block() subscribes before it checks the thread, so the document would be fetched anyway
+        if (!blockingCalls.arePermitted()) {
+            throw new IllegalStateException("The blocking client metadata client was called on the thread "
+                + Thread.currentThread().getName() + ", which must not block. Call it from another thread, or use the reactive client");
+        }
         return Mono.from(delegate.clientMetadata(clientId))
-            .switchIfEmpty(Mono.error(() -> new InvalidClientMetadataException(InvalidClientMetadataException.Reason.NO_DOCUMENT,
-                "No client metadata document was returned")))
-            .block();
+            .blockOptional()
+            .orElseThrow(() -> new InvalidClientMetadataException(InvalidClientMetadataException.Reason.NO_DOCUMENT,
+                "No client metadata document was returned"));
     }
 }

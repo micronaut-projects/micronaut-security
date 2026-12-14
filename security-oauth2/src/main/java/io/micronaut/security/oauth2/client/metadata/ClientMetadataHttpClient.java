@@ -26,7 +26,7 @@ import io.micronaut.core.annotation.Experimental;
  * ones it leaves to the caller.</p>
  *
  * <p>It blocks the calling thread: do not call it on a Netty event loop thread, where the default implementation fails
- * with an {@link IllegalStateException}. Use {@link ReactiveClientMetadataHttpClient} there instead.</p>
+ * with an {@link IllegalStateException}, without fetching the document. Use {@link ReactiveClientMetadataHttpClient} there instead.</p>
  *
  * @see ReactiveClientMetadataHttpClient
  * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03">OAuth Client ID Metadata Document, draft 03</a>

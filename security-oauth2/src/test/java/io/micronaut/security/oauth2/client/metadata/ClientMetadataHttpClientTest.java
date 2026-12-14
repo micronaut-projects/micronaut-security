@@ -517,10 +517,13 @@ class ClientMetadataHttpClientTest {
      * The client must not be called on an event loop thread, where blocking is not allowed.
      */
     @Test
-    void blockingClientFailsOnEventLoop(EmbeddedServer server) {
+    void blockingClientFailsOnEventLoop(EmbeddedServer server, RequestCounter counter) throws InterruptedException {
         // the endpoint calls the blocking client on the event loop and answers with the type of the exception
         try (HttpClient httpClient = HttpClient.create(server.getURL())) {
+            int before = counter.metadataRequests.get();
             assertEquals(IllegalStateException.class.getName(), httpClient.toBlocking().retrieve(EVENT_LOOP_PATH));
+            Thread.sleep(300);
+            assertEquals(before, counter.metadataRequests.get(), "The document must not be fetched");
         }
     }
 
@@ -647,6 +650,7 @@ class ClientMetadataHttpClientTest {
     @Singleton
     static class RequestCounter {
         final AtomicInteger redirectTargetRequests = new AtomicInteger();
+        final AtomicInteger metadataRequests = new AtomicInteger();
     }
 
     @Requires(property = "spec.name", value = "ClientMetadataHttpClientTest")
@@ -674,6 +678,7 @@ class ClientMetadataHttpClientTest {
         @Secured(SecurityRule.IS_ANONYMOUS)
         @Get(METADATA_PATH)
         String clientMetadata() {
+            counter.metadataRequests.incrementAndGet();
             return withClientId(embeddedServer.getURL() + METADATA_PATH);
         }
 
