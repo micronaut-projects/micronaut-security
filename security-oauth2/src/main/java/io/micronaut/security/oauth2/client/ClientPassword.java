@@ -102,4 +102,12 @@ public record ClientPassword(String clientId, String clientSecret) {
     private static ClientPassword of(@NonNull UsernamePasswordCredentials credentials) {
         return new ClientPassword(credentials.getUsername(), credentials.getPassword());
     }
+
+    /**
+     * @return A string representation which masks the client secret, so that it is not leaked to logs or exception messages.
+     */
+    @Override
+    public String toString() {
+        return "ClientPassword[clientId=" + clientId + ", clientSecret=****]";
+    }
 }

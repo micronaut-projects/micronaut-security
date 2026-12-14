@@ -13,6 +13,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +23,14 @@ class ClientPasswordTest {
     // Non-secret example values of RFC 6749 Section 2.3.1
     private static final String CLIENT_ID = "s6BhdRkqt3";
     private static final String CLIENT_SECRET = "7Fjfp0ZBr1KtDRbnfVdmIw";
+
+    @Test
+    void toStringMasksTheClientSecret() {
+        String str = new ClientPassword(CLIENT_ID, CLIENT_SECRET).toString();
+
+        assertEquals("ClientPassword[clientId=" + CLIENT_ID + ", clientSecret=****]", str);
+        assertFalse(str.contains(CLIENT_SECRET));
+    }
 
     @Test
     void isIntrospected() {
