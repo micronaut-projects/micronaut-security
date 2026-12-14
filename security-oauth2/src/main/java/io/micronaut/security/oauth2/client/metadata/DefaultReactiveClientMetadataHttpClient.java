@@ -376,10 +376,10 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     /**
-     * The document and the metadata read the same object, as nothing but whitespace follows it.
+     * The document and the metadata read the same object, as it is valid JSON and nothing but whitespace follows it.
      */
     private JsonNode readDocument(byte[] body) {
-        if (SingleJsonObject.isSingleObject(body)) {
+        if (StrictJsonObject.isValid(body)) {
             try {
                 JsonNode document = jsonMapper.readValue(body, JsonNode.class);
                 if (document != null && ClientMetadataTypes.areValid(document)) {
