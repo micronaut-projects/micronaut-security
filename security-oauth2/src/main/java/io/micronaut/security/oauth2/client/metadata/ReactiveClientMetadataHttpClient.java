@@ -39,8 +39,8 @@ import org.reactivestreams.Publisher;
  *     <li>Redirects are not followed (Section 6).</li>
  *     <li>Only a {@code GET} request for the client identifier is sent, without a body, and with no other headers than
  *     {@code Host}, {@code Accept} and {@code Connection}. This is checked after the client filters of the application ran.
- *     A connection is only made to the host of the client identifier, and a filter which replaces the request by one for
- *     another URL, with another method or with a body makes the fetch fail.</li>
+ *     A connection is only made to the host of the client identifier, and a filter which replaces the request by another
+ *     request makes the fetch fail.</li>
  *     <li>The status is 200, and the response has one {@code Content-Type} field whose value is one media type,
  *     {@code application/json} or {@code application/*+json}, parsed with the grammar of RFC 9110 (Section 4).</li>
  *     <li>The document is a single JSON object in UTF-8, as defined by RFC 8259, with only whitespace before and after it

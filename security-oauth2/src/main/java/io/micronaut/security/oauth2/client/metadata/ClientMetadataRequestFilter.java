@@ -34,7 +34,7 @@ import java.util.TreeSet;
  * document, which is sent to a host an unauthenticated user chose: it restores the URL, which was validated, and removes
  * the headers they added, {@code Host} included, which the HTTP client then derives from the URL. It ignores every other
  * request. This lets a document be fetched although a filter changed the request. {@link ClientMetadataConnectionGuard}
- * checks what is sent, also when a filter replaced the request or ran after this one.
+ * checks what is sent, also when a filter ran after this one, and sends nothing if a filter replaced the request.
  *
  * @since 5.6.0
  */

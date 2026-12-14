@@ -21,6 +21,7 @@ import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,11 +29,21 @@ import java.util.concurrent.ConcurrentHashMap;
  * The requests for client metadata documents in flight, with the validated URL of each. A request is known by its
  * instance: nothing in it says what it is for, so a client filter can neither remove that nor copy it to another request.
  *
+ * <p>What is written on a connection is checked against the one request in flight the HTTP client sends on that
+ * connection: the Netty HTTP client of Micronaut Core sets the request attribute {@value #CHANNEL} to the channel of the
+ * connection before it writes the request, which no API of Micronaut Core promises. It was verified with Micronaut Core
+ * 5.2.26. Without it, nothing is sent.</p>
+ *
  * @since 5.6.0
  */
 @Internal
 @Singleton
 final class ClientMetadataRequests {
+
+    /**
+     * The request attribute the Netty HTTP client sets to the channel a request is sent on.
+     */
+    static final String CHANNEL = "netty_channel";
 
     private static final String HTTPS = "https";
     private static final int HTTPS_PORT = 443;
@@ -75,17 +86,24 @@ final class ClientMetadataRequests {
     }
 
     /**
+     * @param channel The channel of the connection
      * @param secure Whether the connection uses TLS
      * @param host The host of the connection
      * @param port The port of the connection
-     * @param target The request target
-     * @return The validated URL of a request in flight for that target on that connection, otherwise {@code null}
+     * @param target The request target which is about to be written
+     * @return The validated URL of the request in flight which is sent on that channel, if it is the only one and the
+     * connection and the target are those of its URL, otherwise {@code null}
      */
-    @Nullable URI find(boolean secure, String host, int port, String target) {
-        return urls.values().stream()
-            .filter(url -> isSecure(url) == secure && isOn(url, host, port) && target.equals(url.getRawPath()))
-            .findFirst()
-            .orElse(null);
+    @Nullable URI find(Object channel, boolean secure, String host, int port, String target) {
+        List<URI> sent = urls.entrySet().stream()
+            .filter(entry -> entry.getKey().getAttribute(CHANNEL).orElse(null) == channel)
+            .map(Map.Entry::getValue)
+            .toList();
+        if (sent.size() != 1) {
+            return null;
+        }
+        URI url = sent.getFirst();
+        return isSecure(url) == secure && isOn(url, host, port) && target.equals(url.getRawPath()) ? url : null;
     }
 
     /**

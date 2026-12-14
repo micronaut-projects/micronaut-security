@@ -1,6 +1,7 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.client.netty.NettyClientCustomizer;
 import io.micronaut.http.client.netty.NettyClientCustomizer.ChannelRole;
 import io.micronaut.http.netty.channel.ChannelPipelineCustomizer;
@@ -108,8 +109,10 @@ class ClientMetadataConnectionGuardTest {
     }
 
     private EmbeddedChannel connection() {
-        requests.add(HttpRequest.GET(URL));
         EmbeddedChannel channel = new EmbeddedChannel();
+        MutableHttpRequest<?> request = HttpRequest.GET(URL);
+        request.setAttribute(ClientMetadataRequests.CHANNEL, channel);
+        requests.add(request);
         channel.pipeline().addLast(ChannelPipelineCustomizer.HANDLER_HTTP_CLIENT_CODEC, new HttpClientCodec());
         NettyClientCustomizer customizer = guard.specializeForBootstrap(bootstrap("client.example.org", 80));
         customizer.onStreamPipelineBuilt(); // not specialized for a channel: nothing to guard
@@ -140,6 +143,20 @@ class ClientMetadataConnectionGuardTest {
         assertFalse(channel.isOpen());
         assertNull(channel.readOutbound());
         assertEquals(0, body.isEmpty() ? 0 : content.refCnt());
+    }
+
+    @Test
+    void closesTheConnectionWhenNoRequestIsSentOnIt() {
+        EmbeddedChannel channel = connection();
+        requests.add(HttpRequest.GET(URL));
+        EmbeddedChannel other = new EmbeddedChannel();
+        other.pipeline().addLast(ChannelPipelineCustomizer.HANDLER_HTTP_CLIENT_CODEC, new HttpClientCodec());
+        guard.specializeForBootstrap(bootstrap("client.example.org", 80)).specializeForChannel(other, ChannelRole.CONNECTION).onStreamPipelineBuilt();
+        other.writeAndFlush(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/client-metadata"));
+        other.runPendingTasks();
+        assertFalse(other.isOpen());
+        assertNull(other.readOutbound());
+        assertTrue(channel.isOpen());
     }
 
     @Test

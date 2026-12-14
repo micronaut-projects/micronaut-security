@@ -32,11 +32,14 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -48,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class ClientMetadataClientFiltersTest {
 
     private static final String PATH = "/client-metadata";
+    private static final String SLOW_PATH = "/slow-client-metadata";
 
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private ServerSocket server;
@@ -83,19 +87,30 @@ class ClientMetadataClientFiltersTest {
                 }
                 head.write(read);
             }
-            requests.add(head.toString(StandardCharsets.ISO_8859_1));
-            byte[] body = ("{\"client_id\":\"" + clientId() + "\"}").getBytes(StandardCharsets.UTF_8);
+            String request = head.toString(StandardCharsets.ISO_8859_1);
+            requests.add(request);
+            String path = request.split(" ", 3)[1];
+            if (path.equals(SLOW_PATH)) {
+                Thread.sleep(1_000);
+            }
+            byte[] body = ("{\"client_id\":\"" + clientId(path) + "\"}").getBytes(StandardCharsets.UTF_8);
             socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n\r\n")
                 .getBytes(StandardCharsets.UTF_8));
             socket.getOutputStream().write(body);
             socket.getOutputStream().flush();
         } catch (IOException _) {
             // the client closed the connection
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
         }
     }
 
     private String clientId() {
-        return "http://127.0.0.1:" + server.getLocalPort() + PATH;
+        return clientId(PATH);
+    }
+
+    private String clientId(String path) {
+        return "http://127.0.0.1:" + server.getLocalPort() + path;
     }
 
     private ApplicationContext run(String mode) {
@@ -137,7 +152,7 @@ class ClientMetadataClientFiltersTest {
      * The document is fetched, without what the filter added.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"none", "modify", "replace", "replace-legacy", "clear-attributes", "overwrite-attributes", "proceed-twice", "highest-precedence"})
+    @ValueSource(strings = {"none", "modify", "clear-attributes", "overwrite-attributes", "proceed-twice", "highest-precedence"})
     void sendsOnlyTheRequestOfTheClient(String mode) {
         try (ApplicationContext ctx = run(mode)) {
             assertEquals(clientId(), Mono.from(ctx.getBean(ReactiveClientMetadataHttpClient.class).clientMetadata(clientId())).block().clientId());
@@ -150,10 +165,11 @@ class ClientMetadataClientFiltersTest {
     }
 
     /**
-     * A request for something else is not sent.
+     * A request a filter replaced is not sent, even one for the same URL: what is written on a connection is checked against
+     * the request sent on it.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"replace-path", "replace-query", "replace-host", "replace-method", "replace-body", "replace-streamed-body"})
+    @ValueSource(strings = {"replace", "replace-legacy", "replace-path", "replace-query", "replace-host", "replace-method", "replace-body", "replace-streamed-body"})
     void doesNotSendAnotherRequest(String mode) {
         try (ApplicationContext ctx = run(mode)) {
             for (InvalidClientMetadataException e : List.of(
@@ -177,6 +193,46 @@ class ClientMetadataClientFiltersTest {
             assertEquals(1, other.size(), requests::toString);
             assertEquals(1, other.getFirst().lines().filter("x-other: fixture"::equalsIgnoreCase).count());
             assertEquals(1, requests.stream().filter(request -> request.startsWith("GET " + PATH + " HTTP/1.1")).count());
+        }
+    }
+
+    /**
+     * While a document of the host is being fetched, a request which a filter replaced by one for that document is not sent
+     * instead of the request for another document.
+     */
+    @Test
+    void doesNotSendAReplacedRequestForAnotherDocumentInFlight() throws Exception {
+        try (ApplicationContext ctx = run("replace-with-slow-path")) {
+            ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
+            CompletableFuture<ClientMetadata> slow = Mono.from(client.clientMetadata(clientId(SLOW_PATH))).toFuture();
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                while (requests.isEmpty()) {
+                    Thread.sleep(10);
+                }
+            });
+            for (InvalidClientMetadataException e : List.of(
+                assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId())).block()),
+                assertThrows(InvalidClientMetadataException.class, () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId())))) {
+                assertEquals(Reason.UNREACHABLE, e.getReason());
+            }
+            assertEquals(clientId(SLOW_PATH), slow.get(10, TimeUnit.SECONDS).clientId());
+            assertEquals(1, requests.size(), requests::toString);
+        }
+    }
+
+    /**
+     * Concurrent fetches of documents of the same host get their own documents.
+     */
+    @Test
+    void concurrentFetchesOfTheSameHost() {
+        try (ApplicationContext ctx = run("none")) {
+            ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
+            List<String> clientIds = Flux.range(0, 20)
+                .map(i -> clientId(i % 4 == 0 ? SLOW_PATH : PATH + "/" + (i % 3)))
+                .flatMap(clientId -> Mono.from(client.clientMetadata(clientId)).map(ClientMetadata::clientId).map(id -> id.equals(clientId) ? "ok" : id))
+                .collectList().block(Duration.ofSeconds(20));
+            assertEquals(Collections.nCopies(20, "ok"), clientIds);
+            assertNothingIsExpected(ctx);
         }
     }
 
@@ -222,6 +278,9 @@ class ClientMetadataClientFiltersTest {
                     yield chain.proceed(credentials(request));
                 }
                 case "proceed-twice" -> Flux.from(chain.proceed(request)).flatMap(_ -> chain.proceed(credentials(request)));
+                case "replace-with-slow-path" -> PATH.equals(uri.getPath())
+                    ? chain.proceed(HttpRequest.GET(uri.resolve(SLOW_PATH)))
+                    : chain.proceed(request);
                 case "replace-path" -> chain.proceed(HttpRequest.GET(uri + "/other"));
                 case "replace-query" -> chain.proceed(HttpRequest.GET(uri + "?a=b"));
                 case "replace-host" -> chain.proceed(HttpRequest.GET(uri.toString().replace("127.0.0.1", "localhost")));

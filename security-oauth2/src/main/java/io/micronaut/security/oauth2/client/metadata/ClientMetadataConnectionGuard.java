@@ -48,8 +48,8 @@ import java.nio.channels.ClosedChannelException;
  * checks what is about to be written, whatever the filters of the application did to the request or sent instead of it.
  *
  * <p>A connection is only made to the host and port of a request in flight ({@link ClientMetadataRequests}), through
- * {@link ClientMetadataAddressResolverGroup}. On it, only a {@code GET} request for the validated URL of a request in
- * flight, without a body, is sent. Its headers are replaced by those of this client. Anything else closes the connection.</p>
+ * {@link ClientMetadataAddressResolverGroup}. On it, only a {@code GET} request for the validated URL of the request in
+ * flight which is sent on that connection, without a body, is sent. Its headers are replaced by those of this client. Anything else closes the connection.</p>
  *
  * <p>It recognizes these connections by their {@link UnguardedAddressResolverGroup}, which only the configuration of that
  * client names. That resolver fails, so nothing is sent if this guard is not applied.</p>
@@ -174,7 +174,7 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
                 return null;
             }
             boolean secure = ctx.pipeline().get(SslHandler.class) != null;
-            return requests.find(secure, remote.getHostString(), remote.getPort(), request.uri());
+            return requests.find(ctx.channel(), secure, remote.getHostString(), remote.getPort(), request.uri());
         }
 
         private static void replaceHeaders(FullHttpRequest request, URI url) {
