@@ -1,6 +1,5 @@
 package io.micronaut.security.oauth2.client;
 
-import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MutableHttpRequest;
@@ -9,14 +8,15 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ClientPasswordTest {
 
@@ -70,15 +70,6 @@ class ClientPasswordTest {
         assertNotNull(clientPassword);
         assertEquals("my%3Aclient", clientPassword.clientId());
         assertEquals("a%2Bb", clientPassword.clientSecret());
-    }
-
-    @Test
-    void isIntrospected() {
-        BeanIntrospection<ClientPassword> introspection = assertDoesNotThrow(() -> BeanIntrospection.getIntrospection(ClientPassword.class));
-
-        assertEquals(2, introspection.getBeanProperties().size());
-        assertTrue(introspection.getProperty("clientId").isPresent());
-        assertTrue(introspection.getProperty("clientSecret").isPresent());
     }
 
     @Test
@@ -178,10 +169,20 @@ class ClientPasswordTest {
     }
 
     @Test
-    void authorizationHeaderTakesPrecedenceOverBody() {
+    void rejectsRequestWhichUsesBothAuthenticationMethods() {
         Map<String, Object> body = new HashMap<>();
-        body.put("client_id", "other-client");
-        body.put("client_secret", "other-secret");
+        body.put("client_id", CLIENT_ID);
+        body.put("client_secret", CLIENT_SECRET);
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", body)
+            .header(HttpHeaders.AUTHORIZATION, basic(CLIENT_ID + ":" + CLIENT_SECRET));
+
+        assertNull(ClientPassword.of(request));
+    }
+
+    @Test
+    void acceptsBasicCredentialsWithAClientIdInTheBody() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("client_id", CLIENT_ID);
         MutableHttpRequest<?> request = HttpRequest.POST("/token", body)
             .header(HttpHeaders.AUTHORIZATION, basic(CLIENT_ID + ":" + CLIENT_SECRET));
 
@@ -190,6 +191,64 @@ class ClientPasswordTest {
         assertNotNull(clientPassword);
         assertEquals(CLIENT_ID, clientPassword.clientId());
         assertEquals(CLIENT_SECRET, clientPassword.clientSecret());
+    }
+
+    @Test
+    void doesNotFallBackToTheBodyIfTheBasicCredentialsAreInvalid() {
+        for (String authorization : new String[] {"Basic !!!", "Basic", "basic " + encode(CLIENT_ID), basic(CLIENT_ID + ":")}) {
+            Map<String, Object> body = new HashMap<>();
+            body.put("client_id", CLIENT_ID);
+            body.put("client_secret", CLIENT_SECRET);
+            MutableHttpRequest<?> request = HttpRequest.POST("/token", body)
+                .header(HttpHeaders.AUTHORIZATION, authorization);
+
+            assertNull(ClientPassword.of(request), authorization);
+        }
+    }
+
+    @Test
+    void readsClientPasswordFromRequestBodyIfTheAuthorizationHeaderUsesAnotherScheme() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("client_id", CLIENT_ID);
+        body.put("client_secret", CLIENT_SECRET);
+        MutableHttpRequest<?> request = HttpRequest.POST("/token", body)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer abc");
+
+        assertEquals(new ClientPassword(CLIENT_ID, CLIENT_SECRET), ClientPassword.of(request));
+    }
+
+    @Test
+    void returnsNullForBodyParametersWhichAreNotStrings() {
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID, "client_secret", List.of(CLIENT_SECRET))));
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID, "client_secret", 123)));
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", List.of(CLIENT_ID), "client_secret", CLIENT_SECRET)));
+    }
+
+    @Test
+    void returnsNullForBlankBodyParameters() {
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID, "client_secret", "")));
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", CLIENT_ID, "client_secret", "  ")));
+        assertNull(ClientPassword.of(Map.<String, Object>of("client_id", " ", "client_secret", CLIENT_SECRET)));
+    }
+
+    @Test
+    void constructorRejectsBlankValues() {
+        assertThrows(IllegalArgumentException.class, () -> new ClientPassword(null, CLIENT_SECRET));
+        assertThrows(IllegalArgumentException.class, () -> new ClientPassword(" ", CLIENT_SECRET));
+        assertThrows(IllegalArgumentException.class, () -> new ClientPassword(CLIENT_ID, null));
+        assertThrows(IllegalArgumentException.class, () -> new ClientPassword(CLIENT_ID, ""));
+    }
+
+    @Test
+    void equalsAndHashCode() {
+        ClientPassword clientPassword = new ClientPassword(CLIENT_ID, CLIENT_SECRET);
+
+        assertEquals(new ClientPassword(CLIENT_ID, CLIENT_SECRET), clientPassword);
+        assertEquals(new ClientPassword(CLIENT_ID, CLIENT_SECRET).hashCode(), clientPassword.hashCode());
+        assertNotEquals(new ClientPassword(CLIENT_ID, "other-secret"), clientPassword);
+        assertNotEquals(new ClientPassword("other-client", CLIENT_SECRET), clientPassword);
+        assertNotEquals(clientPassword, null);
+        assertNotEquals(clientPassword, CLIENT_ID);
     }
 
     @Test
