@@ -657,12 +657,33 @@ class ClientMetadataSsrfTest {
         assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=false, allow-loopback=true"), warnings(false, false, true));
     }
 
+    /**
+     * allow-root-path relaxes no protection against server-side request forgery: it is not warned about, alone or with the
+     * settings which do.
+     */
+    @Test
+    void doesNotWarnAboutTheRootPath() {
+        Map<String, Object> rootPath = Map.of(PREFIX + "allow-root-path", true);
+        String prefix = "Protections of the client metadata requests against server-side request forgery are switched off: ";
+        assertEquals(List.of(), warnings(false, false, false, rootPath));
+        assertEquals(List.of(prefix + "allow-http=true, allow-custom-ports=false, allow-loopback=false"), warnings(true, false, false, rootPath));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=true, allow-loopback=false"), warnings(false, true, false, rootPath));
+        assertEquals(List.of(prefix + "allow-http=false, allow-custom-ports=false, allow-loopback=true"), warnings(false, false, true, rootPath));
+        assertEquals(List.of(prefix + "allow-http=true, allow-custom-ports=true, allow-loopback=true"), warnings(true, true, true, rootPath));
+    }
+
     private List<String> warnings(boolean http, boolean ports, boolean loopback) {
+        return warnings(http, ports, loopback, Map.of());
+    }
+
+    private List<String> warnings(boolean http, boolean ports, boolean loopback, Map<String, Object> other) {
         Logger logger = (Logger) LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
-        try (ApplicationContext ctx = run(http, ports, loopback, Map.of("micronaut.http.client.ssl.insecure-trust-all-certificates", true))) {
+        Map<String, Object> config = new HashMap<>(other);
+        config.put("micronaut.http.client.ssl.insecure-trust-all-certificates", true);
+        try (ApplicationContext ctx = run(http, ports, loopback, config)) {
             ctx.getBean(ReactiveClientMetadataHttpClient.class);
         } finally {
             logger.detachAppender(appender);

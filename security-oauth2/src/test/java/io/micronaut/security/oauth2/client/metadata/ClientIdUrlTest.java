@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.net.URI;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ClientIdUrlTest {
 
     private static final String PORT = "The client identifier URL has a port which is not allowed";
+    private static final String PATH_REQUIRED = "The client identifier URL has no path; it must have at least the path /";
     private static final String NO_PATH = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
 
     @ParameterizedTest
@@ -81,9 +83,7 @@ class ClientIdUrlTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://app.example.com", "https://app.example.com:443", "https://app.example.com?a=b", "https://app.example.com#f"})
     void rejectsAnEmptyPathAlsoWhenTheRootPathIsAllowed(String clientId) {
-        String expected = clientId.endsWith("#f")
-            ? "The client identifier URL must not contain a fragment"
-            : "The client identifier URL has no path; it must have at least the path /";
+        String expected = clientId.endsWith("#f") ? "The client identifier URL must not contain a fragment" : PATH_REQUIRED;
         assertEquals(expected, validateWithRootPath(clientId, false, false));
         assertEquals(expected, validateWithRootPath(clientId, true, true));
     }
@@ -95,10 +95,11 @@ class ClientIdUrlTest {
     @ParameterizedTest
     @MethodSource("invalidClientIdentifiers")
     void theRootPathSettingChangesNoOtherRule(String clientId, String expectedMessage) {
-        if (clientId.equals("https://example.org/")) {
+        String path = expectedMessage.equals(NO_PATH) ? URI.create(clientId).getPath() : null;
+        if ("/".equals(path)) {
             assertNull(validateWithRootPath(clientId, false, false));
-        } else if (expectedMessage.equals(NO_PATH)) {
-            assertEquals("The client identifier URL has no path; it must have at least the path /", validateWithRootPath(clientId, false, false));
+        } else if (path != null) {
+            assertEquals(PATH_REQUIRED, validateWithRootPath(clientId, false, false));
         } else {
             assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
         }

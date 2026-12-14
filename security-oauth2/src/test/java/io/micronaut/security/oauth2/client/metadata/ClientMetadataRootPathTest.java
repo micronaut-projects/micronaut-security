@@ -1,9 +1,5 @@
 package io.micronaut.security.oauth2.client.metadata;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
@@ -19,9 +15,6 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
@@ -92,32 +85,16 @@ class ClientMetadataRootPathTest {
     }
 
     /**
-     * Unlike the settings which relax a protection against server-side request forgery.
+     * The URLs are valid with allow-root-path, so the rejection comes from the address check: no connection is made.
      */
     @Test
-    void logsNoWarning() {
-        Logger logger = (Logger) LoggerFactory.getLogger(DefaultReactiveClientMetadataHttpClient.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
+    void forbiddenAddressesStayForbidden() {
         try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.security.oauth2.client-metadata.allow-root-path", true))) {
-            ctx.getBean(ReactiveClientMetadataHttpClient.class);
-        } finally {
-            logger.detachAppender(appender);
-        }
-        assertEquals(List.of(), appender.list.stream().filter(event -> event.getLevel() == Level.WARN).toList());
-    }
-
-    /**
-     * The address checks still apply: these addresses are never connected to.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"https://127.0.0.1/", "https://[::1]/", "https://10.0.0.1/", "https://169.254.169.254/", "https://localhost/"})
-    void forbiddenAddressesStayForbidden(String clientId) {
-        try (ApplicationContext ctx = ApplicationContext.run(Map.of("micronaut.security.oauth2.client-metadata.allow-root-path", true))) {
-            InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
-                () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId));
-            assertEquals(Reason.UNREACHABLE, e.getReason());
+            ClientMetadataHttpClient client = ctx.getBean(ClientMetadataHttpClient.class);
+            for (String clientId : List.of("https://127.0.0.1/", "https://[::1]/", "https://10.0.0.1/", "https://169.254.169.254/", "https://[fd00::1]/")) {
+                InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class, () -> client.clientMetadata(clientId));
+                assertEquals(Reason.UNREACHABLE, e.getReason(), clientId);
+            }
         }
     }
 

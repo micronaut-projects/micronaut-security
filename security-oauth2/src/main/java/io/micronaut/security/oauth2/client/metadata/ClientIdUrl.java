@@ -41,8 +41,8 @@ final class ClientIdUrl {
     private static final int HTTPS_PORT = 443;
     private static final int HTTP_PORT = 80;
     private static final int MAX_PORT = 65535;
-    private static final String NO_PATH = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
-    private static final String EMPTY_PATH = "The client identifier URL has no path; it must have at least the path /";
+    private static final String PATH_OTHER_THAN_ROOT_REQUIRED = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
+    private static final String PATH_REQUIRED = "The client identifier URL has no path; it must have at least the path /";
 
     private ClientIdUrl() {
     }
@@ -94,10 +94,10 @@ final class ClientIdUrl {
             return "The client identifier URL must not contain a fragment";
         }
         if (StringUtils.isEmpty(uri.getPath())) {
-            return allowRootPath ? EMPTY_PATH : NO_PATH;
+            return allowRootPath ? PATH_REQUIRED : PATH_OTHER_THAN_ROOT_REQUIRED;
         }
         if (!allowRootPath && uri.getPath().equals("/")) {
-            return NO_PATH;
+            return PATH_OTHER_THAN_ROOT_REQUIRED;
         }
         if (hasDotSegment(uri.getPath())) {
             return "The client identifier URL must not contain '.' or '..' path segments";
