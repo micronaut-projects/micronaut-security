@@ -18,13 +18,9 @@ package io.micronaut.security.oauth2.endpoint.authorization.pkce;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
-import org.jspecify.annotations.Nullable;
-
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
- * {@link CodeChallengeVerifier} for the {@code plain} code challenge method: {@code code_verifier == code_challenge}.
+ * {@link CodeChallengeMethod} for the {@code plain} code challenge method: {@code code_challenge == code_verifier}.
  * The {@code plain} method gives no protection against a code challenge seen in transit, so the authorization server
  * only accepts it when {@code plain} is listed in
  * {@link io.micronaut.security.oauth2.metadata.OauthAuthorizationServerControllerConfiguration#getCodeChallengeMethodsSupported()}.
@@ -32,19 +28,17 @@ import java.security.MessageDigest;
  *
  * @author Sergio del Amo
  * @since 5.6.0
- * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.6">RFC 7636 Section 4.6</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.2">RFC 7636 Section 4.2</a>
  * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-7.2">RFC 7636 Section 7.2: Protection against Eavesdroppers</a>
  */
 @Named(PlainPkceGenerator.CODE_CHALLENGE_METHOD_PLAIN)
 @Singleton
-public class PlainCodeChallengeVerifier implements CodeChallengeVerifier {
+public class PlainCodeChallengeMethod implements CodeChallengeMethod {
 
     @Override
-    public boolean verify(@Nullable String codeVerifier, @NonNull String codeChallenge) {
-        if (!CodeChallengeVerifier.isWellFormed(codeVerifier)) {
-            return false;
-        }
-        return MessageDigest.isEqual(codeVerifier.getBytes(StandardCharsets.UTF_8), codeChallenge.getBytes(StandardCharsets.UTF_8));
+    @NonNull
+    public String codeChallenge(@NonNull String codeVerifier) {
+        return codeVerifier;
     }
 
     @Override

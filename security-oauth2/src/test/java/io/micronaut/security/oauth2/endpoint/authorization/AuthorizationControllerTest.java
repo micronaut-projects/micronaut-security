@@ -1,5 +1,8 @@
 package io.micronaut.security.oauth2.endpoint.authorization;
 
+import io.micronaut.context.exceptions.BeanInstantiationException;
+import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.security.oauth2.endpoint.authorization.server.AuthorizationRequestValidator;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
@@ -51,6 +54,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -68,6 +72,7 @@ class AuthorizationControllerTest {
     private static final String OTHER_REDIRECT_URI = "https://client.example.com/cb2";
     private static final String SINGLE_REDIRECT_CLIENT_ID = "single-redirect-client";
     private static final String SINGLE_REDIRECT_URI = "https://other.example.com/cb?tenant=a";
+    private static final String CODE_CHALLENGE_METHODS_SUPPORTED = "micronaut.security.endpoints.oauth.server.code-challenge-methods-supported";
     private static final String CODE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
     private static final String USERNAME = "sherlock";
     private static final String PASSWORD = "test-fixture-not-a-secret";
@@ -252,6 +257,8 @@ class AuthorizationControllerTest {
             Arguments.of(query(with(validParameters(), "code_challenge", null)), "invalid_request"),
             Arguments.of(query(with(validParameters(), "code_challenge", "too-short")), "invalid_request"),
             Arguments.of(query(with(validParameters(), "code_challenge", CODE_CHALLENGE.substring(1) + "!")), "invalid_request"),
+            Arguments.of(query(with(validParameters(), "code_challenge", CODE_CHALLENGE + "a")), "invalid_request"), // a S256 code challenge has 43 characters
+            Arguments.of(query(with(validParameters(), "code_challenge", CODE_CHALLENGE.substring(1) + ".")), "invalid_request"), // '.' is not base64url
             Arguments.of(query(with(validParameters(), "code_challenge_method", null)), "invalid_request"), // defaults to plain, which is not supported
             Arguments.of(query(with(validParameters(), "code_challenge_method", "plain")), "invalid_request"),
             Arguments.of(query(with(validParameters(), "code_challenge_method", "s256")), "invalid_request"),
@@ -379,6 +386,35 @@ class AuthorizationControllerTest {
             // and a code challenge that is sent is still validated
             parameters.put("code_challenge", "too-short");
             assertEquals("invalid_request", query(location(authorize(httpClient, "/authorize", query(parameters)))).get("error"));
+        }
+    }
+
+    @Test
+    void pkceRequiredWithoutACodeChallengeMethodIsAConfigurationError() {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("spec.name", SPEC_NAME,
+            "test.store", StringUtils.TRUE,
+            ENABLED, StringUtils.TRUE,
+            CODE_CHALLENGE_METHODS_SUPPORTED, List.of()))) {
+            BeanInstantiationException e = assertThrows(BeanInstantiationException.class, () -> context.getBean(AuthorizationRequestValidator.class));
+            ConfigurationException cause = assertInstanceOf(ConfigurationException.class, e.getCause());
+            assertTrue(cause.getMessage().contains("pkce-required"));
+            assertTrue(cause.getMessage().contains("code-challenge-methods-supported"));
+        }
+    }
+
+    @Test
+    void codeChallengeIsRejectedWhenNoCodeChallengeMethodIsSupported() {
+        try (EmbeddedServer embeddedServer = startServer(Map.of("test.consent", StringUtils.TRUE,
+            "micronaut.security.endpoints.oauth.authorization.pkce-required", StringUtils.FALSE,
+            CODE_CHALLENGE_METHODS_SUPPORTED, List.of()))) {
+            BlockingHttpClient httpClient = client(embeddedServer);
+
+            assertEquals("invalid_request", query(location(authorize(httpClient, validParameters()))).get("error"));
+
+            Map<String, String> parameters = validParameters();
+            parameters.remove("code_challenge");
+            parameters.remove("code_challenge_method");
+            assertNotNull(query(location(authorize(httpClient, parameters))).get("code"));
         }
     }
 

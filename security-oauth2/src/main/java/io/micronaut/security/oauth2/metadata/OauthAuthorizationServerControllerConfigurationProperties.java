@@ -132,7 +132,7 @@ public class OauthAuthorizationServerControllerConfigurationProperties extends C
     }
 
     /**
-     * The PKCE code challenge methods that this authorization server accepts, published as the {@code code_challenge_methods_supported} metadata value. Supported values are {@code S256} and {@code plain}. Default value ({@code S256}). Only add {@code plain} for clients that cannot use {@code S256}. An empty list disables PKCE.
+     * The PKCE code challenge methods that this authorization server accepts, published as the {@code code_challenge_methods_supported} metadata value. Supported values are {@code S256} and {@code plain}. Default value ({@code S256}). Only add {@code plain} for clients that cannot use {@code S256}. With an empty list the authorization server accepts no code challenge, which is a configuration error unless the authorization endpoint does not require PKCE.
      *
      * @param codeChallengeMethodsSupported The supported code challenge methods
      */

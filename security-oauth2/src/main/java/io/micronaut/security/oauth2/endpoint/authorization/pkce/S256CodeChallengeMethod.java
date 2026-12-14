@@ -19,31 +19,24 @@ import io.micronaut.context.annotation.Requires;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
-import org.jspecify.annotations.Nullable;
-
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
- * {@link CodeChallengeVerifier} for the {@code S256} code challenge method:
- * {@code BASE64URL-ENCODE(SHA256(ASCII(code_verifier))) == code_challenge}.
+ * {@link CodeChallengeMethod} for the {@code S256} code challenge method:
+ * {@code code_challenge == BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))}.
  *
  * @author Sergio del Amo
  * @since 5.6.0
- * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.6">RFC 7636 Section 4.6</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.2">RFC 7636 Section 4.2</a>
  */
 @Named(S256PkceGenerator.CODE_CHALLENGE_METHOD_S256)
 @Singleton
 @Requires(condition = Sha256Condition.class)
-public class S256CodeChallengeVerifier implements CodeChallengeVerifier {
+public class S256CodeChallengeMethod implements CodeChallengeMethod {
 
     @Override
-    public boolean verify(@Nullable String codeVerifier, @NonNull String codeChallenge) {
-        if (!CodeChallengeVerifier.isWellFormed(codeVerifier)) {
-            return false;
-        }
-        String expected = S256PkceGenerator.hash(codeVerifier);
-        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), codeChallenge.getBytes(StandardCharsets.UTF_8));
+    @NonNull
+    public String codeChallenge(@NonNull String codeVerifier) {
+        return S256PkceGenerator.hash(codeVerifier);
     }
 
     @Override

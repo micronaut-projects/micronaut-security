@@ -10,6 +10,10 @@ The issuer, the supported scopes and the supported PKCE code challenge methods a
 
 include::{includedir}configurationProperties/io.micronaut.security.oauth2.metadata.OauthAuthorizationServerControllerConfigurationProperties.adoc[]
 
+PKCE is required by default and only the `S256` code challenge method is accepted. To accept authorization requests without a code challenge, set `micronaut.security.endpoints.oauth.authorization.pkce-required` to `false`. Requiring PKCE while `code-challenge-methods-supported` is empty is a configuration error. To support another code challenge method, provide a bean of type api:security.oauth2.endpoint.authorization.pkce.CodeChallengeMethod[] and add its name to `code-challenge-methods-supported`.
+
+When your token endpoint redeems an authorization code, verify the `code_verifier` of the token request with api:security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier[], passing the code challenge and the code challenge method stored with the code.
+
 == Beans your application provides
 
 The endpoint is only exposed if your application provides beans of these types:

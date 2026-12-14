@@ -54,9 +54,9 @@ public interface OauthAuthorizationServerControllerConfiguration extends Control
     /**
      * The Proof Key for Code Exchange (PKCE) code challenge methods that this authorization server accepts, published
      * as the {@code code_challenge_methods_supported} metadata value. Each method needs a
-     * {@link io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier} bean of the same name.
+     * {@link io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeMethod} bean of the same name.
      *
-     * @return The supported code challenge methods. An empty list means the authorization server does not support PKCE.
+     * @return The supported code challenge methods. An empty list means the authorization server accepts no code challenge.
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc8414#section-2">RFC 8414 Section 2</a>
      * @see <a href="https://www.rfc-editor.org/rfc/rfc7636#section-4.2">RFC 7636 Section 4.2</a>
      */

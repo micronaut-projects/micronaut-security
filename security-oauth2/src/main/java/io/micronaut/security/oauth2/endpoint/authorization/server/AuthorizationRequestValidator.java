@@ -18,17 +18,19 @@ package io.micronaut.security.oauth2.endpoint.authorization.server;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
+import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.http.HttpParameters;
 import io.micronaut.security.oauth2.client.OauthApplication;
 import io.micronaut.security.oauth2.client.OauthApplicationProvider;
 import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfiguration;
+import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfigurationProperties;
 import io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier;
-import io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifierResolver;
 import io.micronaut.security.oauth2.endpoint.authorization.pkce.PlainPkceGenerator;
 import io.micronaut.security.oauth2.endpoint.authorization.request.ResponseType;
 import io.micronaut.security.oauth2.endpoint.authorization.response.AuthorizationErrorCode;
 import io.micronaut.security.oauth2.metadata.OauthAuthorizationServerControllerConfiguration;
+import io.micronaut.security.oauth2.metadata.OauthAuthorizationServerControllerConfigurationProperties;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -68,20 +70,25 @@ public final class AuthorizationRequestValidator {
 
     private final OauthApplicationProvider applicationProvider;
     private final RedirectUriValidator redirectUriValidator;
-    private final CodeChallengeVerifierResolver codeChallengeVerifierResolver;
+    private final CodeChallengeVerifier codeChallengeVerifier;
     private final AuthorizationControllerConfiguration authorizationControllerConfiguration;
     private final OauthAuthorizationServerControllerConfiguration authorizationServerConfiguration;
 
     AuthorizationRequestValidator(OauthApplicationProvider applicationProvider,
                                   RedirectUriValidator redirectUriValidator,
-                                  CodeChallengeVerifierResolver codeChallengeVerifierResolver,
+                                  CodeChallengeVerifier codeChallengeVerifier,
                                   AuthorizationControllerConfiguration authorizationControllerConfiguration,
                                   OauthAuthorizationServerControllerConfiguration authorizationServerConfiguration) {
         this.applicationProvider = applicationProvider;
         this.redirectUriValidator = redirectUriValidator;
-        this.codeChallengeVerifierResolver = codeChallengeVerifierResolver;
+        this.codeChallengeVerifier = codeChallengeVerifier;
         this.authorizationControllerConfiguration = authorizationControllerConfiguration;
         this.authorizationServerConfiguration = authorizationServerConfiguration;
+        if (authorizationControllerConfiguration.isPkceRequired() && codeChallengeVerifier.getCodeChallengeMethodsSupported().isEmpty()) {
+            throw new ConfigurationException("PKCE is required but the authorization server supports no code challenge method. Set "
+                + OauthAuthorizationServerControllerConfigurationProperties.PREFIX + ".code-challenge-methods-supported or set "
+                + AuthorizationControllerConfigurationProperties.PREFIX + ".pkce-required to false");
+        }
     }
 
     /**
@@ -129,21 +136,20 @@ public final class AuthorizationRequestValidator {
         String codeChallenge = parameters.get(PARAM_CODE_CHALLENGE);
         String codeChallengeMethod = null;
         if (codeChallenge == null) {
-            if (isPkceRequired()) {
+            if (authorizationControllerConfiguration.isPkceRequired()) {
                 return new Result.InvalidRedirect(resolvedRedirectUri, state, AuthorizationErrorCode.INVALID_REQUEST, "code_challenge is required");
             }
             if (parameters.get(PARAM_CODE_CHALLENGE_METHOD) != null) {
                 return new Result.InvalidRedirect(resolvedRedirectUri, state, AuthorizationErrorCode.INVALID_REQUEST, "code_challenge_method requires code_challenge");
             }
         } else {
-            // a code challenge has the same length and characters as a code verifier
-            if (!CodeChallengeVerifier.isWellFormed(codeChallenge)) {
-                return new Result.InvalidRedirect(resolvedRedirectUri, state, AuthorizationErrorCode.INVALID_REQUEST, "code_challenge is malformed");
-            }
             String method = parameters.get(PARAM_CODE_CHALLENGE_METHOD);
             codeChallengeMethod = method == null ? PlainPkceGenerator.CODE_CHALLENGE_METHOD_PLAIN : method;
-            if (codeChallengeVerifierResolver.find(codeChallengeMethod) == null) {
+            if (!codeChallengeVerifier.isSupported(codeChallengeMethod)) {
                 return new Result.InvalidRedirect(resolvedRedirectUri, state, AuthorizationErrorCode.INVALID_REQUEST, "code_challenge_method is not supported");
+            }
+            if (!CodeChallengeVerifier.isWellFormedCodeChallenge(codeChallenge, codeChallengeMethod)) {
+                return new Result.InvalidRedirect(resolvedRedirectUri, state, AuthorizationErrorCode.INVALID_REQUEST, "code_challenge is malformed");
             }
         }
         List<String> resources = parameters.getAll(PARAM_RESOURCE);
@@ -160,11 +166,6 @@ public final class AuthorizationRequestValidator {
             codeChallenge,
             codeChallengeMethod,
             resources));
-    }
-
-    private boolean isPkceRequired() {
-        return authorizationControllerConfiguration.isPkceRequired()
-            && !codeChallengeVerifierResolver.getCodeChallengeMethodsSupported().isEmpty();
     }
 
     private static boolean isRepeated(HttpParameters parameters, String name) {

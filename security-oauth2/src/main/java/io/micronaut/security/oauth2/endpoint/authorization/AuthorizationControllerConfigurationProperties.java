@@ -119,7 +119,7 @@ public class AuthorizationControllerConfigurationProperties extends ControllerCo
     }
 
     /**
-     * Whether an authorization request must include a PKCE code challenge. It has no effect if the authorization server supports no code challenge method. Default value ({@value #DEFAULT_PKCE_REQUIRED}).
+     * Whether an authorization request must include a PKCE code challenge. If it is required, the authorization server must support at least one code challenge method. Default value ({@value #DEFAULT_PKCE_REQUIRED}).
      *
      * @param pkceRequired True if a code challenge is required
      */

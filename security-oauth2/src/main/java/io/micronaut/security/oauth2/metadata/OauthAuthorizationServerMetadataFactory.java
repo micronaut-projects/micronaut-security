@@ -20,7 +20,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfiguration;
-import io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifierResolver;
+import io.micronaut.security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier;
 import io.micronaut.security.oauth2.endpoint.authorization.request.ResponseType;
 import io.micronaut.security.oauth2.endpoint.token.TokenControllerConfiguration;
 import io.micronaut.security.oauth2.grants.GrantType;
@@ -42,7 +42,7 @@ final class OauthAuthorizationServerMetadataFactory {
                                                                  AuthorizationControllerConfiguration authorizationControllerConfiguration,
                                                                  TokenControllerConfiguration tokenControllerConfiguration,
                                                                  OauthAuthorizationServerControllerConfiguration oauthAuthorizationServerControllerConfiguration,
-                                                                 CodeChallengeVerifierResolver codeChallengeVerifierResolver) {
+                                                                 CodeChallengeVerifier codeChallengeVerifier) {
         Set<String> grantTypes = handlers.values().stream().map(ReactiveGrantTypeHandler::getGrantType).collect(Collectors.toSet());
         OauthAuthorizationServerMetadata.Builder builder = OauthAuthorizationServerMetadata.builder();
         String issuer = oauthAuthorizationServerControllerConfiguration.getIssuer();
@@ -68,17 +68,17 @@ final class OauthAuthorizationServerMetadataFactory {
             builder.grantTypesSupported(new ArrayList<>(grantTypes));
         }
         populateResponseTypesSupported(grantTypes, builder);
-        populateCodeChallengeMethodsSupported(grantTypes, codeChallengeVerifierResolver, builder);
+        populateCodeChallengeMethodsSupported(grantTypes, codeChallengeVerifier, builder);
         return builder.build();
     }
 
     private static void populateCodeChallengeMethodsSupported(Set<String> grantTypes,
-                                                              CodeChallengeVerifierResolver codeChallengeVerifierResolver,
+                                                              CodeChallengeVerifier codeChallengeVerifier,
                                                               OauthAuthorizationServerMetadata.Builder builder) {
         if (!grantTypes.contains(GrantType.AUTHORIZATION_CODE.toString())) {
             return;
         }
-        List<String> codeChallengeMethodsSupported = codeChallengeVerifierResolver.getCodeChallengeMethodsSupported();
+        List<String> codeChallengeMethodsSupported = codeChallengeVerifier.getCodeChallengeMethodsSupported();
         if (CollectionUtils.isNotEmpty(codeChallengeMethodsSupported)) {
             builder.codeChallengeMethodsSupported(codeChallengeMethodsSupported);
         }

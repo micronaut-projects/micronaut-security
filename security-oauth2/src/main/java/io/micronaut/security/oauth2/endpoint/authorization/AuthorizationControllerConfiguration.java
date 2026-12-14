@@ -36,7 +36,7 @@ public interface AuthorizationControllerConfiguration extends ControllerConfigur
     Duration getCodeExpiration();
 
     /**
-     * @return Whether an authorization request must include a PKCE code challenge. It has no effect if the authorization server supports no code challenge method.
+     * @return Whether an authorization request must include a PKCE code challenge. If it is required, the authorization server must support at least one code challenge method.
      * @see <a href="https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1">RFC 9700 Section 2.1.1: Authorization Code Grant</a>
      */
     boolean isPkceRequired();
