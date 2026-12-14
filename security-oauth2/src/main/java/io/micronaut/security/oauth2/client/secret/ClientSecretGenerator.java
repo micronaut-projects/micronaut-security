@@ -18,6 +18,10 @@ package io.micronaut.security.oauth2.client.secret;
 /**
  * Generates OAuth 2.0 client secrets.
  *
+ * <p>Implementations must generate secrets with a cryptographically secure random number generator and at least
+ * 256 bits of entropy. Client secrets are typically stored as a fast, unsalted hash such as SHA-256, which is only
+ * safe if the secret cannot be guessed. Do not return UUIDs, timestamps, or other low-entropy or predictable values.</p>
+ *
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc6749#section-2.3.1">RFC 6749 - Client Password</a>
  * @author Sergio del Amo
  * @since 5.6.0
