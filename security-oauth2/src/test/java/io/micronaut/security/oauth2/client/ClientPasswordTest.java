@@ -33,6 +33,46 @@ class ClientPasswordTest {
     }
 
     @Test
+    void formDecodesTheClientIdAndTheClientSecretOfBasicCredentials() {
+        // client id "my:client", client secret "a+b c%d&e"
+        ClientPassword clientPassword = ClientPassword.of(basic("my%3Aclient:a%2Bb+c%25d%26e"));
+
+        assertNotNull(clientPassword);
+        assertEquals("my:client", clientPassword.clientId());
+        assertEquals("a+b c%d&e", clientPassword.clientSecret());
+    }
+
+    @Test
+    void splitsBasicCredentialsAtTheFirstColonBeforeFormDecoding() {
+        ClientPassword clientPassword = ClientPassword.of(basic(CLIENT_ID + ":a%3Ab:c"));
+
+        assertNotNull(clientPassword);
+        assertEquals(CLIENT_ID, clientPassword.clientId());
+        assertEquals("a:b:c", clientPassword.clientSecret());
+    }
+
+    @Test
+    void rejectsBasicCredentialsWhichAreNotValidlyFormEncoded() {
+        assertNull(ClientPassword.of(basic(CLIENT_ID + ":100%")));
+        assertNull(ClientPassword.of(basic("%zz:" + CLIENT_SECRET)));
+    }
+
+    @Test
+    void rejectsBasicCredentialsWhichAreBlankAfterFormDecoding() {
+        assertNull(ClientPassword.of(basic(CLIENT_ID + ":+")));
+        assertNull(ClientPassword.of(basic("%20:" + CLIENT_SECRET)));
+    }
+
+    @Test
+    void doesNotFormDecodeTheClientPasswordOfTheRequestBody() {
+        ClientPassword clientPassword = ClientPassword.of(Map.of("client_id", "my%3Aclient", "client_secret", "a%2Bb"));
+
+        assertNotNull(clientPassword);
+        assertEquals("my%3Aclient", clientPassword.clientId());
+        assertEquals("a%2Bb", clientPassword.clientSecret());
+    }
+
+    @Test
     void isIntrospected() {
         BeanIntrospection<ClientPassword> introspection = assertDoesNotThrow(() -> BeanIntrospection.getIntrospection(ClientPassword.class));
 

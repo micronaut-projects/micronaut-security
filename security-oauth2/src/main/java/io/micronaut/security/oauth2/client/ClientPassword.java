@@ -24,6 +24,8 @@ import io.micronaut.security.authentication.UsernamePasswordCredentials;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static io.micronaut.security.authentication.BasicAuthUtils.parseCredentials;
@@ -98,9 +100,17 @@ public record ClientPassword(String clientId, String clientSecret) {
      * @param credentials Username and password of HTTP Basic authentication
      * @return The client password whose client identifier is the username and whose client secret is the password
      */
-    @NonNull
+    @Nullable
     private static ClientPassword of(@NonNull UsernamePasswordCredentials credentials) {
-        return new ClientPassword(credentials.getUsername(), credentials.getPassword());
+        try {
+            return new ClientPassword(formDecode(credentials.getUsername()), formDecode(credentials.getPassword()));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String formDecode(String value) {
+        return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
 
     /**
