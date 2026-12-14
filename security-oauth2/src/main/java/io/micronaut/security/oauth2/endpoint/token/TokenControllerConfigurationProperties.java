@@ -83,6 +83,11 @@ public class TokenControllerConfigurationProperties extends ControllerConfigurat
         return authMethodsSupported;
     }
 
+    /**
+     * Sets the client authentication methods supported by the token endpoint.
+     *
+     * @param authMethodsSupported Client authentication methods, e.g. {@code client_secret_basic}
+     */
     public void setAuthMethodsSupported(List<String> authMethodsSupported) {
         this.authMethodsSupported = authMethodsSupported;
     }

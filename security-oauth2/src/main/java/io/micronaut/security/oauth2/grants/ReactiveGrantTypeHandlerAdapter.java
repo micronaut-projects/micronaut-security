@@ -23,8 +23,15 @@ import io.micronaut.security.oauth2.client.ClientPassword;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 
+/**
+ * Adapts a {@link GrantTypeHandler} to a {@link ReactiveGrantTypeHandler}.
+ *
+ * @author Sergio del Amo
+ * @since 5.6.0
+ */
 public class ReactiveGrantTypeHandlerAdapter implements ReactiveGrantTypeHandler {
     private final GrantTypeHandler delegate;
+
     public ReactiveGrantTypeHandlerAdapter(GrantTypeHandler delegate) {
         this.delegate = delegate;
     }

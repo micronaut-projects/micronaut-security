@@ -26,8 +26,6 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.cookie.Cookie;
 import io.micronaut.security.oauth2.client.ClientPassword;
-import io.micronaut.security.oauth2.grants.GrantTypeHandler;
-import io.micronaut.security.oauth2.grants.ReactiveGrantTypeHandler;
 import io.micronaut.security.endpoints.TokenRefreshRequest;
 import io.micronaut.security.errors.IssuingAnAccessTokenErrorCode;
 import io.micronaut.security.errors.OauthErrorResponseException;
@@ -43,6 +41,13 @@ import reactor.core.publisher.Mono;
 
 import java.util.Optional;
 
+/**
+ * {@link ReactiveGrantTypeHandler} of the OAuth 2.0 refresh token grant.
+ *
+ * @author Sergio del Amo
+ * @since 5.6.0
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc6749#section-6">RFC 6749 - Refreshing an Access Token</a>
+ */
 @Named(RefreshTokenGrantTypeHandler.GRANT_TYPE_REFRESH_TOKEN_TYPE)
 @Requires(beans = { RefreshTokenPersistence.class, RefreshTokenValidator.class, RefreshTokenCookieConfiguration.class, LoginHandler.class })
 @Singleton
@@ -68,6 +73,12 @@ public class RefreshTokenGrantTypeHandler implements ReactiveGrantTypeHandler {
         return GRANT_TYPE_REFRESH_TOKEN_TYPE;
     }
 
+    /**
+     * Handles a request whose refresh token is sent in a cookie.
+     *
+     * @param request The current request
+     * @return A response with a new access token
+     */
     @SingleResult
     public Publisher<HttpResponse<?>> handle(HttpRequest<?> request) {
         String refreshToken = resolveRefreshToken(null, refreshCookieValue(request, refreshTokenCookieConfiguration));

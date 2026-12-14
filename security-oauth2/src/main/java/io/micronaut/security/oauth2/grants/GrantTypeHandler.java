@@ -22,7 +22,12 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.security.oauth2.client.ClientPassword;
 import org.jspecify.annotations.Nullable;
 
-
+/**
+ * Handles the access token requests of an OAuth 2.0 grant type.
+ *
+ * @author Sergio del Amo
+ * @since 5.6.0
+ */
 public interface GrantTypeHandler extends Named {
     String GRANT_TYPE = "grant_type";
 

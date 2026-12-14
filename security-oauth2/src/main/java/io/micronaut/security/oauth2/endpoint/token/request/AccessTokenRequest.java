@@ -16,18 +16,14 @@
 package io.micronaut.security.oauth2.endpoint.token.request;
 
 import io.micronaut.core.util.StringUtils;
-import io.micronaut.serde.annotation.Serdeable;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.PropertyNamingStrategies;
-import tools.jackson.databind.annotation.JsonNaming;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -67,6 +63,8 @@ public class AccessTokenRequest implements Map<String, Object> {
 
     /**
      * REQUIRED. Value MUST be set to {@code authorization_code}.
+     *
+     * @return Grant type
      */
     @NonNull
     public String grantType() {

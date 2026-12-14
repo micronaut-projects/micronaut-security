@@ -24,6 +24,12 @@ import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import io.micronaut.security.oauth2.client.ClientPassword;
 
+/**
+ * Reactive handler of the access token requests of an OAuth 2.0 grant type.
+ *
+ * @author Sergio del Amo
+ * @since 5.6.0
+ */
 public interface ReactiveGrantTypeHandler extends Named {
 
     @SingleResult

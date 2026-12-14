@@ -17,7 +17,6 @@ package io.micronaut.security.oauth2.metadata;
 
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.util.StringUtils;
-import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.security.annotation.Secured;
@@ -43,6 +42,9 @@ public class OauthAuthorizationServerController {
         this.authorizationServerMetadata = authorizationServerMetadata;
     }
 
+    /**
+     * @return The OAuth 2.0 Authorization Server Metadata document
+     */
     @Get
     public OauthAuthorizationServerMetadata authorizationServerMetadata() {
         return authorizationServerMetadata;

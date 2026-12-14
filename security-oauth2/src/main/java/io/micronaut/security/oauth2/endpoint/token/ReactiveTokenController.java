@@ -101,17 +101,11 @@ public class ReactiveTokenController {
                 clientPassword = ClientPassword.of(body);
             }
         }
-        if (body == null) {
-            // TODO error
-        }
+        // TODO respond with an invalid_request error if the body is null
         AccessTokenRequest accessTokenRequest = new AccessTokenRequest(body);
         String grantType = accessTokenRequest.getGrantType();
-        if (grantType == null) {
-            //TODO answer error
-        }
+        // TODO respond with an invalid_request error if the grant type is null
         ReactiveGrantTypeHandler handler = handlers.get(grantType);
         return handler.handle(request, accessTokenRequest, clientPassword);
     }
-
-
 }
