@@ -3,8 +3,9 @@ You can use ann:security.annotation.RunAs[] to apply an authentication to interc
 snippet::io.micronaut.security.docs.authentication.RunAsService[tags="clazz"]
 
 Micronaut Security builds an api:security.authentication.Authentication[] from ann:security.annotation.RunAs[] and sets it in the current security context for the invocation.
+In every case, the run-as authentication applies only to the annotated method.
 For synchronous methods, Micronaut Security restores the previous authentication when the method returns.
-For asynchronous methods (for example, `CompletionStage` and reactive return types), Micronaut Security restores the previous authentication when the asynchronous result completes.
+For asynchronous methods, see <<runAsAsync,Asynchronous methods>>.
 The annotation does not authenticate the incoming request or permanently replace the caller's identity.
 
 By default, ann:security.annotation.RunAs[] appends the supplied roles and attributes to the current authentication.
@@ -13,6 +14,36 @@ Set `appendRoles` or `appendAttributes` to `false` to replace the current values
 If `name` is omitted or blank and an authentication already exists, Micronaut Security keeps the current user name.
 You can also use `jakarta.annotation.security.RunAs`; Micronaut Security maps it to ann:security.annotation.RunAs[] and uses the Jakarta annotation value as the run-as role.
 
+When both a class and one of its methods are annotated with ann:security.annotation.RunAs[], Micronaut Security uses the method's annotation on its own for that method.
+This also applies when the class is annotated with `jakarta.annotation.security.RunAs`, and when the method is annotated with an annotation that is itself annotated with ann:security.annotation.RunAs[].
+Members the method's annotation does not set do not come from the class's annotation, so repeat the `name`, roles, attributes, `appendRoles` or `appendAttributes` the method needs.
+If the class sets `appendRoles = false` or `appendAttributes = false`, repeat it on the method; otherwise the method keeps the caller's roles or attributes.
+Repeat `name` when the method can be called without an authentication, otherwise calling the method fails with a `ConfigurationException`.
+Methods without their own annotation use the class's annotation.
+
 NOTE: The use of `jakarta.annotation.security.RunAs` requires `io.micronaut.security:micronaut-security-processor` to be in the annotation processor classpath (`annotationProcessor`, `kapt`, `compileOnly`) respectively for Java, Kotlin, Groovy.
 
 One good use case is a bean with api:scheduling.annotation.Scheduled[] methods. Because https://docs.micronaut.io/latest/guide/#scheduling[scheduled tasks] do not run as part of an incoming authenticated request, ann:security.annotation.RunAs[] lets the scheduled job delegate to services that expect an authenticated user.
+
+If a scheduled method without ann:security.annotation.RunAs[] calls an asynchronous ann:security.annotation.RunAs[] method and chains work after the call, for example operators on a returned `Mono` or a `thenApply` on a returned `CompletionStage`, that work runs without an authentication, because the scheduled task has none. Move that work inside the annotated method.
+
+[[runAsAsync]]
+== Asynchronous methods
+
+For asynchronous methods, code the caller chains after the call runs with the caller's authentication, or without an authentication when the caller has none:
+
+* For a method returning a reactive type such as `Publisher`, `Mono` or `Flux`, the method body runs with the run-as authentication. So does the work its publisher does when it is subscribed to, asked for more elements, or cancelled. Operators inside the method also find the run-as authentication in the Reactor context. Elements, errors and completion reach the subscriber with the authentication that was current when the returned publisher was subscribed to, or with no authentication when there was none. Callbacks the caller registers in the Reactor context, such as `doOnDiscard` or `onErrorContinue`, also run with the caller's authentication, even though the method's operators invoke them.
+* For a method returning a `CompletionStage`, the method body and the tasks it submits to executors which propagate the context run with the run-as authentication. Dependent stages the caller chains to the returned stage, such as `thenApply` or `handle`, run with the authentication that was current when the method was called, or with no authentication when there was none. This holds even when another caller registers the dependent, so do not share a returned stage between callers. Cancelling the returned stage, or completing it before the method's stage completes, for example with `orTimeout`, `complete` or `completeExceptionally`, also cancels or completes the method's own stage when that stage is a `CompletableFuture` other than one from `minimalCompletionStage()`, and the callbacks the method attached to its stage then run with the run-as authentication.
+* For a Kotlin `suspend` function, the function body runs with the run-as authentication, including after it suspends when the coroutine runs on a dispatcher, for example under `runBlocking` or on `Dispatchers.Default`. The caller's code after the call runs with the caller's authentication, or without an authentication when the caller had none.
+
+A returned publisher uses the caller's authentication at the time it is subscribed to, not at the time the method was called, because a publisher does no work until it is subscribed to.
+
+With Reactor's automatic context propagation, which Micronaut Reactor enables when `io.micrometer:context-propagation` is on the classpath, the caller's authentication for a returned `Mono` or `Flux` comes from the subscriber's Reactor context instead. A Reactor subscriber, for example `block()`, sees the authentication that was current where it subscribed, while a subscriber that is not a Reactor subscriber receives the elements without an authentication.
+
+IMPORTANT: Move work which needs the run-as roles inside the annotated method.
+
+The run-as authentication does not reach:
+
+* callbacks the method attaches to a future that another thread completes, for example a `thenApply` on a future the method receives as an argument and which is completed elsewhere;
+* values the method returns which do their work later, for example a publisher emitted as an element, a `Stream`, or a `Flow` returned by a Kotlin `suspend` function. That work runs with the authentication of the code that consumes the value;
+* work that moves to another thread without context propagation, for example a task started with `CompletableFuture.supplyAsync`, or a dependent chained with an `*Async` method, on the common `ForkJoinPool`. Such work does not see the caller's authentication either.

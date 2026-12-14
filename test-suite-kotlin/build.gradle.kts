@@ -6,6 +6,7 @@ plugins {
 dependencies {
     testImplementation(platform(kotlin("bom")))
     testImplementation(kotlin("stdlib"))
+    testImplementation(mn.kotlinx.coroutines.core)
     kaptTest(mn.micronaut.inject.java)
     kaptTest(projects.micronautSecurityProcessor)
 
