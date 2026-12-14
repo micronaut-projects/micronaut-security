@@ -72,7 +72,7 @@ final class SharedSecrets {
     static boolean isPresent(ClientMetadata metadata) {
         return isForbiddenMethod(metadata.tokenEndpointAuthMethod())
             || hasForbiddenMethod(metadata.tokenEndpointAuthMethodsSupported())
-            || metadata.jwks() != null && hasSymmetricKey(metadata.jwks());
+            || hasSymmetricKey(metadata.jwks());
     }
 
     private static boolean isForbiddenMethod(@Nullable String method) {
@@ -106,8 +106,8 @@ final class SharedSecrets {
         return false;
     }
 
-    private static boolean hasSymmetricKey(Map<String, @Nullable Object> jwks) {
-        return jwks.get(KEYS) instanceof Collection<?> keys
+    private static boolean hasSymmetricKey(@Nullable Map<String, @Nullable Object> jwks) {
+        return jwks != null && jwks.get(KEYS) instanceof Collection<?> keys
             && keys.stream().anyMatch(key -> key instanceof Map<?, ?> jwk && SYMMETRIC.equals(jwk.get(KEY_TYPE)));
     }
 
