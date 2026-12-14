@@ -104,7 +104,7 @@ class ClientMetadataHttpClientConfigurationProperties implements ClientMetadataH
     }
 
     /**
-     * Whether client metadata documents are also fetched from a client identifier whose path is /, such as the client identifier of an IndieAuth client. A deviation from Section 3 of draft 03, which requires a path other than /. It relaxes no protection against server-side request forgery and may be enabled in production. A client identifier with an empty path stays rejected. Default value: {@value #DEFAULT_ALLOW_ROOT_PATH}.
+     * Whether client identifiers whose path is a single slash, such as the IndieAuth client identifier https://app.example.com/, are fetched. A deviation from Section 3 of the OAuth Client ID Metadata Document draft 03. It relaxes no protection against server-side request forgery and may be enabled in production. An empty path stays rejected. Default value: {@value #DEFAULT_ALLOW_ROOT_PATH}.
      *
      * @param allowRootPath Whether the path / is allowed
      */

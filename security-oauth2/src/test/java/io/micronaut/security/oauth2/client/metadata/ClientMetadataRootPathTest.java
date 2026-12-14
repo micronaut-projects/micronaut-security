@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @MicronautTest
 class ClientMetadataRootPathTest {
 
-    private static final String NO_PATH = "The client identifier URL has no path; it must have at least the path /";
+    private static final String PATH_REQUIRED = "The client identifier URL has no path; it must have at least the path /";
 
     @BeforeEach
     void reset(HomePage homePage) {
@@ -60,7 +60,7 @@ class ClientMetadataRootPathTest {
             assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
             assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
             assertEquals(Reason.INVALID_CLIENT_ID_URL, e.getReason());
-            assertEquals(NO_PATH, e.getMessage());
+            assertEquals(PATH_REQUIRED, e.getMessage());
         }
         assertEquals(0, homePage.requests.get());
     }

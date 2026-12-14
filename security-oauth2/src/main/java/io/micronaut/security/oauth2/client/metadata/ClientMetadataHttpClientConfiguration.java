@@ -59,10 +59,11 @@ public interface ClientMetadataHttpClientConfiguration {
     boolean isAllowLoopback();
 
     /**
-     * Section 3 of the draft requires the path of a client identifier to be other than {@code /}. IndieAuth requires a path
-     * too, but allows {@code /}: the client identifier of an IndieAuth client is often the home page of the application,
-     * where it publishes its client metadata. This setting is a deviation from the draft, for authorization servers which
-     * also accept IndieAuth client identifiers. It relaxes no protection against server-side request forgery, and may be
+     * Whether client identifiers whose path is {@code /}, such as the IndieAuth client identifier
+     * {@code https://app.example.com/}, are fetched. This deviates from Section 3 of the draft, which requires a path other
+     * than {@code /}. IndieAuth requires a path too, but allows {@code /}: the client identifier of an IndieAuth client is
+     * often the home page of the application, where it publishes its client metadata. It is meant for authorization
+     * servers which also accept IndieAuth client identifiers. It relaxes no protection against server-side request forgery, and may be
      * enabled in production. A client identifier with an empty path, such as {@code https://app.example.com}, stays
      * rejected.
      *

@@ -17,6 +17,7 @@ import io.micronaut.security.oauth2.client.metadata.ReactiveClientMetadataHttpCl
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -103,5 +104,24 @@ class ClientMetadataDocsTest {
         //end::builder[]
         assertEquals("Example Client", metadata.clientName());
         assertNull(metadata.softwareStatement());
+    }
+
+    @Test
+    void normalizesIndieAuthClientIdentifiers() {
+        Map<String, String> normalized = new LinkedHashMap<>();
+        normalized.put("https://app.example.com", "https://app.example.com/");
+        normalized.put("https://app.example.com:8443", "https://app.example.com:8443/");
+        normalized.put("https://app.example.com/", "https://app.example.com/");
+        normalized.put("https://app.example.com/client.json", "https://app.example.com/client.json");
+        normalized.put("https://app.example.com/app/", "https://app.example.com/app/");
+        normalized.put("https://app.example.com?x=1", "https://app.example.com?x=1");
+        normalized.put("https://app.example.com#f", "https://app.example.com#f");
+        normalized.put("app.example.com", "app.example.com");
+        normalized.put("mailto:a@example.com", "mailto:a@example.com");
+        normalized.put("https://app.example.com/a b", "https://app.example.com/a b");
+        normalized.forEach((clientId, expected) -> {
+            assertEquals(expected, IndieAuthClientIds.normalize(clientId), clientId);
+            assertEquals(expected, IndieAuthClientIds.normalize(expected), expected);
+        });
     }
 }

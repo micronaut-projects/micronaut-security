@@ -46,7 +46,7 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |===
 |Reason |Description
 
-|`INVALID_CLIENT_ID_URL` |The client identifier is not a valid client metadata document URL.
+|`INVALID_CLIENT_ID_URL` |The client identifier is not a valid client metadata document URL. A client identifier with the path `/` is rejected unless `allow-root-path` is enabled, described under Configuration below.
 |`REDIRECT` |The client identifier URL responded with a redirect, which is not followed.
 |`UNREACHABLE` |The document cannot be fetched: the host does not exist, has an address which is not allowed, cannot be connected to, the request timed out, or too many requests are in flight. These are not told apart.
 |`UNEXPECTED_STATUS` |The response has a status which is neither 200 nor a redirect.
@@ -105,7 +105,22 @@ include::{includedir}configurationProperties/io.micronaut.security.oauth2.client
 
 WARNING: Do not enable `allow-http`, `allow-custom-ports` or `allow-loopback` in production: each relaxes a protection against server-side request forgery. A warning is logged when one is enabled. As the draft allows a loopback address only when the authorization server runs on it, `allow-loopback` allows only the addresses every listener of the running Netty HTTP server is actually bound to, and only when all of them are loopback addresses, for example with `micronaut.server.host: 127.0.0.1`. It allows nothing before the server starts, with a listener on the wildcard address or another address, or without `micronaut-http-server-netty`.
 
-NOTE: `allow-root-path` deviates from https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3[Section 3 of draft 03], which requires a client identifier to contain a path component other than `/`. https://indieauth.spec.indieweb.org/#client-identifier[IndieAuth] requires a path too, but allows `/`, and an IndieAuth client often publishes its client metadata at its home page. Enable it in an authorization server which also accepts IndieAuth client identifiers: it relaxes no protection against server-side request forgery, may be enabled in production, and logs no warning. A client identifier with an empty path, such as `https://app.example.com`, stays rejected: IndieAuth normalizes it to `https://app.example.com/`, so append the `/` before you fetch the document, whose `client_id` must then end with it too. The response must still be a JSON client metadata document. IndieAuth also allows a query and a port in a client identifier: a client identifier with a query stays rejected, and one with a port other than the default port of its scheme is rejected unless `allow-custom-ports`, which relaxes a protection against server-side request forgery, is enabled.
+NOTE: `allow-root-path` deviates from https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3[Section 3 of draft 03], which requires a path component other than `/`, for interoperability with https://indieauth.spec.indieweb.org/#client-identifier[IndieAuth], whose client identifiers are often the home page of the application. It relaxes no protection against server-side request forgery, may be enabled in production, and logs no warning.
+
+With `allow-root-path` enabled:
+
+- `https://app.example.com/` is fetched. The `client_id` of the document must be exactly `https://app.example.com/`.
+- `https://app.example.com`, with an empty path, is still rejected. IndieAuth treats it as `https://app.example.com/`: normalize the client identifier before you call the client, and use the normalized identifier from then on, for example to store and compare it (see below).
+- The response must still be a JSON client metadata document: the request accepts `application/json` only.
+- IndieAuth also allows the `http` scheme, a port and a query. A client identifier with a query stays rejected, and `http` or a port other than the default one are only fetched with `allow-http` or `allow-custom-ports`, which relax protections against server-side request forgery and must not be enabled in production.
+
+Append the `/` only when the path is empty, and not when the client identifier has a query or a fragment, which is rejected anyway:
+
+snippet::io.micronaut.security.docs.clientmetadata.IndieAuthClientIds[tags="imports,clazz",languages="java"]
+
+<1> The path is empty, as in `https://app.example.com`. A client identifier with a path, such as `https://app.example.com/client.json`, is left as it is.
+<2> Appending to a client identifier with a query or a fragment would put the `/` in them.
+<3> Anything else is left as it is, for the client to accept or reject.
 
 == Replacing the default implementation
 

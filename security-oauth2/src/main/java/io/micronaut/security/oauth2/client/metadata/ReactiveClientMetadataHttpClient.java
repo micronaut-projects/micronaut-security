@@ -86,8 +86,8 @@ import org.reactivestreams.Publisher;
  * the running Netty HTTP server is bound to, when all of them are loopback addresses, and nothing without the Netty
  * HTTP server.</p>
  *
- * <p>It also relaxes the path rule for IndieAuth client identifiers ({@code allow-root-path}), which may be done in
- * production.</p>
+ * <p>{@link ClientMetadataHttpClientConfiguration} also relaxes the path rule for IndieAuth client identifiers
+ * ({@code allow-root-path}); unlike the other settings, this may be enabled in production.</p>
  *
  * <p>It leaves these to the caller:</p>
  * <ul>
