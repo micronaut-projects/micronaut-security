@@ -42,19 +42,22 @@ final class StrictJsonObject {
      */
     static final int MAX_DEPTH = 64;
 
-    private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?(?:[eE][+-]?[0-9]++)?");
+    /**
+     * Without {@link Pattern#UNICODE_CHARACTER_CLASS}, {@code \\d} matches only the ASCII digits, as the grammar does.
+     */
+    private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9]\\d*+)(?:\\.\\d++)?(?:[eE][+-]?\\d++)?");
     private static final String ESCAPES = "\"\\/bfnrt";
     private static final int HEX_RADIX = 16;
     private static final int HEX_DIGITS = 4;
     private static final char FIRST_UNESCAPED = ' ';
 
     private final String text;
-    private final Matcher number;
+    private final Matcher numberMatcher;
     private int position;
 
     private StrictJsonObject(String text) {
         this.text = text;
-        this.number = NUMBER.matcher(text);
+        this.numberMatcher = NUMBER.matcher(text);
     }
 
     /**
@@ -179,10 +182,10 @@ final class StrictJsonObject {
     }
 
     private boolean number() {
-        if (!number.region(position, text.length()).lookingAt()) {
+        if (!numberMatcher.region(position, text.length()).lookingAt()) {
             return false;
         }
-        position = number.end();
+        position = numberMatcher.end();
         return true;
     }
 
