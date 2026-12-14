@@ -3,6 +3,7 @@ package io.micronaut.security.oauth2.client.metadata;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -15,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ClientIdUrlTest {
 
     private static final String PORT = "The client identifier URL has a port which is not allowed";
+    private static final String NO_PATH = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -62,6 +64,69 @@ class ClientIdUrlTest {
 
     private static String validate(String clientId, boolean allowHttp, boolean allowCustomPorts) {
         return ClientIdUrl.validate(clientId, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(allowHttp, allowCustomPorts, false));
+    }
+
+    private static String validateWithRootPath(String clientId, boolean allowHttp, boolean allowCustomPorts) {
+        return ClientIdUrl.validate(clientId, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(allowHttp, allowCustomPorts, false, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://app.example.com/", "HTTPS://app.example.com/", "https://app.example.com:443/", "https://[2606:4700::1111]/"})
+    void acceptsTheRootPathOnlyWhenAllowed(String clientId) {
+        assertNull(validateWithRootPath(clientId, false, false));
+        assertEquals(NO_PATH, validate(clientId, false, false));
+        assertEquals(NO_PATH, validate(clientId, true, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://app.example.com", "https://app.example.com:443", "https://app.example.com?a=b", "https://app.example.com#f"})
+    void rejectsAnEmptyPathAlsoWhenTheRootPathIsAllowed(String clientId) {
+        String expected = clientId.endsWith("#f")
+            ? "The client identifier URL must not contain a fragment"
+            : "The client identifier URL has no path; it must have at least the path /";
+        assertEquals(expected, validateWithRootPath(clientId, false, false));
+        assertEquals(expected, validateWithRootPath(clientId, true, true));
+    }
+
+    /**
+     * Except for the path /, the client identifiers which are rejected without the setting are rejected with it too, with
+     * the same message, unless their path is empty.
+     */
+    @ParameterizedTest
+    @MethodSource("invalidClientIdentifiers")
+    void theRootPathSettingChangesNoOtherRule(String clientId, String expectedMessage) {
+        if (clientId.equals("https://example.org/")) {
+            assertNull(validateWithRootPath(clientId, false, false));
+        } else if (expectedMessage.equals(NO_PATH)) {
+            assertEquals("The client identifier URL has no path; it must have at least the path /", validateWithRootPath(clientId, false, false));
+        } else {
+            assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "https://app.example.com/?a=b | The client identifier URL must not contain a query",
+        "https://app.example.com/? | The client identifier URL must not contain a query",
+        "https://app.example.com/#f | The client identifier URL must not contain a fragment",
+        "https://user@app.example.com/ | The client identifier URL must not contain user information",
+        "http://app.example.com/ | The client identifier must be an absolute https URL",
+        "https://app.example.com:8443/ | The client identifier URL has a port which is not allowed",
+        "https:/// | The client identifier URL has no host",
+        "https://app.example.com/./ | The client identifier URL must not contain '.' or '..' path segments",
+        "https://app.example.com/../ | The client identifier URL must not contain '.' or '..' path segments"
+    })
+    void rejectsTheRootPathWhenAnotherRuleIsBroken(String clientId, String expectedMessage) {
+        assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
+    }
+
+    @Test
+    void acceptsHttpAndCustomPortsOnTheRootPathOnlyWithTheirOwnSettings() {
+        assertNull(validateWithRootPath("http://app.example.com/", true, false));
+        assertNull(validateWithRootPath("https://app.example.com:8443/", false, true));
+        assertNull(validateWithRootPath("http://app.example.com:8080/", true, true));
+        assertEquals("The client identifier must be an absolute https URL", validateWithRootPath("http://app.example.com/", false, true));
+        assertEquals(PORT, validateWithRootPath("https://app.example.com:8443/", true, false));
     }
 
     @ParameterizedTest

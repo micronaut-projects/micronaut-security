@@ -41,6 +41,8 @@ final class ClientIdUrl {
     private static final int HTTPS_PORT = 443;
     private static final int HTTP_PORT = 80;
     private static final int MAX_PORT = 65535;
+    private static final String NO_PATH = "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
+    private static final String EMPTY_PATH = "The client identifier URL has no path; it must have at least the path /";
 
     private ClientIdUrl() {
     }
@@ -49,8 +51,8 @@ final class ClientIdUrl {
      * @param clientId The client identifier
      * @param configuration The client metadata configuration
      * @return A message saying why the client identifier is not a valid client metadata document URL, or {@code null}
-     * if it is an absolute URL with an allowed scheme and port, a host and a path, without user information, fragment,
-     * dot path segments or query.
+     * if it is an absolute URL with an allowed scheme and port, a host and a path other than {@code /} (or the path
+     * {@code /} with {@code allow-root-path}), without user information, fragment, dot path segments or query.
      */
     static @Nullable String validate(@Nullable String clientId, ClientMetadataHttpClientConfiguration configuration) {
         if (clientId == null || clientId.isEmpty()) {
@@ -77,22 +79,25 @@ final class ClientIdUrl {
         if (!isAllowedPort(uri.getPort(), http ? HTTP_PORT : HTTPS_PORT, configuration.isAllowCustomPorts())) {
             return "The client identifier URL has a port which is not allowed";
         }
-        return validateComponents(uri);
+        return validateComponents(uri, configuration.isAllowRootPath());
     }
 
     private static boolean isAllowedPort(int port, int defaultPort, boolean allowCustomPorts) {
         return port == -1 || port == defaultPort || allowCustomPorts && port > 0 && port <= MAX_PORT;
     }
 
-    private static @Nullable String validateComponents(URI uri) {
+    private static @Nullable String validateComponents(URI uri, boolean allowRootPath) {
         if (uri.getRawUserInfo() != null) {
             return "The client identifier URL must not contain user information";
         }
         if (uri.getRawFragment() != null) {
             return "The client identifier URL must not contain a fragment";
         }
-        if (StringUtils.isEmpty(uri.getPath()) || uri.getPath().equals("/")) {
-            return "The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json";
+        if (StringUtils.isEmpty(uri.getPath())) {
+            return allowRootPath ? EMPTY_PATH : NO_PATH;
+        }
+        if (!allowRootPath && uri.getPath().equals("/")) {
+            return NO_PATH;
         }
         if (hasDotSegment(uri.getPath())) {
             return "The client identifier URL must not contain '.' or '..' path segments";

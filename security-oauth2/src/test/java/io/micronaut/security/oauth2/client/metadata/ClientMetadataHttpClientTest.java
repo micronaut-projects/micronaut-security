@@ -620,6 +620,20 @@ class ClientMetadataHttpClientTest {
         assertNull(e.getDocumentClientId());
     }
 
+    /**
+     * Section 3 of the draft: the path must be other than /, unless allow-root-path is enabled.
+     */
+    @Test
+    void rejectsTheRootPathWithoutTheSetting(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = server.getURL() + "/";
+        for (InvalidClientMetadataException e : List.of(
+            assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
+            assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
+            assertEquals(Reason.INVALID_CLIENT_ID_URL, e.getReason());
+            assertEquals("The client identifier URL has no path; the client metadata document must be published at a path such as /client-metadata.json", e.getMessage());
+        }
+    }
+
     static Stream<Arguments> invalidClientIdentifiers() {
         return ClientIdUrlTest.invalidClientIdentifiersWithOptOuts();
     }

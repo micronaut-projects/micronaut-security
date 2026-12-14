@@ -45,9 +45,16 @@ class ClientMetadataHttpClientConfigurationProperties implements ClientMetadataH
     @SuppressWarnings("WeakerAccess")
     public static final boolean DEFAULT_ALLOW_LOOPBACK = false;
 
+    /**
+     * The default allow root path value.
+     */
+    @SuppressWarnings("WeakerAccess")
+    public static final boolean DEFAULT_ALLOW_ROOT_PATH = false;
+
     private boolean allowHttp = DEFAULT_ALLOW_HTTP;
     private boolean allowCustomPorts = DEFAULT_ALLOW_CUSTOM_PORTS;
     private boolean allowLoopback = DEFAULT_ALLOW_LOOPBACK;
+    private boolean allowRootPath = DEFAULT_ALLOW_ROOT_PATH;
 
     @Override
     public boolean isAllowHttp() {
@@ -89,5 +96,19 @@ class ClientMetadataHttpClientConfigurationProperties implements ClientMetadataH
      */
     public void setAllowLoopback(boolean allowLoopback) {
         this.allowLoopback = allowLoopback;
+    }
+
+    @Override
+    public boolean isAllowRootPath() {
+        return allowRootPath;
+    }
+
+    /**
+     * Whether client metadata documents are also fetched from a client identifier whose path is /, such as the client identifier of an IndieAuth client. A deviation from Section 3 of draft 03, which requires a path other than /. It relaxes no protection against server-side request forgery and may be enabled in production. A client identifier with an empty path stays rejected. Default value: {@value #DEFAULT_ALLOW_ROOT_PATH}.
+     *
+     * @param allowRootPath Whether the path / is allowed
+     */
+    public void setAllowRootPath(boolean allowRootPath) {
+        this.allowRootPath = allowRootPath;
     }
 }

@@ -19,8 +19,9 @@ import io.micronaut.core.annotation.Experimental;
 import io.micronaut.security.oauth2.configuration.OauthConfigurationProperties;
 
 /**
- * Configuration of the default {@link ReactiveClientMetadataHttpClient}. Each setting relaxes one of the protections
- * against server-side request forgery, and is meant for tests and local development only.
+ * Configuration of the default {@link ReactiveClientMetadataHttpClient}. {@code allow-http}, {@code allow-custom-ports} and
+ * {@code allow-loopback} each relax one of the protections against server-side request forgery, and are meant for tests
+ * and local development only. {@code allow-root-path} relaxes none of them, and may be enabled in production.
  *
  * @since 5.6.0
  */
@@ -56,4 +57,18 @@ public interface ClientMetadataHttpClientConfiguration {
      * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7">OAuth Client ID Metadata Document, Section 10.7. Server Side Request Forgery (SSRF) Attacks</a>
      */
     boolean isAllowLoopback();
+
+    /**
+     * Section 3 of the draft requires the path of a client identifier to be other than {@code /}. IndieAuth requires a path
+     * too, but allows {@code /}: the client identifier of an IndieAuth client is often the home page of the application,
+     * where it publishes its client metadata. This setting is a deviation from the draft, for authorization servers which
+     * also accept IndieAuth client identifiers. It relaxes no protection against server-side request forgery, and may be
+     * enabled in production. A client identifier with an empty path, such as {@code https://app.example.com}, stays
+     * rejected.
+     *
+     * @return Whether client identifiers whose path is {@code /} are fetched.
+     * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3">OAuth Client ID Metadata Document, Section 3. Client Identifier</a>
+     * @see <a href="https://indieauth.spec.indieweb.org/#client-identifier">IndieAuth, Client Identifier</a>
+     */
+    boolean isAllowRootPath();
 }

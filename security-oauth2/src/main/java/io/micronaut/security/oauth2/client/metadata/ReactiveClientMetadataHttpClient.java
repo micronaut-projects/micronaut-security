@@ -26,10 +26,12 @@ import org.reactivestreams.Publisher;
  * <p>The client identifier usually comes from an unauthenticated request. The default implementation, which requires the
  * Netty HTTP client, enforces:</p>
  * <ul>
- *     <li>The client identifier is an absolute {@code https} URL with a host and a path, without user information,
+ *     <li>The client identifier is an absolute {@code https} URL with a host and a path other than {@code /}, without user information,
  *     fragment, query, or {@code .} and {@code ..} path segments, with the default port, and of at most 512
  *     characters. Section 3 of the draft requires the scheme and the path, and forbids user information, fragments and dot
- *     segments. It allows a port, and discourages a query: rejecting them is stricter.</li>
+ *     segments. It allows a port, and discourages a query: rejecting them is stricter. With {@code allow-root-path}, the
+ *     path {@code /} is accepted too, for IndieAuth client identifiers, which deviates from Section 3; an empty path
+ *     stays rejected.</li>
  *     <li>No address of the host is loopback, private, link-local, shared, multicast, reserved, or another special-use address
  *     of RFC 6890, as Section 10.7 of the draft requires. The connection is made to the address that was checked, so a
  *     second DNS answer cannot replace it. TLS still verifies the host name. NAT64 addresses (64:ff9b::/96) are special-use
@@ -79,7 +81,7 @@ import org.reactivestreams.Publisher;
  * </ul>
  *
  * <p>{@link ClientMetadataHttpClientConfiguration} relaxes the scheme, the port and the loopback rules, for tests and
- * local development. Section 10.7 forbids to allow loopback addresses in production, and in development allows only the
+ * local development, and the path rule, for IndieAuth client identifiers, also in production. Section 10.7 forbids to allow loopback addresses in production, and in development allows only the
  * loopback address the server itself runs on: {@code allow-loopback} allows only the addresses every listener of the
  * running Netty HTTP server is bound to, when all of them are loopback addresses, and nothing without the Netty HTTP
  * server.</p>
