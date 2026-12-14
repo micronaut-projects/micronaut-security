@@ -164,7 +164,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
 
         HttpClientConfiguration configuration = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
 
-        assertEquals(ClientMetadataAddressResolverGroup.NAME, configuration.getAddressResolverGroupName());
+        assertEquals(UnguardedAddressResolverGroup.NAME, configuration.getAddressResolverGroupName());
         assertFalse(HttpVersionSelection.forClientConfiguration(configuration).isHttp3());
         assertEquals(List.of("http/1.1"), configuration.getAlpnModes());
         assertEquals(HttpVersionSelection.PlaintextMode.HTTP_1, configuration.getPlaintextMode());
@@ -183,7 +183,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
         when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenReturn(client);
 
         assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
-            new DefaultHttpClientConfiguration(), ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl()));
+            new DefaultHttpClientConfiguration(), ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl(), ClientMetadataConnectionGuardTest.guard()));
         verify(client).close();
         verify(client, never()).exchange(any(HttpRequest.class), eq(byte[].class));
     }
@@ -195,7 +195,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
         when(beanContext.createBean(eq(HttpClient.class), any(LoadBalancer.class), any(HttpClientConfiguration.class))).thenReturn(client);
 
         assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
-            new DefaultHttpClientConfiguration(), ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl()));
+            new DefaultHttpClientConfiguration(), ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl(), ClientMetadataConnectionGuardTest.guard()));
         assertFalse(client.isRunning());
     }
 
@@ -214,7 +214,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
             return client;
         });
         ReactiveClientMetadataHttpClient client = new DefaultReactiveClientMetadataHttpClient(beanContext,
-            defaultConfiguration, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl());
+            defaultConfiguration, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl(), ClientMetadataConnectionGuardTest.guard());
 
         InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
             () -> Mono.from(client.clientMetadata("https://example.org/client-metadata")).block(Duration.ofSeconds(10)));
@@ -276,7 +276,7 @@ class DefaultReactiveClientMetadataHttpClientTest {
         }
         BeanContext beanContext = mock(BeanContext.class);
         ConfigurationException e = assertThrows(ConfigurationException.class, () -> new DefaultReactiveClientMetadataHttpClient(beanContext,
-            defaultConfiguration, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl()));
+            defaultConfiguration, ClientMetadataHttpClientConfigurationPropertiesTest.configuration(false, false, false), mock(JsonMapper.class), new DefaultClientMetadataSsl(), ClientMetadataConnectionGuardTest.guard()));
         assertTrue(e.getMessage().contains("proxy"));
         verifyNoInteractions(beanContext);
     }

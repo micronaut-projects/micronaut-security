@@ -46,7 +46,7 @@ import java.util.function.Function;
 /**
  * The address resolver of the HTTP client which fetches client metadata documents. It fails if any address of the host
  * is forbidden. The client connects to the addresses this resolver returns, and to no other: there is no second lookup
- * a DNS server could answer differently.
+ * a DNS server could answer differently. {@link ClientMetadataConnectionGuard} sets it on the connections of that client.
  *
  * <p>The host is chosen by an unauthenticated user, so lookups, which block, run on a bounded pool of their own, never on
  * the event loop. A lookup is rejected when the pool and its queue are full, and dropped when it waited longer than
@@ -125,7 +125,7 @@ final class ClientMetadataAddressResolverGroup extends AddressResolverGroup<Inet
     }
 
     /**
-     * Stops the lookup threads. It is not done in {@link #close()}, which an HTTP client calls when it stops.
+     * Stops the lookup threads.
      */
     @PreDestroy
     void shutdown() {

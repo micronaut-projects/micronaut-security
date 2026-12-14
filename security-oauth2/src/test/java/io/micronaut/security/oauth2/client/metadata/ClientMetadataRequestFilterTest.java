@@ -18,11 +18,15 @@ class ClientMetadataRequestFilterTest {
 
     private static final URI VALIDATED = URI.create("https://client.example.org/client-metadata");
 
-    private final ClientMetadataRequestFilter filter = new ClientMetadataRequestFilter();
+    private final ClientMetadataRequests requests = new ClientMetadataRequests();
+    private final ClientMetadataRequestFilter filter = new ClientMetadataRequestFilter(requests);
 
-    private static MutableHttpRequest<?> requestWithFilterChanges() {
-        MutableHttpRequest<?> request = HttpRequest.GET(VALIDATED)
-            .accept("application/json")
+    private static MutableHttpRequest<?> request() {
+        return HttpRequest.GET(VALIDATED).accept("application/json");
+    }
+
+    private static MutableHttpRequest<?> changedByFilters(MutableHttpRequest<?> request) {
+        request
             .header(HttpHeaders.HOST, "virtual-host.example.org")
             .header(HttpHeaders.CONNECTION, "close")
             .bearerAuth("token-fixture-not-a-secret")
@@ -35,8 +39,9 @@ class ClientMetadataRequestFilterTest {
 
     @Test
     void restoresTheValidatedUrlAndKeepsOnlyTheNecessaryHeaders() {
-        MutableHttpRequest<?> request = requestWithFilterChanges();
-        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, VALIDATED);
+        MutableHttpRequest<?> request = request();
+        requests.add(request);
+        changedByFilters(request);
         request.uri(URI.create("https://other.example.org/client-metadata?api_key=fixture"));
 
         filter.filter(request);
@@ -53,7 +58,7 @@ class ClientMetadataRequestFilterTest {
     @Test
     void keepsTheNecessaryHeadersWhateverTheirCase() {
         MutableHttpRequest<?> request = HttpRequest.GET(VALIDATED).header("ACCEPT", "application/json").header("connection", "close");
-        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, VALIDATED);
+        requests.add(request);
 
         filter.filter(request);
 
@@ -62,7 +67,16 @@ class ClientMetadataRequestFilterTest {
 
     @Test
     void ignoresOtherRequests() {
-        MutableHttpRequest<?> request = requestWithFilterChanges();
+        MutableHttpRequest<?> completed = request();
+        requests.add(request());
+        requests.add(completed);
+        requests.remove(completed);
+        ignores(request());
+        ignores(completed);
+    }
+
+    private void ignores(MutableHttpRequest<?> other) {
+        MutableHttpRequest<?> request = changedByFilters(other);
         URI uri = request.getUri();
 
         filter.filter(request);

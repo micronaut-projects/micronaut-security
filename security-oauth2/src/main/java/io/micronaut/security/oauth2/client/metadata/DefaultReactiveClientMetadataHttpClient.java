@@ -58,8 +58,9 @@ import java.util.concurrent.TimeoutException;
  * never follows redirects. {@link RecyclingHttpClient} replaces it after a number of hosts. It is closed when the bean is
  * destroyed.
  *
- * <p>The client connects only to addresses vetted by {@link ClientMetadataAddressResolverGroup}. Only the Netty HTTP client
- * uses it, and only for direct TCP connections. The bean fails to be created with another HTTP client, or with a proxy,
+ * <p>The client connects only to addresses vetted by {@link ClientMetadataAddressResolverGroup}, and sends only the request
+ * {@link ClientMetadataConnectionGuard} lets through after the client filters ran. Only the Netty HTTP client
+ * uses them, and only for direct TCP connections. The bean fails to be created with another HTTP client, or with a proxy,
  * which would resolve the host itself. HTTP/3, which does not use the resolver, is switched off.</p>
  *
  * <p>This relies on how the Netty HTTP client of Micronaut Core connects, which no API of Micronaut Core promises. It was
@@ -117,6 +118,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     private static final String CLIENT_ID = "client_id";
 
     private final RecyclingHttpClient httpClient;
+    private final ClientMetadataRequests requests;
     private final JsonMapper jsonMapper;
     private final ClientMetadataHttpClientConfiguration configuration;
     private final Duration deadline;
@@ -128,18 +130,21 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
      * @param configuration The client metadata configuration.
      * @param jsonMapper Reads the document.
      * @param ssl The TLS settings, which replace those of the default client configuration.
+     * @param guard Guards the connections of the HTTP client.
      */
     DefaultReactiveClientMetadataHttpClient(BeanContext beanContext,
                                             HttpClientConfiguration defaultClientConfiguration,
                                             ClientMetadataHttpClientConfiguration configuration,
                                             JsonMapper jsonMapper,
-                                            ClientMetadataSsl ssl) {
+                                            ClientMetadataSsl ssl,
+                                            ClientMetadataConnectionGuard guard) {
         HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration, configuration.isAllowLoopback());
         clientConfiguration.setSslConfiguration(ssl.sslConfiguration());
         this.httpClient = new RecyclingHttpClient(() -> createGuardedClient(beanContext, clientConfiguration));
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
         this.configuration = configuration;
         this.jsonMapper = jsonMapper;
+        this.requests = guard.requests();
         warnAboutInsecureSettings(configuration);
     }
 
@@ -187,7 +192,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         configuration.setReadTimeout(atMost(configuration.getReadTimeout().orElse(null), READ_TIMEOUT));
         configuration.setRequestTimeout(atMost(configuration.getRequestTimeout(), REQUEST_TIMEOUT));
         configuration.setConnectionPoolIdleTimeout(atMost(configuration.getConnectionPoolIdleTimeout().orElse(null), CONNECTION_POOL_IDLE_TIMEOUT));
-        configuration.setAddressResolverGroupName(ClientMetadataAddressResolverGroup.NAME);
+        configuration.setAddressResolverGroupName(UnguardedAddressResolverGroup.NAME);
         // HTTP/3 does not use the resolver group
         configuration.setPlaintextMode(HttpVersionSelection.PlaintextMode.HTTP_1);
         configuration.setAlpnModes(List.of(HttpVersionSelection.ALPN_HTTP_1));
@@ -213,7 +218,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         if (invalidUrlMessage != null) {
             return Mono.error(new InvalidClientMetadataException(Reason.INVALID_CLIENT_ID_URL, invalidUrlMessage));
         }
-        return Mono.defer(() -> httpClient.exchange(request(clientId)))
+        return Mono.defer(() -> exchange(HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE)))
             .switchIfEmpty(Mono.error(() -> unreachable(null)))
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
@@ -228,10 +233,9 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
         httpClient.close();
     }
 
-    private static MutableHttpRequest<?> request(String clientId) {
-        MutableHttpRequest<?> request = HttpRequest.GET(clientId).accept(MediaType.APPLICATION_JSON_TYPE);
-        request.setAttribute(ClientMetadataRequestFilter.ATTRIBUTE, request.getUri());
-        return request;
+    private Mono<HttpResponse<byte[]>> exchange(MutableHttpRequest<?> request) {
+        requests.add(request);
+        return httpClient.exchange(request).doFinally(signal -> requests.remove(request));
     }
 
     /**

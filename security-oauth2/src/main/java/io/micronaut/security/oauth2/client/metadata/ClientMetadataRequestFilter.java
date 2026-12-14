@@ -33,7 +33,8 @@ import java.util.TreeSet;
  * Undoes what the client filters of the application, such as token propagation, did to the request for a client metadata
  * document, which is sent to a host an unauthenticated user chose: it restores the URL, which was validated, and removes
  * the headers they added, {@code Host} included, which the HTTP client then derives from the URL. It ignores every other
- * request.
+ * request. This lets a document be fetched although a filter changed the request. {@link ClientMetadataConnectionGuard}
+ * checks what is sent, also when a filter replaced the request or ran after this one.
  *
  * @since 5.6.0
  */
@@ -42,12 +43,16 @@ import java.util.TreeSet;
 @Requires(beans = DefaultReactiveClientMetadataHttpClient.class)
 final class ClientMetadataRequestFilter implements Ordered {
 
-    /**
-     * The attribute of the requests for a client metadata document. Its value is the validated URL.
-     */
-    static final String ATTRIBUTE = ClientMetadataRequestFilter.class.getName();
-
     private static final Set<String> ALLOWED_HEADERS = allowedHeaders();
+
+    private final ClientMetadataRequests requests;
+
+    /**
+     * @param requests The requests for client metadata documents
+     */
+    ClientMetadataRequestFilter(ClientMetadataRequests requests) {
+        this.requests = requests;
+    }
 
     private static Set<String> allowedHeaders() {
         Set<String> headers = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -60,7 +65,7 @@ final class ClientMetadataRequestFilter implements Ordered {
      */
     @RequestFilter
     void filter(MutableHttpRequest<?> request) {
-        URI url = request.getAttribute(ATTRIBUTE, URI.class).orElse(null);
+        URI url = requests.url(request);
         if (url != null) {
             request.uri(url);
             for (String name : List.copyOf(request.getHeaders().names())) {

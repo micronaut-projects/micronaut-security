@@ -37,6 +37,10 @@ import org.reactivestreams.Publisher;
  *     <li>No HTTP proxy is used, because it would resolve the host itself. The bean fails to be created if the default
  *     HTTP client configuration has a proxy.</li>
  *     <li>Redirects are not followed (Section 6).</li>
+ *     <li>Only a {@code GET} request for the client identifier is sent, without a body, and with no other headers than
+ *     {@code Host}, {@code Accept} and {@code Connection}. This is checked after the client filters of the application ran.
+ *     A connection is only made to the host of the client identifier, and a filter which replaces the request by one for
+ *     another URL, with another method or with a body makes the fetch fail.</li>
  *     <li>The status is 200, and the response has one {@code Content-Type} field whose value is one media type,
  *     {@code application/json} or {@code application/*+json}, parsed with the grammar of RFC 9110 (Section 4).</li>
  *     <li>The document is a single JSON object, with only whitespace before and after it (RFC 8259, Section 2): a byte
@@ -86,9 +90,10 @@ import org.reactivestreams.Publisher;
  *     <li>The settings of the default HTTP client, which also apply to these requests, except for TLS: the default
  *     implementation verifies certificates with the trusted certificates of the JDK and presents no client certificate,
  *     whatever the TLS settings of the default HTTP client.
- *     Its client filters run too. The headers they add and their changes to the URL are undone, except by a filter which
- *     also runs with the highest precedence, or which sends a request of its own instead. Its settings to log requests
- *     and responses apply too.</li>
+ *     Its client filters run too, but do not change what is sent: see above. A filter can still send a request of its own
+ *     with another HTTP client, or answer instead of the host. Its settings to log requests and responses apply too.
+ *     So do the {@code NettyClientCustomizer} beans of the application, which can change how the connections are made and
+ *     what is written to them.</li>
  *     <li>Choosing the authentication method. A document with neither {@code token_endpoint_auth_method} nor
  *     {@code token_endpoint_auth_methods_supported} must not be read as {@code client_secret_basic}, the default of RFC
  *     7591: Section 5 of the draft requires {@code none}. Rejecting client assertions not signed with
