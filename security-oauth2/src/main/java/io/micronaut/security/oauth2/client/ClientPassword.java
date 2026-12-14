@@ -31,12 +31,18 @@ import java.util.Map;
 import static io.micronaut.security.authentication.BasicAuthUtils.parseCredentials;
 
 /**
- * Client credentials of an OAuth 2.0 client that was issued a client password. The client authenticates with the
- * authorization server by sending its client identifier and client secret with the HTTP Basic authentication scheme.
- * @see <a href="https://www.rfc-editor.org/info/rfc6749/#section-2.3.1">Client Password</a>
+ * Client credentials of an OAuth 2.0 client that was issued a client password: a client identifier and a client secret.
  *
- * @param clientId The client identifier, used as the username of HTTP Basic authentication.
- * @param clientSecret The client secret, used as the password of HTTP Basic authentication.
+ * <p>The client authenticates with the authorization server by sending them in one of two ways:</p>
+ * <ul>
+ * <li>With the HTTP Basic authentication scheme, in the {@code Authorization} header. The client identifier is the
+ * username and the client secret is the password. Authorization servers must support this method.</li>
+ * <li>As the {@code client_id} and {@code client_secret} parameters of the request body. RFC 6749 does not recommend
+ * this method and limits it to clients which are unable to use HTTP Basic authentication.</li>
+ * </ul>
+ *
+ * @param clientId The client identifier.
+ * @param clientSecret The client secret.
  * @author Sergio del Amo
  * @since 5.6.0
  * @see <a href="https://www.rfc-editor.org/info/rfc6749/#section-2.3.1">RFC6749 2.3.1 Client Password</a>
@@ -60,6 +66,14 @@ public record ClientPassword(String clientId, String clientSecret) {
         return of(headers.get(HttpHeaders.AUTHORIZATION));
     }
 
+    /**
+     * Reads the client password from a request. The {@code Authorization} header takes precedence; the request body
+     * is read only if the header does not hold a client password.
+     *
+     * @param request HTTP request
+     * @return The client password, or {@code null} if neither the {@code Authorization} header nor the request body
+     * holds one.
+     */
     @Nullable
     public static ClientPassword of(HttpRequest<?> request) {
         ClientPassword clientPassword = of (request.getHeaders());
@@ -70,6 +84,18 @@ public record ClientPassword(String clientId, String clientSecret) {
         return of(body);
     }
 
+    /**
+     * Reads the client password from the value of an {@code Authorization} header that uses the HTTP Basic
+     * authentication scheme.
+     *
+     * <p>As RFC 6749 Section 2.3.1 requires, the client identifier and the client secret are each decoded with the
+     * {@code application/x-www-form-urlencoded} algorithm after they are split at the first colon. Thus, a client
+     * identifier may contain a colon, sent as {@code %3A}, and a literal plus sign must be sent as {@code %2B}.</p>
+     *
+     * @param authorizationHeaderValue Value of the {@code Authorization} header
+     * @return The client password, or {@code null} if the value is blank, it does not hold valid Basic credentials,
+     * the client identifier or the client secret is not validly form encoded, or either of them is blank.
+     */
     @Nullable
     public static ClientPassword of(@Nullable String authorizationHeaderValue) {
         if (!StringUtils.hasText(authorizationHeaderValue)) {
@@ -80,6 +106,12 @@ public record ClientPassword(String clientId, String clientSecret) {
             .orElse(null);
     }
 
+    /**
+     * Reads the client password from the {@code client_id} and {@code client_secret} parameters of a request body.
+     *
+     * @param body Request body parameters
+     * @return The client password, or {@code null} if the body is {@code null} or it lacks either parameter.
+     */
     @Nullable
     public static ClientPassword of(@Nullable Map<String, Object> body) {
         if (body == null) {
@@ -98,7 +130,8 @@ public record ClientPassword(String clientId, String clientSecret) {
 
     /**
      * @param credentials Username and password of HTTP Basic authentication
-     * @return The client password whose client identifier is the username and whose client secret is the password
+     * @return The client password whose client identifier is the form decoded username and whose client secret is the
+     * form decoded password, or {@code null} if either of them is not validly form encoded.
      */
     @Nullable
     private static ClientPassword of(@NonNull UsernamePasswordCredentials credentials) {
