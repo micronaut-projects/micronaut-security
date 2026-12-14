@@ -23,8 +23,12 @@ import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import io.micronaut.core.util.functional.ThrowingFunction;
 import io.micronaut.core.util.functional.ThrowingSupplier;
+import io.micronaut.core.annotation.Internal;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -40,8 +44,60 @@ import org.slf4j.LoggerFactory;
 public class DefaultJwkValidator implements JwkValidator {
     private static final Logger LOG = LoggerFactory.getLogger(DefaultJwkValidator.class);
 
+    private SignatureValidationConfiguration signatureValidationConfiguration;
+    private final boolean defaultSignatureValidationConfiguration;
+
+    /**
+     * Constructor which applies the default {@link SignatureValidationConfiguration}. When dependency injection creates a subclass
+     * bean which uses this constructor, it replaces the default with the configured policy through
+     * {@link #injectSignatureValidationConfiguration(SignatureValidationConfiguration)}. An instance created with {@code new},
+     * returned from a factory method, or created by a subclass compiled against an earlier version keeps the default.
+     *
+     * @deprecated Use {@link #DefaultJwkValidator(SignatureValidationConfiguration)} instead.
+     */
+    @Deprecated(since = "5.6.0", forRemoval = true)
+    public DefaultJwkValidator() {
+        this.signatureValidationConfiguration = new SignatureValidationConfigurationProperties();
+        this.defaultSignatureValidationConfiguration = true;
+    }
+
+    /**
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys
+     * @since 5.6.0
+     */
+    @Inject
+    public DefaultJwkValidator(SignatureValidationConfiguration signatureValidationConfiguration) {
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
+        this.defaultSignatureValidationConfiguration = false;
+    }
+
+    /**
+     * Called by dependency injection. Replaces the default policy of an instance created with the deprecated no-argument
+     * constructor by the configured one. A policy passed to {@link #DefaultJwkValidator(SignatureValidationConfiguration)} is kept.
+     *
+     * @param signatureValidationConfiguration The configured policy for the accepted algorithms and keys
+     * @since 5.6.0
+     */
+    @Inject
+    @Internal
+    public final void injectSignatureValidationConfiguration(SignatureValidationConfiguration signatureValidationConfiguration) {
+        if (defaultSignatureValidationConfiguration) {
+            this.signatureValidationConfiguration = signatureValidationConfiguration;
+        }
+    }
+
     @Override
     public boolean validate(SignedJWT jwt, JWK jwk) {
+        if (!signatureValidationConfiguration.isAlgorithmAllowed(jwt.getHeader().getAlgorithm())) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("JWT signature algorithm {} is not allowed", jwt.getHeader().getAlgorithm());
+            }
+            return false;
+        }
+        if (!signatureValidationConfiguration.isKeyAllowed(jwk)) {
+            JwksSignatureUtils.logRejectedKey(jwk, signatureValidationConfiguration);
+            return false;
+        }
         Optional<JWSVerifier> verifier = getVerifier(jwk);
         if (verifier.isPresent()) {
             try {

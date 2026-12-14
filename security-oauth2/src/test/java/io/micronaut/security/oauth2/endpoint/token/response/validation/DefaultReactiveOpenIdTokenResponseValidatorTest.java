@@ -76,7 +76,10 @@ class DefaultReactiveOpenIdTokenResponseValidatorTest {
             "micronaut.security.token.jwt.signatures.secret.generator.secret", SECRET,
             "micronaut.security.oauth2.clients.auth.client-id", CLIENT_ID,
             "micronaut.security.oauth2.clients.auth.client-secret", "not-a-real-secret",
-            "micronaut.security.oauth2.clients.auth.openid.issuer", provider.getIssuer()));
+            "micronaut.security.oauth2.clients.auth.openid.issuer", provider.getIssuer(),
+            // The provider advertises only RS256. Without this, the HS256 token of idTokenSignedWithTheApplicationSecretIsRejected would be
+            // rejected for its algorithm before reaching the check that ID tokens are verified only with the provider's JWKS.
+            "micronaut.security.oauth2.clients.auth.openid.enforce-id-token-signing-algorithms", false));
     }
 
     @AfterAll
