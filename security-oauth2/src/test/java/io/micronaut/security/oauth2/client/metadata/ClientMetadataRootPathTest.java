@@ -19,11 +19,17 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import reactor.core.publisher.Mono;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Map;
@@ -130,6 +136,62 @@ class ClientMetadataRootPathTest {
                 assertEquals(Reason.UNREACHABLE, e.getReason(), clientId);
                 assertThrows(SocketTimeoutException.class, () -> target.accept().close(), "no connection to " + clientId);
             }
+        }
+    }
+
+    /**
+     * A home page which serves HTML instead of the document, with or without a Content-Length. The body is read up to the
+     * maximum content length before the content type is checked, so a page larger than 64 KiB is TOO_LARGE.
+     */
+    @ParameterizedTest
+    @CsvSource({"true, 102400, TOO_LARGE", "false, 102400, TOO_LARGE", "true, 1024, UNSUPPORTED_CONTENT_TYPE", "false, 1024, UNSUPPORTED_CONTENT_TYPE"})
+    void anHtmlHomePage(boolean contentLength, int size, Reason reason) throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 50, InetAddress.ofLiteral("127.0.0.1"));
+             ApplicationContext ctx = ApplicationContext.run(Map.of(
+                 "micronaut.security.oauth2.client-metadata.allow-root-path", true,
+                 "micronaut.security.oauth2.client-metadata.allow-http", true,
+                 "micronaut.security.oauth2.client-metadata.allow-custom-ports", true,
+                 "micronaut.security.oauth2.client-metadata.allow-loopback", true,
+                 "test.loopback-server", "127.0.0.1"))) {
+            Thread.ofVirtual().start(() -> serveHtml(server, contentLength, size));
+            InvalidClientMetadataException e = assertThrows(InvalidClientMetadataException.class,
+                () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata("http://127.0.0.1:" + server.getLocalPort() + "/"));
+            assertEquals(reason, e.getReason());
+        }
+    }
+
+    private static void serveHtml(ServerSocket server, boolean contentLength, int size) {
+        try (Socket socket = server.accept()) {
+            InputStream in = socket.getInputStream();
+            StringBuilder head = new StringBuilder();
+            while (!head.toString().endsWith("\r\n\r\n")) {
+                int c = in.read();
+                if (c == -1) {
+                    return;
+                }
+                head.append((char) c);
+            }
+            OutputStream out = socket.getOutputStream();
+            byte[] chunk = "<p>IndieAuth client</p>\n".repeat(40).getBytes(StandardCharsets.US_ASCII);
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                + (contentLength ? "Content-Length: " + size + "\r\n" : "Transfer-Encoding: chunked\r\n") + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            for (int sent = 0; sent < size; sent += chunk.length) {
+                int length = Math.min(chunk.length, size - sent);
+                if (!contentLength) {
+                    out.write((Integer.toHexString(length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                }
+                out.write(chunk, 0, length);
+                if (!contentLength) {
+                    out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                }
+                out.flush();
+            }
+            if (!contentLength) {
+                out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            }
+            out.flush();
+        } catch (IOException _) {
+            // the client closed the connection
         }
     }
 
