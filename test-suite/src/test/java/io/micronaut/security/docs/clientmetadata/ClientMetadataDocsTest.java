@@ -127,10 +127,20 @@ class ClientMetadataDocsTest {
         normalized.put("app.example.com", "app.example.com");
         normalized.put("mailto:a@example.com", "mailto:a@example.com");
         normalized.put("https://app.example.com/a b", "https://app.example.com/a b");
+        normalized.put("HTTP://app.example.com", "HTTP://app.example.com/");
+        normalized.put("http://127.0.0.1:8080", "http://127.0.0.1:8080/");
+        normalized.put("", "");
+        normalized.put("//evil.example", "//evil.example");
+        normalized.put("javascript://x", "javascript://x");
+        normalized.put("ftp://app.example.com", "ftp://app.example.com");
+        normalized.put("https://user@app.example.com", "https://user@app.example.com");
+        normalized.put("https://app.example.com:", "https://app.example.com:");
+        normalized.put("https://app_example.com", "https://app_example.com");
         normalized.forEach((clientId, expected) -> {
             assertEquals(expected, IndieAuthClientIds.normalize(clientId), clientId);
             assertEquals(expected, IndieAuthClientIds.normalize(expected), expected);
         });
+        assertNull(IndieAuthClientIds.normalize(null));
     }
 
     /**

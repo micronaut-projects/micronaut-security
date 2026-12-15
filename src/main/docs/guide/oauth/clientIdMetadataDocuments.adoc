@@ -115,13 +115,14 @@ With `allow-root-path` enabled:
 - A home page which serves HTML instead of the document is rejected as `UNSUPPORTED_CONTENT_TYPE`, or as `TOO_LARGE` when the page is larger than 64 KiB: the body is read up to that size before its content type is checked. Each authorization request of such a client fetches its home page again. Section 6.2 of the draft does not allow caching the failure, but allows limiting the rate of fetches of a client identifier.
 - IndieAuth also allows the `http` scheme, a port and a query. A client identifier with a query stays rejected, and `http` or a port other than the default one are only fetched with `allow-http` or `allow-custom-ports`, which relax protections against server-side request forgery and must not be enabled in production.
 
-Append the `/` only when the path is empty, and not when the client identifier has a query or a fragment, which is rejected anyway:
+Append the `/` only to an absolute `https` or `http` URL with a host and an empty path, and not when it has a query or a fragment, which is rejected anyway:
 
 snippet::io.micronaut.security.docs.clientmetadata.IndieAuthClientIds[tags="imports,clazz",languages="java"]
 
-<1> The path is empty, as in `https://app.example.com`. A client identifier with a path, such as `https://app.example.com/client.json`, is left as it is.
-<2> Appending to a client identifier with a query or a fragment would put the `/` in them.
-<3> Anything else is left as it is, for the client to accept or reject.
+<1> A missing client identifier is left to the client, which rejects it.
+<2> Only an absolute `https` or `http` URL with a host, without user information, can be an IndieAuth client identifier.
+<3> The path is empty, as in `https://app.example.com`, with no query or fragment, in which appending would put the `/`. A client identifier with a path, such as `https://app.example.com/client.json`, is left as it is.
+<4> Anything else is left as it is, for the client to accept or reject. The result is a client identifier only once the client has accepted it: store or compare it only then.
 
 == Replacing the default implementation
 
