@@ -60,12 +60,13 @@ public interface ClientMetadataHttpClientConfiguration {
 
     /**
      * Whether client identifiers whose path is {@code /}, such as the IndieAuth client identifier
-     * {@code https://app.example.com/}, are fetched. This deviates from Section 3 of the draft, which requires a path other
-     * than {@code /}. IndieAuth requires a path too, but allows {@code /}: the client identifier of an IndieAuth client is
-     * often the home page of the application, where it publishes its client metadata. It is meant for authorization
-     * servers which also accept IndieAuth client identifiers. It relaxes no protection against server-side request forgery, and may be
-     * enabled in production. A client identifier with an empty path, such as {@code https://app.example.com}, stays
-     * rejected.
+     * {@code https://app.example.com/}, are fetched. This deviates from Section 3 of the draft, which requires a path
+     * other than {@code /}. IndieAuth requires a path too, but allows {@code /}: the client identifier of an IndieAuth
+     * client is often the home page of the application, where it publishes its client metadata. It is meant for
+     * authorization servers which also accept IndieAuth client identifiers. Only the rules of the draft are checked:
+     * the rules of IndieAuth which the draft does not have, such as a host name which must be a domain name, are left
+     * to the caller. It relaxes no protection against server-side request forgery, and may be enabled in production. A
+     * client identifier with an empty path, such as {@code https://app.example.com}, stays rejected.
      *
      * @return Whether client identifiers whose path is {@code /} are fetched.
      * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3">OAuth Client ID Metadata Document, Section 3. Client Identifier</a>

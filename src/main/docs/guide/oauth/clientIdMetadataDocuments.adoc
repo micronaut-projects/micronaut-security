@@ -110,8 +110,9 @@ NOTE: `allow-root-path` deviates from https://datatracker.ietf.org/doc/html/draf
 With `allow-root-path` enabled:
 
 - `https://app.example.com/` is fetched. The `client_id` of the document must be exactly `https://app.example.com/`.
-- `https://app.example.com`, with an empty path, is still rejected. IndieAuth treats it as `https://app.example.com/`: normalize the client identifier before you call the client, and use the normalized identifier from then on, for example to store and compare it (see below).
+- `https://app.example.com`, with an empty path, is still rejected. IndieAuth treats it as `https://app.example.com/`: normalize the client identifier before you call the client, and use the normalized identifier from then on, for example to store and compare it (see below). Normalizing is itself outside Section 3 of the draft, which says that the authorization server "MUST NOT normalize Client Identifier URLs when performing comparison": it is the canonicalization of IndieAuth, Section 3.4. Apply it at every endpoint which receives a `client_id`, such as the authorization and token endpoints, before any lookup or comparison.
 - The response must still be a JSON client metadata document: the request accepts `application/json` only.
+- The client applies the rules of the draft only. IndieAuth also requires a host name which is a domain name, and not an IP address other than `127.0.0.1` and `[::1]` (Section 3.3), and a `client_uri` which is a prefix of the `client_id` (Section 4.2.1): check them yourself if you need them.
 - A home page which serves HTML instead of the document is rejected as `UNSUPPORTED_CONTENT_TYPE`, or as `TOO_LARGE` when the page is larger than 64 KiB: the body is read up to that size before its content type is checked. Each authorization request of such a client fetches its home page again. Section 6.2 of the draft does not allow caching the failure, but allows limiting the rate of fetches of a client identifier.
 - IndieAuth also allows the `http` scheme, a port and a query. A client identifier with a query stays rejected, and `http` or a port other than the default one are only fetched with `allow-http` or `allow-custom-ports`, which relax protections against server-side request forgery and must not be enabled in production.
 
@@ -120,7 +121,7 @@ Append the `/` only to an absolute `https` or `http` URL with a host and an empt
 snippet::io.micronaut.security.docs.clientmetadata.IndieAuthClientIds[tags="imports,clazz",languages="java"]
 
 <1> A missing client identifier is left to the client, which rejects it.
-<2> Only an absolute `https` or `http` URL with a host, without user information, can be an IndieAuth client identifier.
+<2> Only an absolute `https` or `http` URL with a host, without user information or an empty port (`https://app.example.com:`), which stay rejected, can be an IndieAuth client identifier.
 <3> The path is empty, as in `https://app.example.com`, with no query or fragment, in which appending would put the `/`. A client identifier with a path, such as `https://app.example.com/client.json`, is left as it is.
 <4> Anything else is left as it is, for the client to accept or reject. The result is a client identifier only once the client has accepted it: store or compare it only then.
 
