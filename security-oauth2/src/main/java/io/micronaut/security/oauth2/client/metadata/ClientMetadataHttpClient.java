@@ -18,6 +18,8 @@ package io.micronaut.security.oauth2.client.metadata;
 import io.micronaut.core.annotation.Blocking;
 import io.micronaut.core.annotation.Experimental;
 
+import java.util.List;
+
 /**
  * Blocking HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client, as described by the
  * OAuth Client ID Metadata Document draft.
@@ -46,4 +48,18 @@ public interface ClientMetadataHttpClient {
      */
     @Blocking
     ClientMetadata clientMetadata(String clientId);
+
+    /**
+     * Fetches the same document as {@link #clientMetadata(String)} and includes the response's {@code Cache-Control}
+     * field values. Implementations that only supply metadata inherit an empty list of field values.
+     *
+     * @param clientId The URL of the client metadata document
+     * @return The metadata and cache directives from the same fetch
+     * @throws InvalidClientMetadataException If the document cannot be fetched or validated
+     * @since 5.6.0
+     */
+    @Blocking
+    default ClientMetadataResponse clientMetadataResponse(String clientId) {
+        return new ClientMetadataResponse(clientMetadata(clientId), List.of());
+    }
 }

@@ -53,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ClientMetadataHttpClientTest {
 
     private static final String METADATA_PATH = "/oauth/client-metadata";
+    private static final String CACHE_CONTROL_PATH = "/oauth/cache-control";
     private static final String CLAUDE_CODE_METADATA_PATH = "/oauth/claude-code-client-metadata";
     private static final String NEAR_MISS_PATH = "/oauth/near-miss/";
     private static final String REDIRECT_PATH = "/oauth/redirect/";
@@ -81,6 +82,37 @@ class ClientMetadataHttpClientTest {
     void reactiveClientFetchesClientMetadata(EmbeddedServer server, ReactiveClientMetadataHttpClient client) {
         String clientId = server.getURL() + METADATA_PATH;
         assertEquals(expectedMetadata(clientId), Mono.from(client.clientMetadata(clientId)).block());
+    }
+
+    @Test
+    void returnsAllCacheControlValuesFromTheSameFetch(EmbeddedServer server, ReactiveClientMetadataHttpClient client,
+                                                     ClientMetadataHttpClient blockingClient, RequestCounter counter) {
+        String clientId = server.getURL() + CACHE_CONTROL_PATH;
+        ClientMetadataResponse expected = new ClientMetadataResponse(expectedMetadata(clientId), List.of("private, max-age=60", "no-store"));
+        int before = counter.metadataRequests.get();
+        assertEquals(expected, Mono.from(client.clientMetadataResponse(clientId)).block());
+        assertEquals(before + 1, counter.metadataRequests.get());
+        assertEquals(expected, blockingClient.clientMetadataResponse(clientId));
+        assertEquals(before + 2, counter.metadataRequests.get());
+        assertEquals(expected.metadata(), blockingClient.clientMetadata(clientId));
+    }
+
+    @Test
+    void returnsEmptyCacheControlWhenAbsent(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+        String clientId = server.getURL() + METADATA_PATH;
+        ClientMetadataResponse expected = new ClientMetadataResponse(expectedMetadata(clientId), List.of());
+        assertEquals(expected, Mono.from(client.clientMetadataResponse(clientId)).block());
+        assertEquals(expected, blockingClient.clientMetadataResponse(clientId));
+    }
+
+    @Test
+    void rejectsInvalidMetadataBeforeReturningCacheDirectives(EmbeddedServer server, ReactiveClientMetadataHttpClient client,
+                                                              ClientMetadataHttpClient blockingClient) {
+        String clientId = server.getURL() + NEAR_MISS_PATH + "encoded";
+        assertEquals(Reason.CLIENT_ID_MISMATCH, assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadataResponse(clientId)).block()).getReason());
+        assertEquals(Reason.CLIENT_ID_MISMATCH, assertThrows(InvalidClientMetadataException.class,
+            () -> blockingClient.clientMetadataResponse(clientId)).getReason());
     }
 
     /**
@@ -702,6 +734,15 @@ class ClientMetadataHttpClientTest {
         String clientMetadata() {
             counter.metadataRequests.incrementAndGet();
             return withClientId(embeddedServer.getURL() + METADATA_PATH);
+        }
+
+        @Secured(SecurityRule.IS_ANONYMOUS)
+        @Get(CACHE_CONTROL_PATH)
+        HttpResponse<String> clientMetadataWithCacheControl() {
+            counter.metadataRequests.incrementAndGet();
+            return HttpResponse.ok(withClientId(embeddedServer.getURL() + CACHE_CONTROL_PATH))
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=60")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store");
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

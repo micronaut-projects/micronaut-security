@@ -235,6 +235,12 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     @Override
     @SingleResult
     public Publisher<ClientMetadata> clientMetadata(String clientId) {
+        return clientMetadataResponse(clientId).map(ClientMetadataResponse::metadata);
+    }
+
+    @Override
+    @SingleResult
+    public Mono<ClientMetadataResponse> clientMetadataResponse(String clientId) {
         String invalidUrlMessage = ClientIdUrl.validate(clientId, configuration);
         if (invalidUrlMessage != null) {
             return Mono.error(new InvalidClientMetadataException(Reason.INVALID_CLIENT_ID_URL, invalidUrlMessage));
@@ -243,7 +249,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             .switchIfEmpty(Mono.error(() -> unreachable(null)))
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
-            .flatMap(response -> Mono.fromCallable(() -> readMetadata(clientId, response)));
+            .map(response -> new ClientMetadataResponse(readMetadata(clientId, response), response.getHeaders().getAll(HttpHeaders.CACHE_CONTROL)));
     }
 
     /**

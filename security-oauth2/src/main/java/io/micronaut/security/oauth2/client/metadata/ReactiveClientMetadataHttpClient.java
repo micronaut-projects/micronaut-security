@@ -18,6 +18,9 @@ package io.micronaut.security.oauth2.client.metadata;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.async.annotation.SingleResult;
 import org.reactivestreams.Publisher;
+import reactor.core.publisher.Mono;
+
+import java.util.List;
 
 /**
  * Reactive HTTP client that fetches the {@link ClientMetadata} document of an OAuth 2.0 client, as described by the
@@ -111,7 +114,7 @@ import org.reactivestreams.Publisher;
  *     {@code jwks} or {@code jwks_uri} for {@code private_key_jwt} (Section 5).</li>
  *     <li>Validating the {@code redirect_uris} and the other metadata values. Their URLs, such as {@code logo_uri} and
  *     {@code jwks_uri}, are not fetched or checked.</li>
- *     <li>Caching the document.</li>
+ *     <li>Caching the document. Use {@link #clientMetadataResponse(String)} to obtain its cache directives.</li>
  *     <li>Not echoing the details of an {@link InvalidClientMetadataException} to unauthenticated users.</li>
  * </ul>
  *
@@ -133,4 +136,18 @@ public interface ReactiveClientMetadataHttpClient {
      */
     @SingleResult
     Publisher<ClientMetadata> clientMetadata(String clientId);
+
+    /**
+     * Fetches the same document as {@link #clientMetadata(String)} and includes the response's {@code Cache-Control}
+     * field values. Implementations that only supply metadata inherit an empty list of field values.
+     *
+     * @param clientId The URL of the client metadata document
+     * @return A publisher that emits the metadata and cache directives together or signals the same error as
+     *         {@link #clientMetadata(String)}
+     * @since 5.6.0
+     */
+    @SingleResult
+    default Publisher<ClientMetadataResponse> clientMetadataResponse(String clientId) {
+        return Mono.from(clientMetadata(clientId)).map(metadata -> new ClientMetadataResponse(metadata, List.of()));
+    }
 }

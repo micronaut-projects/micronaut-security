@@ -39,6 +39,10 @@ snippet::io.micronaut.security.docs.clientmetadata.BlockingClientRegistration[ta
 
 WARNING: Do not call the blocking client on a Netty event loop thread: it fails with an `IllegalStateException`, without fetching the document. Call it from a blocking thread, for example in a controller annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`, or use the reactive client.
 
+If you cache metadata, use `clientMetadataResponse(clientId)` on either client. A single fetch gives you an api:security.oauth2.client.metadata.ClientMetadataResponse[] with the validated document in `metadata()` and an immutable list of the response's `Cache-Control` field values in `cacheControl()`. The list is empty when the header is absent. Each value may contain several directives. A replacement client that implements only `clientMetadata` also returns an empty list.
+
+The clients do not cache documents. Apply the directives in your cache, including `no-store` and `max-age`, and set an upper bound on the cache lifetime. Never cache failed responses or invalid documents. See https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2[Section 6.2 of the draft].
+
 == Errors
 
 Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadataException[] when the document cannot be used. `getReason()` says why:

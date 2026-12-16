@@ -43,12 +43,17 @@ final class DefaultClientMetadataHttpClient implements ClientMetadataHttpClient 
 
     @Override
     public ClientMetadata clientMetadata(String clientId) {
+        return clientMetadataResponse(clientId).metadata();
+    }
+
+    @Override
+    public ClientMetadataResponse clientMetadataResponse(String clientId) {
         // block() subscribes before it checks the thread, so the document would be fetched anyway
         if (!blockingCalls.arePermitted()) {
             throw new IllegalStateException("The blocking client metadata client was called on the thread "
                 + Thread.currentThread().getName() + ", which must not block. Call it from another thread, or use the reactive client");
         }
-        return Mono.from(delegate.clientMetadata(clientId))
+        return Mono.from(delegate.clientMetadataResponse(clientId))
             .blockOptional()
             .orElseThrow(() -> new InvalidClientMetadataException(InvalidClientMetadataException.Reason.NO_DOCUMENT,
                 "No client metadata document was returned"));
