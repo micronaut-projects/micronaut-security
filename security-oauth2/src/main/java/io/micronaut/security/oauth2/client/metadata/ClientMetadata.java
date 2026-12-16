@@ -16,6 +16,7 @@
 package io.micronaut.security.oauth2.client.metadata;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.serde.annotation.Serdeable;
@@ -29,7 +30,8 @@ import java.util.Map;
  * property that a client metadata document published at the client identifier URL contains, and the
  * {@code token_endpoint_auth_methods_supported} and {@code token_endpoint_auth_signing_alg} properties registered by
  * OpenID Connect.
- * All the fields are optional. The elements of the arrays and the values of the JWK Set may be {@code null}, as they may be in the JSON document.
+ * All fields are optional. Serialization omits null fields and preserves empty arrays, since an omitted field may have a default.
+ * The elements of the arrays and the values of the JWK Set may be {@code null}, as they may be in the JSON document.
  * Properties it does not model are ignored when it is read, whatever {@code micronaut.serde.deserialization.ignore-unknown}
  * is set to: extension properties, and the language-tagged values of RFC 7591 Section 2.2, such as {@code client_name#fr},
  * which are dropped. {@code clientName} and the other human-readable fields are the values without a language tag.
@@ -63,6 +65,7 @@ import java.util.Map;
 @Serdeable
 @Experimental
 @JsonIgnoreProperties(ignoreUnknown = true)
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ClientMetadata(
     @JsonProperty("client_id")
     @Nullable

@@ -1,5 +1,6 @@
 package io.micronaut.security.oauth2.client.metadata;
 
+import io.micronaut.context.ApplicationContext;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.core.type.Argument;
@@ -201,6 +202,24 @@ class ClientMetadataTest {
         ClientMetadata metadata = jsonMapper.readValue("{\"redirect_uris\":[null],\"jwks\":{\"keys\":null}}", ClientMetadata.class);
         assertEquals(Collections.singletonList(null), metadata.redirectUris());
         assertEquals(Collections.singletonMap("keys", null), metadata.jwks());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NON_EMPTY", "ALWAYS"})
+    void publishesOnlyPresentPropertiesIncludingEmptyArrays(String inclusion) throws IOException, JSONException {
+        try (ApplicationContext context = ApplicationContext.run(Map.of("micronaut.serde.serialization.inclusion", inclusion))) {
+            JsonMapper mapper = context.getBean(JsonMapper.class);
+            ClientMetadata metadata = ClientMetadata.builder()
+                .clientId("https://client.example.org/client.json")
+                .grantTypes(List.of())
+                .build();
+
+            String json = mapper.writeValueAsString(metadata);
+            JSONAssert.assertEquals("""
+                {"client_id":"https://client.example.org/client.json","grant_types":[]}
+                """, json, true);
+            assertEquals(metadata, mapper.readValue(json, ClientMetadata.class));
+        }
     }
 
     @Test
