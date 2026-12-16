@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -70,11 +71,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
     private final @Nullable DefaultContentSecurityPolicyGenerator defaultGenerator;
     private final List<ReportingEndpoint> staticEndpoints;
     private final URI url;
-    /**
-     * The validated group configuration, used only when the default generator is not in use.
-     */
-    private volatile String configuredGroup;
-    private volatile Advertised advertised;
+    private final AtomicReference<Advertised> advertised;
 
     /**
      * Creates the CSP reporting endpoint provider.
@@ -96,8 +93,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
         this.defaultGenerator = cspGenerator instanceof DefaultContentSecurityPolicyGenerator generator ? generator : null;
         this.staticEndpoints = staticEndpoints;
         this.url = url(requireLocalPath(controllerConfiguration.getPath()), serverContextPathProvider);
-        this.configuredGroup = ReportToConfigurationProperties.requireValidGroup(reportToConfiguration.getGroup());
-        this.advertised = new Advertised(configuredGroup, endpoint(configuredGroup));
+        this.advertised = new AtomicReference<>(configuredEndpoint());
         warnIfReportUriTargetsTheController(reportUriConfiguration);
     }
 
@@ -146,14 +142,18 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
      */
     @Override
     public @Nullable ReportingEndpoint reportingEndpoint(HttpRequest<?> request) {
-        String group = defaultGenerator == null ? configuredGroup : defaultGenerator.reportToGroup(request);
+        Advertised current = advertised.get();
+        if (defaultGenerator == null) {
+            return current.endpoint();
+        }
+        String group = defaultGenerator.reportToGroup(request);
         if (group == null) {
             return null;
         }
-        Advertised current = advertised;
         if (!group.equals(current.group())) {
-            current = new Advertised(group, endpoint(group));
-            advertised = current;
+            Advertised updated = new Advertised(group, endpoint(group));
+            advertised.compareAndSet(current, updated);
+            return updated.endpoint();
         }
         return current.endpoint();
     }
@@ -175,10 +175,15 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
             return;
         }
         try {
-            configuredGroup = ReportToConfigurationProperties.requireValidGroup(reportToConfiguration.getGroup());
+            advertised.set(configuredEndpoint());
         } catch (ConfigurationException e) {
             LOG.error("Keeping the previous CSP reporting group because the refreshed configuration is invalid: {}", e.getMessage());
         }
+    }
+
+    private Advertised configuredEndpoint() {
+        String group = ReportToConfigurationProperties.requireValidGroup(reportToConfiguration.getGroup());
+        return new Advertised(group, endpoint(group));
     }
 
     /**

@@ -108,7 +108,7 @@ class ContentSecurityPolicyController {
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Post
     @Consumes(APPLICATION_REPORTS_JSON)
-    HttpResponse<?> report(HttpRequest<?> request, @Body @Nullable InputStream body) {
+    HttpResponse<Void> report(HttpRequest<?> request, @Body @Nullable InputStream body) {
         InputStream bodyStream = body != null ? body : requestBody(request);
         if (bodyStream == null) {
             return HttpResponse.badRequest();
@@ -117,7 +117,7 @@ class ContentSecurityPolicyController {
         // Closing the stream discards the part of a rejected body that was not read.
         try (InputStream stream = bodyStream) {
             reports = reader.read(REPORTS, REPORTS_JSON, request.getHeaders(), stream);
-        } catch (CodecException | IOException e) {
+        } catch (CodecException | IOException _) {
             // The reader logged the reason; the response does not repeat it to the anonymous client.
             return HttpResponse.badRequest();
         }

@@ -48,11 +48,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import static io.micronaut.security.csp.BooleanPropertiesCheck.PROPERTY_REPORT_TO_ENABLED;
+import static io.micronaut.security.csp.BooleanPropertiesCheck.PROPERTY_REPORT_URI_ENABLED;
+import static io.micronaut.security.csp.BooleanPropertiesCheck.PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED;
 import static io.micronaut.security.csp.ContentSecurityPolicyDirectiveNames.BASE_URI;
 import static io.micronaut.security.csp.ContentSecurityPolicyKeywords.BLOB;
 import static io.micronaut.security.csp.ContentSecurityPolicyDirectiveNames.CONNECT_SRC;
@@ -115,11 +119,8 @@ import static io.micronaut.security.csp.ContentSecurityPolicyKeywords.WSS;
 public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPolicyGenerator {
     private static final Logger LOG = LoggerFactory.getLogger(DefaultContentSecurityPolicyGenerator.class);
     private static final String PROPERTY_PREFIX = ContentSecurityPolicyConfigurationProperties.PREFIX + ".";
-    private static final String PROPERTY_REPORT_URI_ENABLED = PROPERTY_PREFIX + REPORT_URI + ".enabled";
     private static final String PROPERTY_REPORT_URI_VALUES = PROPERTY_PREFIX + REPORT_URI + ".values";
-    private static final String PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED = PROPERTY_PREFIX + REQUIRE_TRUSTED_TYPES_FOR + ".enabled";
     private static final String PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_VALUE = PROPERTY_PREFIX + REQUIRE_TRUSTED_TYPES_FOR + ".value";
-    private static final String PROPERTY_REPORT_TO_ENABLED = ReportToConfigurationProperties.PREFIX + ".enabled";
     /**
      * Keyword source expressions, in the order in which they are emitted, with the configuration
      * flag that enables each of them.
@@ -201,7 +202,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * response, so the configuration is read once, at creation and on a configuration refresh,
      * instead of per response.
      */
-    private volatile Snapshot snapshot;
+    private final AtomicReference<Snapshot> snapshot;
     /**
      * The request attribute that holds the snapshot that this generator's first use in a request
      * read. The nonce decision, the {@code Reporting-Endpoints} group and the policy of one response
@@ -222,7 +223,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
                                                     ContentSecurityPolicyDirectiveConfigurations directiveConfigurations) {
         this.cspConfiguration = cspConfiguration;
         this.directiveConfigurations = directiveConfigurations;
-        this.snapshot = buildSnapshot();
+        this.snapshot = new AtomicReference<>(buildSnapshot());
     }
 
     /**
@@ -231,7 +232,6 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * them, the error is logged and the previous policy is kept.
      */
     void refresh() {
-        Snapshot previous = snapshot;
         Snapshot refreshed;
         try {
             refreshed = buildSnapshot();
@@ -239,7 +239,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
             LOG.error("Keeping the previous Content Security Policy because the refreshed configuration is invalid: {}", e.getMessage());
             return;
         }
-        snapshot = refreshed;
+        Snapshot previous = snapshot.getAndSet(refreshed);
         if ((previous.reportTo() == null) != (refreshed.reportTo() == null)) {
             LOG.warn("{} changed in a configuration refresh. The report controller and its Reporting-Endpoints entry are registered "
                 + "at startup only; restart the application to register or remove them.", PROPERTY_REPORT_TO_ENABLED);
@@ -753,7 +753,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * @since 5.6.0
      */
     public boolean isReportOnly() {
-        return snapshot.reportOnly();
+        return snapshot.get().reportOnly();
     }
 
     /**
@@ -828,7 +828,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
         if (request.getAttribute(snapshotAttribute).orElse(null) instanceof Snapshot pinned) {
             return pinned;
         }
-        Snapshot current = snapshot;
+        Snapshot current = snapshot.get();
         request.setAttribute(snapshotAttribute, current);
         return current;
     }
@@ -840,7 +840,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * @return the snapshot to build directives from
      */
     private Snapshot currentSnapshot() {
-        return generationSnapshot.isBound() ? generationSnapshot.get() : snapshot;
+        return generationSnapshot.isBound() ? generationSnapshot.get() : snapshot.get();
     }
 
     private static Map<String, Function<ContentSecurityPolicyDirectiveConfigurations, DirectiveConfiguration>> directiveConfigurationGetters() {

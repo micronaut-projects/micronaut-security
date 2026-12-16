@@ -53,11 +53,11 @@ final class ContentSecurityPolicyReportLengthFilter {
      * @return HTTP 400, or {@code null} to continue with a body within the limit or without a declared length
      */
     @RequestFilter
-    @Nullable HttpResponse<?> rejectDeclaredLengthOverTheLimit(HttpRequest<?> request) {
+    @Nullable HttpResponse<Void> rejectDeclaredLengthOverTheLimit(HttpRequest<?> request) {
         try {
             reader.checkDeclaredLength(request.getHeaders());
             return null;
-        } catch (CodecException e) {
+        } catch (CodecException _) {
             // The reader logged the reason; the response does not repeat it to the anonymous client.
             return HttpResponse.badRequest();
         }

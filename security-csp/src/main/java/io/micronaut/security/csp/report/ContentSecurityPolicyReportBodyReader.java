@@ -114,8 +114,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
                                                             InputStream inputStream) throws CodecException {
         checkDeclaredLength(httpHeaders);
         List<@Nullable SerializedContentSecurityPolicyReport> serializedReports;
-        try {
-            BoundedInputStream batch = new BoundedInputStream(inputStream);
+        try (BoundedInputStream batch = new BoundedInputStream(inputStream)) {
             serializedReports = jsonMapper.readValue(batch, Argument.listOf(SerializedContentSecurityPolicyReport.class));
             if (serializedReports != null) {
                 batch.finish();

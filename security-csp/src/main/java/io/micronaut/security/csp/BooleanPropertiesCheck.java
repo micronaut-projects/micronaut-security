@@ -62,6 +62,9 @@ final class BooleanPropertiesCheck {
      * The spellings that boolean binding understands, compared without case.
      */
     static final Set<String> BOOLEAN_VALUES = Set.of("true", "false", "yes", "no", "on", "off", "y", "n");
+    static final String PROPERTY_REPORT_URI_ENABLED = PROPERTY_REPORT_URI + ".enabled";
+    static final String PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED = PROPERTY_REQUIRE_TRUSTED_TYPES_FOR + ".enabled";
+    static final String PROPERTY_REPORT_TO_ENABLED = ReportToConfigurationProperties.PREFIX + ".enabled";
     private static final List<String> PREFIXES = List.of(PROPERTY_BASE_URI, PROPERTY_CONNECT_SRC, PROPERTY_DEFAULT_SRC,
         PROPERTY_FENCED_FRAME_SRC, PROPERTY_FONT_SRC, PROPERTY_FORM_ACTION, PROPERTY_FRAME_ANCESTORS, PROPERTY_FRAME_SRC,
         PROPERTY_IMG_SRC, PROPERTY_MANIFEST_SRC, PROPERTY_MEDIA_SRC, PROPERTY_OBJECT_SRC, PROPERTY_PREFETCH_SRC,
@@ -75,8 +78,8 @@ final class BooleanPropertiesCheck {
     /**
      * The other boolean policy settings.
      */
-    private static final List<String> OTHER_PROPERTIES = List.of(PREFIX + ".report-only", PROPERTY_REPORT_URI + ".enabled",
-        PROPERTY_REQUIRE_TRUSTED_TYPES_FOR + ".enabled", ReportToConfigurationProperties.PREFIX + ".enabled");
+    private static final List<String> OTHER_PROPERTIES = List.of(PREFIX + ".report-only", PROPERTY_REPORT_URI_ENABLED,
+        PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED, PROPERTY_REPORT_TO_ENABLED);
 
     private final Environment environment;
 
