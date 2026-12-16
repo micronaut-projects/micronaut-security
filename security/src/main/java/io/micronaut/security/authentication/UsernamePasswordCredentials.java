@@ -19,7 +19,12 @@ import io.micronaut.core.annotation.Creator;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotBlank;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 /**
  *
@@ -28,6 +33,9 @@ import java.io.Serializable;
  */
 @Serdeable
 public class UsernamePasswordCredentials implements Serializable, AuthenticationRequest<String, String> {
+    private static final Logger LOG = LoggerFactory.getLogger(UsernamePasswordCredentials.class);
+    private static final String DELIMITER = ":";
+
     @NotBlank
     private String username;
 
@@ -49,6 +57,37 @@ public class UsernamePasswordCredentials implements Serializable, Authentication
      * Default constructor.
      */
     public UsernamePasswordCredentials() {
+    }
+
+    /**
+     * Decodes the credentials of the HTTP Basic authentication scheme: the Base64 encoding of the username and the
+     * password joined by a colon. The credentials are split at the first colon; hence, the password may contain colons.
+     *
+     * @param credentials Base64 encoded credentials, without the {@code Basic} scheme prefix
+     * @return The decoded credentials, or {@code null} if the value is not valid Base64 or it does not contain a colon.
+     * @see <a href="https://www.rfc-editor.org/rfc/rfc7617#section-2">RFC 7617 - The 'Basic' Authentication Scheme</a>
+     * @since 5.6.0
+     */
+    @Nullable
+    public static UsernamePasswordCredentials decodeBase64(String credentials) {
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(credentials);
+        } catch (IllegalArgumentException e) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Error while trying to Base 64 decode the basic auth credentials");
+            }
+            return null;
+        }
+        String token = new String(decoded, StandardCharsets.UTF_8);
+        int index = token.indexOf(DELIMITER);
+        if (index == -1) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Bad format of the basic auth header - Delimiter : not found");
+            }
+            return null;
+        }
+        return new UsernamePasswordCredentials(token.substring(0, index), token.substring(index + DELIMITER.length()));
     }
 
     /**

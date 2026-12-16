@@ -64,6 +64,7 @@ import static io.micronaut.security.endpoints.TokenRefreshRequest.GRANT_TYPE;
  * @author Graeme Rocher
  * @since 1.0
  */
+@Deprecated(forRemoval = true)
 @Requires(property = OauthControllerConfigurationProperties.PREFIX + ".enabled", notEquals = StringUtils.FALSE)
 @Requires(classes = Controller.class)
 @Requires(beans = RefreshTokenPersistence.class)

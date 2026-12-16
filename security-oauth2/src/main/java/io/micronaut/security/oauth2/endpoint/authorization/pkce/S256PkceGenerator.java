@@ -88,7 +88,7 @@ public class S256PkceGenerator implements PkceGenerator {
             byte[] digestBytes = sha256Digester.digest();
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digestBytes);
         } catch (NoSuchAlgorithmException e) {
-            throw new ConfigurationException("SHA-256 is not supported on this device!. This should bean should not have been loaded");
+            throw new ConfigurationException("SHA-256 is not available; this bean should not have been loaded");
         }
     }
 }

@@ -183,6 +183,7 @@ oauth:
     revocation: Revocation
     user-info: UserInfo Endpoint
     protectedResourceMetadata: Protected Resource Metadata
+    authorization: Authorization Endpoint
   custom-client: Custom Clients
   providerHttpClient: HTTP Clients for the Provider
   proxyToAuthServer: Proxy .well-known requests to Auth Server

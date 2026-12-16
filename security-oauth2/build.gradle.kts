@@ -21,6 +21,10 @@ dependencies {
     implementation(mnReactor.micronaut.reactor)
 
     testCompileOnly(projects.micronautSecurityProcessor)
+    testAnnotationProcessor(mnData.micronaut.data.processor)
+    testImplementation(mnData.micronaut.data.jdbc)
+    testImplementation(mnSql.micronaut.jdbc.hikari)
+    testRuntimeOnly(mnSql.h2)
 
     testImplementation(mnSerde.micronaut.serde.jackson)
     testImplementation(projects.micronautSecuritySession)
