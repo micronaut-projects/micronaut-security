@@ -108,8 +108,9 @@ final class BooleanPropertiesCheck {
     }
 
     private void check(String property) {
+        // Boolean binding compares the original string. Trimming here would accept " true " even though it binds as false.
         environment.getProperty(property, String.class)
-            .filter(value -> !BOOLEAN_VALUES.contains(value.trim().toLowerCase(Locale.ROOT)))
+            .filter(value -> !BOOLEAN_VALUES.contains(value.toLowerCase(Locale.ROOT)))
             .ifPresent(value -> {
                 throw new ConfigurationException(property + " is \"" + ContentSecurityPolicyUtils.printable(value)
                     + "\", which is not a boolean and would bind as false. Use true or false.");

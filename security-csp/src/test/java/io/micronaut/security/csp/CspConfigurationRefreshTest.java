@@ -38,6 +38,8 @@ import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.runtime.context.scope.refresh.RefreshEvent;
 import io.micronaut.security.csp.nonce.ContentSecurityPolicyNonceGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
@@ -186,8 +188,9 @@ class CspConfigurationRefreshTest {
         }
     }
 
-    @Test
-    void aRefreshedSettingThatIsNotABooleanIsRejected() {
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "ture", " true "})
+    void aRefreshedSettingThatIsNotABooleanIsRejected(String value) {
         Map<String, Object> properties = new HashMap<>(Map.of(
             "micronaut.security.csp.script-src.self", true,
             "micronaut.security.csp.script-src.nonce", true,
@@ -195,8 +198,8 @@ class CspConfigurationRefreshTest {
         try (ApplicationContext context = ApplicationContext.builder().propertySources(PropertySource.of("refreshable", properties)).start()) {
             ContentSecurityPolicyGenerator generator = context.getBean(ContentSecurityPolicyGenerator.class);
 
-            properties.put("micronaut.security.csp.script-src.nonce", "1");
-            properties.put("micronaut.security.csp.frame-ancestors.enabled", "ture");
+            properties.put("micronaut.security.csp.script-src.nonce", value);
+            properties.put("micronaut.security.csp.frame-ancestors.enabled", value);
             List<ILoggingEvent> errors = capture(Level.ERROR, ContentSecurityPolicyGeneratorRefreshListener.class, () -> refresh(context));
 
             ContentSecurityPolicy policy = policy(generator);

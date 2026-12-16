@@ -397,8 +397,7 @@ public record ContentSecurityPolicy(List<ContentSecurityPolicyDirective> directi
      * preserved. The parser does not reject unknown directives, so callers can inspect the header as it
      * was received. A component that cannot be represented as a {@link ContentSecurityPolicyDirective},
      * because its name contains a character other than a letter, digit or hyphen, or its value contains
-     * a control character other than a tab, is skipped instead of failing the parse; user agents do not
-     * enforce such a component either.</p>
+     * a non-ASCII character or a control character other than a tab, is skipped.</p>
      *
      * <p>This parses a single policy. A header value that combines several policies with commas is
      * not split, and a user agent enforces each of those policies separately; do not use the result

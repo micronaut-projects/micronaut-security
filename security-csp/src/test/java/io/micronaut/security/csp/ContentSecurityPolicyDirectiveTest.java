@@ -100,8 +100,9 @@ class ContentSecurityPolicyDirectiveTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"'self'; report-uri https://attacker.example", "'self'\r\nX-Injected: 1", "'self'\u0000"})
-    void rejectsAValueThatWouldEndTheDirectiveOrTheHeader(String value) {
+    @ValueSource(strings = {"'self'; report-uri https://attacker.example", "'self'\r\nX-Injected: 1", "'self'\u0000",
+        "https://café.example", "https://例.example"})
+    void rejectsInvalidDirectiveValues(String value) {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
             () -> new ContentSecurityPolicyDirective(ContentSecurityPolicyDirectiveNames.SCRIPT_SRC, value));
 

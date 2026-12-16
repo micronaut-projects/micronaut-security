@@ -28,9 +28,9 @@ import static io.micronaut.security.csp.ContentSecurityPolicyKeywords.QUOTED_SEL
  * A directive in a Content Security Policy.
  *
  * <p>Values are stored in their header representation. Use {@link #values()} to obtain the
- * individual whitespace-separated CSP tokens. The name must be a directive name, and the value must
- * not contain a semicolon or a control character other than a tab, so that a directive cannot end
- * itself or the header and add directives. Otherwise, source expressions are written verbatim: a
+ * individual whitespace-separated CSP tokens. The name must be a directive name. The value may
+ * contain tabs and printable ASCII characters other than semicolons. Browsers ignore a directive
+ * that contains a non-ASCII character. Otherwise, source expressions are written verbatim. A
  * value built from request or tenant data can still add source expressions with a space, or a
  * second policy with a comma, so validate such data before passing it.</p>
  *
@@ -47,8 +47,8 @@ public record ContentSecurityPolicyDirective(String name, @Nullable String value
      *
      * @param name the directive name, made of letters, digits and hyphens
      * @param value the directive value, or {@code null} for directives without a value
-     * @throws IllegalArgumentException if the name is not a directive name, or the value contains a
-     * semicolon or a control character other than a tab
+     * @throws IllegalArgumentException if the name is not a directive name, or the value contains
+     * a semicolon, a non-ASCII character or a control character other than a tab
      */
     public ContentSecurityPolicyDirective {
         if (!isValidName(name)) {
@@ -56,7 +56,7 @@ public record ContentSecurityPolicyDirective(String name, @Nullable String value
         }
         if (!isSafeValue(value)) {
             throw new IllegalArgumentException("The value of the Content Security Policy directive " + name
-                + " must not contain a semicolon or a control character, which would end the directive or the header");
+                + " may contain only tabs and printable ASCII characters other than semicolons");
         }
     }
 
@@ -84,7 +84,7 @@ public record ContentSecurityPolicyDirective(String name, @Nullable String value
      * Tests whether a value can be the value of a directive.
      *
      * @param value a directive value, or {@code null}
-     * @return whether the value is absent or contains neither a semicolon nor a control character other than a tab
+     * @return whether the value is absent or contains only tabs and printable ASCII characters other than semicolons
      */
     static boolean isSafeValue(@Nullable String value) {
         if (value == null) {
@@ -92,7 +92,7 @@ public record ContentSecurityPolicyDirective(String name, @Nullable String value
         }
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            if (c == ';' || c < ' ' && c != '\t' || c == 0x7F) {
+            if (c == ';' || c < ' ' && c != '\t' || c > '~') {
                 return false;
             }
         }

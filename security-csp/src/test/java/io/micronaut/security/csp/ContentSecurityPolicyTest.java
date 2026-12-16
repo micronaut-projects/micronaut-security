@@ -117,6 +117,14 @@ class ContentSecurityPolicyTest {
     }
 
     @Test
+    void ignoresANonAsciiDirectiveBeforeSelectingTheFirstDuplicate() {
+        ContentSecurityPolicy policy = ContentSecurityPolicy.of("script-src https://café.example; script-src 'self'");
+
+        assertEquals("'self'", policy.scriptSrc().value());
+        assertEquals("script-src 'self'", policy.toHeaderValue());
+    }
+
+    @Test
     void parsesEdgeCasesOfTheHeaderSyntax() {
         ContentSecurityPolicy csp = ContentSecurityPolicy.of(
             " ;default-src   'self'  ;; SCRIPT-SRC 'nonce-abc' https://cdn.example.com; script-src 'none'; upgrade-insecure-requests ; ");

@@ -94,8 +94,11 @@ class CspStartupLogTest {
     @ParameterizedTest
     @CsvSource({
         "micronaut.security.csp.frame-ancestors.enabled, ture",
+        "micronaut.security.csp.frame-ancestors.enabled, ' true '",
         "micronaut.security.csp.form-action.enabled, 1",
         "micronaut.security.csp.script-src.nonce, 1",
+        "micronaut.security.csp.script-src.nonce, 'true '",
+        "micronaut.security.csp.report-to.enabled, ' yes '",
         "micronaut.security.csp.style-src.unsafe-inline, enabled",
         "micronaut.security.csp.img-src.data, t",
         "micronaut.security.csp.report-only, 0",
@@ -172,7 +175,7 @@ class CspStartupLogTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"true", "FALSE", " yes ", "off", "n", "Y", "ON", "no"})
+    @ValueSource(strings = {"true", "FALSE", "yes", "off", "n", "Y", "ON", "no"})
     void acceptsEverySpellingOfABooleanPolicySetting(String value) {
         assertDoesNotThrow(() -> run(Map.of(
             "micronaut.security.csp.report-to.enabled", value,

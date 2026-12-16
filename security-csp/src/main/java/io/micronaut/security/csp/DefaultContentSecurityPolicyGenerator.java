@@ -163,12 +163,6 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      */
     private static final List<String> QUOTED_PREFIXES = List.of("sha256-", "sha384-", "sha512-", NONCE_PREFIX);
     /**
-     * Characters that end a directive ({@code ;}), a policy ({@code ,}) or the header (control
-     * characters other than a tab), and non-ASCII characters, which make browsers ignore the whole
-     * directive. A tab, like a space, separates source expressions.
-     */
-    private static final Pattern UNSAFE_HEADER_CHARACTERS = Pattern.compile("[;,]|[^\\t\\x20-\\x7E]");
-    /**
      * The start of a hash source expression.
      */
     private static final Pattern HASH_SOURCE = Pattern.compile("'sha(256|384|512)-", Pattern.CASE_INSENSITIVE);
@@ -370,7 +364,8 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * @throws ConfigurationException if the value is unsafe
      */
     private static void requireSafeHeaderValue(String property, String value) {
-        if (UNSAFE_HEADER_CHARACTERS.matcher(value).find()) {
+        // A configured source must also stay within one policy.
+        if (!ContentSecurityPolicyDirective.isSafeValue(value) || value.indexOf(',') >= 0) {
             throw new ConfigurationException(property + " contains \"" + ContentSecurityPolicyUtils.printable(value) + "\", which has a ';', ',', control or non-ASCII "
                 + "character. ';' and ',' would end the directive or policy, and browsers ignore a directive with a non-ASCII character. "
                 + "Configure each source expression as a separate value, and write internationalized host names in punycode.");
