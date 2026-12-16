@@ -156,6 +156,30 @@ class ContentSecurityPolicyReportBodyReaderTest {
     @Test
     void acceptsTheMaximumNumberOfReports() {
         assertEquals(MAX_REPORTS, read(hashBatch(MAX_REPORTS)).size());
+        String report = envelope(VIOLATION, violationBody(Map.of("sample", text("[]{}:,".repeat(100)))));
+        assertEquals(MAX_REPORTS, read("[" + (report + ",").repeat(MAX_REPORTS - 1) + report + "]").size());
+    }
+
+    @Test
+    void boundsNestingEvenInReportsThatAreSkipped() {
+        // The envelope and batch account for two levels.
+        String nested = "[".repeat(30) + "]".repeat(30);
+        assertEquals(List.of(), read(batch(envelope("deprecation", nested))));
+
+        CodecException failure = assertThrows(CodecException.class, () -> read(batch(envelope("deprecation", "[" + nested + "]"))));
+        assertEquals("A Reporting API batch must not exceed 32 levels of JSON nesting", failure.getMessage());
+    }
+
+    @Test
+    void boundsTheNumberOfJsonStructuresEvenInReportsThatAreSkipped() {
+        // At the limit the batch contains 8192 structural characters, including the envelope.
+        String prefix = "[{\"type\":\"deprecation\",\"body\":[";
+        String suffix = "]}]";
+        String elements = "{},".repeat(2727);
+        assertEquals(List.of(), read(prefix + elements + "{}" + suffix));
+
+        CodecException failure = assertThrows(CodecException.class, () -> read(prefix + elements + "{},0" + suffix));
+        assertEquals("A Reporting API batch must not exceed 8192 JSON structural characters", failure.getMessage());
     }
 
     @ParameterizedTest(name = "{0}")

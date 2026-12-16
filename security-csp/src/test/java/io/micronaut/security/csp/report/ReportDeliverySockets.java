@@ -64,7 +64,9 @@ final class ReportDeliverySockets {
         out.write(headers(server, chunked));
         byte[] chunk = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1024];
         Arrays.fill(chunk, (byte) ' ');
+        // A complete batch followed by whitespace must still be checked up to the byte limit.
         chunk[0] = '[';
+        chunk[1] = ']';
         out.write((Integer.toHexString(chunk.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
         out.write(chunk);
         out.write("\r\n".getBytes(StandardCharsets.US_ASCII));

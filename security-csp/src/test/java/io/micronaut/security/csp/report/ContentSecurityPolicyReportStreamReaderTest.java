@@ -56,16 +56,13 @@ class ContentSecurityPolicyReportStreamReaderTest {
     }
 
     @Test
-    void endsTheCopyOfALargerBodyWithAnExceptionAndReadsOneByteOverTheLimit() throws IOException {
+    void retainsExactlyOneByteOverTheLimitForTheBodyReader() throws IOException {
         CountingInputStream body = new CountingInputStream(new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2]);
 
         InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), body);
 
         assertEquals(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1, body.read);
-        byte[] limit = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES];
-        assertEquals(limit.length, copy.readNBytes(limit, 0, limit.length));
-        IOException exception = assertThrows(IOException.class, copy::read, "a truncated body is not mistaken for a complete one");
-        assertEquals(ContentSecurityPolicyReportBodyReader.BODY_TOO_LARGE, exception.getMessage());
+        assertEquals(body.read, copy.readAllBytes().length);
     }
 
     @Test

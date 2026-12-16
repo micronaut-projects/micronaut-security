@@ -33,6 +33,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
@@ -127,17 +129,29 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         assertEquals(List.of(), listener.batches);
     }
 
-    @Test
-    void acceptsABoundBodyThatFillsTheLimit() {
-        byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES];
-        Arrays.fill(body, (byte) ' ');
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void countsTrailingWhitespaceAgainstTheBodyLimit(int excessBytes) {
+        byte[] bytes = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + excessBytes];
+        Arrays.fill(bytes, (byte) ' ');
         byte[] batch = CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8);
-        System.arraycopy(batch, 0, body, 0, batch.length);
+        System.arraycopy(batch, 0, bytes, 0, batch.length);
 
-        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(body));
+        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(bytes));
 
-        assertEquals(HttpStatus.NO_CONTENT, response.getStatus());
-        assertEquals(1, listener.batches.size());
+        assertEquals(excessBytes == 0 ? HttpStatus.NO_CONTENT : HttpStatus.BAD_REQUEST, response.getStatus());
+        assertEquals(excessBytes == 0 ? 1 : 0, listener.batches.size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 16384})
+    void rejectsTrailingContentBeforeDeliveringAnyReports(int padding) {
+        byte[] bytes = (CSP_HASH_BATCH + " ".repeat(padding) + "[]").getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(bytes));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+        assertEquals(List.of(), listener.batches);
     }
 
     @Test
@@ -152,7 +166,7 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         HttpResponse<?> response = controller().report(delivery(null), body);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
-        assertTrue(body.read < bytes.length, "the body is not read to its end");
+        assertEquals(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1, body.read);
         assertTrue(body.closed, "the rest of a rejected body is discarded");
         assertEquals(List.of(), listener.batches);
     }

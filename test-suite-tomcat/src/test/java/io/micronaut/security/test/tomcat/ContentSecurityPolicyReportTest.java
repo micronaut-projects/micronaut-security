@@ -191,7 +191,9 @@ class ContentSecurityPolicyReportTest {
         out.write(headers(chunked));
         byte[] chunk = new byte[MAX_BODY_BYTES + 1024];
         Arrays.fill(chunk, (byte) ' ');
-        chunk[0] = '[';
+        // Complete the JSON array early so ignoring the rest would deliver a report.
+        byte[] report = REPORT.getBytes(StandardCharsets.UTF_8);
+        System.arraycopy(report, 0, chunk, 0, report.length);
         out.write((Integer.toHexString(chunk.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
         out.write(chunk);
         out.write("\r\n".getBytes(StandardCharsets.US_ASCII));

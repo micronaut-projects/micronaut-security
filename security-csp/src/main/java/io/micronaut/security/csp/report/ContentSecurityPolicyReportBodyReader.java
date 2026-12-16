@@ -35,9 +35,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -67,6 +67,10 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
      */
     static final int MAX_BODY_BYTES = 1024 * 1024;
     static final String BODY_TOO_LARGE = "A Reporting API batch must not be larger than " + MAX_BODY_BYTES + " bytes";
+    // A CSP batch has three levels and fewer than 40 structural characters per full violation
+    // report. Leave room for extensions while bounding tree allocation even for skipped reports.
+    private static final int MAX_DEPTH = 32;
+    private static final int MAX_STRUCTURAL_CHARACTERS = 8192;
     private static final String TOO_MANY_REPORTS = "A Reporting API batch must not contain more than " + MAX_REPORTS + " reports";
     private static final Logger LOG = LoggerFactory.getLogger(ContentSecurityPolicyReportBodyReader.class);
     private static final int MAX_STATUS_CODE = 65_535;
@@ -111,7 +115,11 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
         checkDeclaredLength(httpHeaders);
         List<@Nullable SerializedContentSecurityPolicyReport> serializedReports;
         try {
-            serializedReports = jsonMapper.readValue(new BoundedInputStream(inputStream), Argument.listOf(SerializedContentSecurityPolicyReport.class));
+            BoundedInputStream batch = new BoundedInputStream(inputStream);
+            serializedReports = jsonMapper.readValue(batch, Argument.listOf(SerializedContentSecurityPolicyReport.class));
+            if (serializedReports != null) {
+                batch.finish();
+            }
         } catch (IOException | RuntimeException e) {
             String limit = exceededLimit(e);
             if (limit != null) {
@@ -349,9 +357,9 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
     }
 
     /**
-     * Signals that a body exceeds {@link #MAX_BODY_BYTES} or holds more than {@link #MAX_REPORTS} reports.
+     * Signals that a body exceeds a streaming limit.
      */
-    static final class LimitExceededException extends IOException {
+    private static final class LimitExceededException extends IOException {
         LimitExceededException(String message) {
             super(message);
         }
@@ -362,21 +370,39 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
      * no {@code Content-Length}, or once the top-level JSON array has more than {@link #MAX_REPORTS}
      * elements. The elements are counted while the bytes stream through, by tracking strings and
      * nesting depth, so that an oversized batch is rejected before the parser builds its reports.
+     * The caller owns the source stream. A mapper may close this view after the first JSON value,
+     * but the reader still needs to check the remainder of the body.
      */
-    static final class BoundedInputStream extends FilterInputStream {
-        private long remaining = MAX_BODY_BYTES;
+    static final class BoundedInputStream extends InputStream {
+        private final InputStream source;
+        private int remaining = MAX_BODY_BYTES;
         private int depth;
+        private int structuralCharacters;
         private boolean inString;
         private boolean escaped;
+        private boolean arrayEnded;
         private int topLevelSeparators;
 
         BoundedInputStream(InputStream in) {
-            super(in);
+            this.source = in;
+        }
+
+        /**
+         * Checks bytes after the JSON mapper stopped reading, including trailing whitespace.
+         * Avoid allocating a transfer buffer for the usual case where the mapper read everything.
+         */
+        void finish() throws IOException {
+            if (!arrayEnded) {
+                throw new IOException(INVALID_BODY);
+            }
+            if (read() != -1) {
+                transferTo(OutputStream.nullOutputStream());
+            }
         }
 
         @Override
         public int read() throws IOException {
-            int b = super.read();
+            int b = source.read();
             if (b != -1) {
                 consume(1);
                 scan((byte) b);
@@ -386,7 +412,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
 
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
-            int read = super.read(b, off, len);
+            int read = source.read(b, off, Math.min(len, remaining + 1));
             if (read > 0) {
                 consume(read);
                 for (int i = off; i < off + read; i++) {
@@ -404,13 +430,19 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
         }
 
         /**
-         * Counts the top-level array elements by their separators. Bytes of multi-byte UTF-8
+         * Tracks JSON structure outside strings. Bytes of multi-byte UTF-8
          * characters are never ASCII, so they cannot be mistaken for JSON punctuation.
          *
          * @param b the next byte of the body
-         * @throws LimitExceededException if the top-level array has more than {@link #MAX_REPORTS} elements
+         * @throws IOException if the batch exceeds a limit or is followed by anything other than JSON whitespace
          */
-        private void scan(byte b) throws LimitExceededException {
+        private void scan(byte b) throws IOException {
+            if (arrayEnded) {
+                if (b != ' ' && b != '\t' && b != '\r' && b != '\n') {
+                    throw new IOException(INVALID_BODY);
+                }
+                return;
+            }
             if (inString) {
                 if (escaped) {
                     escaped = false;
@@ -421,16 +453,37 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
                 }
                 return;
             }
+            scanStructure(b);
+        }
+
+        private void scanStructure(byte b) throws LimitExceededException {
             switch (b) {
-                case '"' -> inString = true;
-                case '[', '{' -> depth++;
-                case ']', '}' -> depth--;
+                case '"' -> {
+                    inString = true;
+                    return;
+                }
+                case '[', '{' -> {
+                    if (++depth > MAX_DEPTH) {
+                        throw new LimitExceededException("A Reporting API batch must not exceed " + MAX_DEPTH + " levels of JSON nesting");
+                    }
+                }
+                case ']' -> {
+                    depth--;
+                    arrayEnded = depth == 0;
+                }
+                case '}' -> depth--;
                 case ',' -> {
                     if (depth == 1 && ++topLevelSeparators >= MAX_REPORTS) {
                         throw new LimitExceededException(TOO_MANY_REPORTS);
                     }
                 }
-                default -> { }
+                case ':' -> { /* Count the name separator below. */ }
+                default -> {
+                    return;
+                }
+            }
+            if (++structuralCharacters > MAX_STRUCTURAL_CHARACTERS) {
+                throw new LimitExceededException("A Reporting API batch must not exceed " + MAX_STRUCTURAL_CHARACTERS + " JSON structural characters");
             }
         }
     }

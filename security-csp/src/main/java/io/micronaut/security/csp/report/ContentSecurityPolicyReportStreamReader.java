@@ -29,7 +29,6 @@ import org.jspecify.annotations.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.SequenceInputStream;
 
 /**
  * Binds the body of a report delivery as an {@link InputStream} on runtimes that bind a stream
@@ -37,10 +36,9 @@ import java.io.SequenceInputStream;
  *
  * <p>Such a runtime opens the body of the request, passes it to this reader and closes it once the
  * reader returns. The reader therefore copies the body, but reads at most one byte over
- * {@link ContentSecurityPolicyReportBodyReader#MAX_BODY_BYTES}. The copy of a larger body ends
- * with an exception at the limit instead of the end of the body, so that a truncated body is never
- * mistaken for a complete one. The Netty server streams an {@link InputStream} itself and does not
- * use this reader.</p>
+ * {@link ContentSecurityPolicyReportBodyReader#MAX_BODY_BYTES}. The extra byte lets the body
+ * reader detect an oversized batch even when the JSON array ends before the limit. The Netty
+ * server streams an {@link InputStream} itself and does not use this reader.</p>
  */
 @Internal
 @Requires(beans = ContentSecurityPolicyController.class)
@@ -55,20 +53,10 @@ final class ContentSecurityPolicyReportStreamReader implements MessageBodyReader
                             @Nullable MediaType mediaType,
                             Headers httpHeaders,
                             InputStream inputStream) throws CodecException {
-        byte[] bytes;
         try {
-            bytes = inputStream.readNBytes(LIMIT + 1);
+            return new ByteArrayInputStream(inputStream.readNBytes(LIMIT + 1));
         } catch (IOException e) {
             throw new CodecException(UNREADABLE, e);
         }
-        if (bytes.length <= LIMIT) {
-            return new ByteArrayInputStream(bytes);
-        }
-        return new SequenceInputStream(new ByteArrayInputStream(bytes, 0, LIMIT), new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw new ContentSecurityPolicyReportBodyReader.LimitExceededException(ContentSecurityPolicyReportBodyReader.BODY_TOO_LARGE);
-            }
-        });
     }
 }
