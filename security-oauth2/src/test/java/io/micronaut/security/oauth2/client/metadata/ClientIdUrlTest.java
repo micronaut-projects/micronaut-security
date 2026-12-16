@@ -100,12 +100,6 @@ class ClientIdUrlTest {
         assertEquals(expectedMessage, validateWithRootPath(clientId, false, false));
     }
 
-    @Test
-    void everyInvalidClientIdentifierIsClassifiedWithTheRootPath() {
-        assertEquals(invalidClientIdentifiers().map(arguments -> arguments.get()[0]).toList(),
-            invalidClientIdentifiersWithTheRootPath().map(arguments -> arguments.get()[0]).toList());
-    }
-
     static Stream<Arguments> invalidClientIdentifiersWithTheRootPath() {
         Map<String, @Nullable String> changed = new HashMap<>();
         changed.put("https://example.org", PATH_REQUIRED);

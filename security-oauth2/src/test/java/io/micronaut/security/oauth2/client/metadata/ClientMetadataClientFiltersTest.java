@@ -39,11 +39,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Whatever the client filters of the application do, only a request for the validated URL is sent, with the headers of the client.
@@ -54,6 +57,8 @@ class ClientMetadataClientFiltersTest {
     private static final String SLOW_PATH = "/slow-client-metadata";
 
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final CountDownLatch slowRequestReceived = new CountDownLatch(1);
+    private final CountDownLatch releaseSlowResponse = new CountDownLatch(1);
     private ServerSocket server;
 
     @BeforeEach
@@ -91,7 +96,10 @@ class ClientMetadataClientFiltersTest {
             requests.add(request);
             String path = request.split(" ", 3)[1];
             if (path.equals(SLOW_PATH)) {
-                Thread.sleep(1_000);
+                slowRequestReceived.countDown();
+                if (!releaseSlowResponse.await(10, TimeUnit.SECONDS)) {
+                    return;
+                }
             }
             byte[] body = ("{\"client_id\":\"" + clientId(path) + "\"}").getBytes(StandardCharsets.UTF_8);
             socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n\r\n")
@@ -136,6 +144,7 @@ class ClientMetadataClientFiltersTest {
     }
 
     private void assertOnlyTheRequestOfTheClient() {
+        assertFalse(requests.isEmpty());
         for (String request : requests) {
             List<String> lines = request.strip().lines().toList();
             assertEquals("GET " + PATH + " HTTP/1.1", lines.getFirst());
@@ -204,19 +213,15 @@ class ClientMetadataClientFiltersTest {
     void doesNotSendAReplacedRequestForAnotherDocumentInFlight() throws Exception {
         try (ApplicationContext ctx = run("replace-with-slow-path")) {
             ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
-            CompletableFuture<ClientMetadata> slow = Mono.from(client.clientMetadata(clientId(SLOW_PATH))).toFuture();
-            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-                while (requests.isEmpty()) {
-                    Thread.sleep(10);
+            whileFetchingSlowDocument(client, () -> {
+                for (InvalidClientMetadataException e : List.of(
+                    assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId())).block()),
+                    assertThrows(InvalidClientMetadataException.class, () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId())))) {
+                    assertEquals(Reason.UNREACHABLE, e.getReason());
                 }
             });
-            for (InvalidClientMetadataException e : List.of(
-                assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId())).block()),
-                assertThrows(InvalidClientMetadataException.class, () -> ctx.getBean(ClientMetadataHttpClient.class).clientMetadata(clientId())))) {
-                assertEquals(Reason.UNREACHABLE, e.getReason());
-            }
-            assertEquals(clientId(SLOW_PATH), slow.get(10, TimeUnit.SECONDS).clientId());
             assertEquals(1, requests.size(), requests::toString);
+            assertNothingIsExpected(ctx);
         }
     }
 
@@ -224,16 +229,30 @@ class ClientMetadataClientFiltersTest {
      * Concurrent fetches of documents of the same host get their own documents.
      */
     @Test
-    void concurrentFetchesOfTheSameHost() {
+    void concurrentFetchesOfTheSameHost() throws Exception {
         try (ApplicationContext ctx = run("none")) {
             ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
-            List<String> clientIds = Flux.range(0, 20)
-                .map(i -> clientId(i % 4 == 0 ? SLOW_PATH : PATH + "/" + (i % 3)))
-                .flatMap(clientId -> Mono.from(client.clientMetadata(clientId)).map(ClientMetadata::clientId).map(id -> id.equals(clientId) ? "ok" : id))
-                .collectList().block(Duration.ofSeconds(20));
-            assertEquals(Collections.nCopies(20, "ok"), clientIds);
+            whileFetchingSlowDocument(client, () -> {
+                List<String> clientIds = Flux.range(0, 20)
+                    .map(i -> clientId(PATH + "/" + (i % 3)))
+                    .flatMap(clientId -> Mono.from(client.clientMetadata(clientId)).map(ClientMetadata::clientId).map(id -> id.equals(clientId) ? "ok" : id))
+                    .collectList().block(Duration.ofSeconds(20));
+                assertEquals(Collections.nCopies(20, "ok"), clientIds);
+            });
             assertNothingIsExpected(ctx);
         }
+    }
+
+    private void whileFetchingSlowDocument(ReactiveClientMetadataHttpClient client, Runnable otherFetches) throws Exception {
+        CompletableFuture<ClientMetadata> slow = Mono.from(client.clientMetadata(clientId(SLOW_PATH))).toFuture();
+        try {
+            assertTrue(slowRequestReceived.await(5, TimeUnit.SECONDS), "The first request did not reach the server");
+            otherFetches.run();
+            assertFalse(slow.isDone(), "The first fetch must still be in flight");
+        } finally {
+            releaseSlowResponse.countDown();
+        }
+        assertEquals(clientId(SLOW_PATH), slow.get(5, TimeUnit.SECONDS).clientId());
     }
 
     private static <T extends MutableHttpRequest<?>> T credentials(T request) {
