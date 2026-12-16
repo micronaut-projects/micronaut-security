@@ -180,9 +180,16 @@ class SecurityFilterAndRulesRouteMatchNotClosedTest {
         return routeMatch;
     }
 
+    /**
+     * @return A route match for a method, as every method route match has one: Micronaut Core 5.3 keeps the endpoint
+     * methods of {@link EndpointSensitivityProcessor} in a map that refuses a null key.
+     */
     @SuppressWarnings("unchecked")
     private static MethodBasedRouteMatch<Object, Object> routeMatch() {
-        return mock(MethodBasedRouteMatch.class);
+        MethodBasedRouteMatch<Object, Object> routeMatch = mock(MethodBasedRouteMatch.class);
+        ExecutableMethod<Object, Object> method = executableMethod();
+        when(routeMatch.getExecutableMethod()).thenReturn(method);
+        return routeMatch;
     }
 
     @SuppressWarnings("unchecked")
