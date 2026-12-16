@@ -48,14 +48,16 @@ final class ContentSecurityPolicyControllerConfigurationProperties implements Co
     public static final String DEFAULT_PATH = "/csp/report";
 
     /**
-     * The grammar of the report path: an absolute path that starts with a single slash, so that it
-     * cannot name another host, without whitespace, quotes or backslashes.
+     * The advertised URL must resolve to the literal controller route. Browsers remove dot
+     * segments (including encoded dots) and treat queries and fragments separately from the path.
      */
-    static final String LOCAL_PATH_REGEX = "/(?!/)[^\\s\"\\\\]*";
+    static final String LOCAL_PATH_REGEX = "/(?!/)(?!(?:.*/)?(?:\\.|%2[eE]){1,2}(?:/|$))[^\\s\"\\\\?#]*";
+    static final String LOCAL_PATH_MESSAGE = "must be an absolute path on this server, such as /csp/report, "
+        + "starting with a single '/' and without dot segments, a query, a fragment, whitespace, quotes or backslashes";
 
     private boolean enabled = DEFAULT_ENABLED;
     @NotBlank
-    @Pattern(regexp = LOCAL_PATH_REGEX, message = "must be an absolute path on this server, such as /csp/report")
+    @Pattern(regexp = LOCAL_PATH_REGEX, message = LOCAL_PATH_MESSAGE)
     private String path = DEFAULT_PATH;
 
     /**
@@ -85,7 +87,8 @@ final class ContentSecurityPolicyControllerConfigurationProperties implements Co
     }
 
     /**
-     * Path of the CSP report controller, relative to the server context path. Default: /csp/report.
+     * Path of the CSP report controller, relative to the server context path. Start with a single
+     * slash and omit dot segments, queries and fragments. The default is /csp/report.
      *
      * @param path the controller path; defaults to {@value #DEFAULT_PATH}
      */

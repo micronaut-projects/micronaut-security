@@ -50,7 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CspReportingEndpointProviderTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "//other-host.example/x", "relative/path", "csp/report", "/csp report", "/csp\"report", "/csp\\report"})
+    @ValueSource(strings = {"", "//other-host.example/x", "relative/path", "csp/report", "/csp report", "/csp\"report", "/csp\\report",
+        "/reports/csp?x=y", "/reports/csp#collector", "/./reports", "/reports/../csp", "/reports/.", "/reports/%2e%2E", "/.%2e/csp"})
     void rejectsAPathThatIsNotALocalAbsolutePath(String path) {
         ContentSecurityPolicyControllerConfigurationProperties controller = new ContentSecurityPolicyControllerConfigurationProperties();
         controller.setPath(path);

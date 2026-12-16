@@ -238,7 +238,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
     private static String requireLocalPath(String path) {
         if (!LOCAL_PATH.matcher(path).matches()) {
             throw new ConfigurationException(ContentSecurityPolicyControllerConfigurationProperties.PREFIX
-                + ".path must be an absolute path on this server, starting with a single '/' and without whitespace, quotes or backslashes");
+                + ".path " + ContentSecurityPolicyControllerConfigurationProperties.LOCAL_PATH_MESSAGE);
         }
         return path;
     }

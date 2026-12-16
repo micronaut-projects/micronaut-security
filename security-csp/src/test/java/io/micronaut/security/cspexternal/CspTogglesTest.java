@@ -181,7 +181,7 @@ class CspTogglesTest {
     }
 
     @ParameterizedTest(name = "report-to.enabled={0}")
-    @ValueSource(strings = {"true", "TRUE", "yes", "On"})
+    @ValueSource(strings = {"true", "TRUE", "yes", "On", "Y"})
     void everySpellingOfTrueRegistersTheEndpointThatTheReportToDirectiveNames(String value) {
         try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of(
                 "spec.name", SPEC_NAME,
@@ -210,8 +210,24 @@ class CspTogglesTest {
         }
     }
 
+    @Test
+    void canPostToAdvertisedReportPath() {
+        String path = "/.well-known/reports/csp.json";
+        try (EmbeddedServer server = ApplicationContext.run(EmbeddedServer.class, Map.of(
+                "spec.name", SPEC_NAME,
+                "micronaut.security.csp.report-to.enabled", true,
+                "micronaut.security.csp.report-to.controller.path", path));
+             HttpClient httpClient = server.getApplicationContext().createBean(HttpClient.class, server.getURL())) {
+            BlockingHttpClient client = httpClient.toBlocking();
+            HttpResponse<String> page = client.exchange(HttpRequest.GET("/csp-toggles"), String.class);
+            assertEquals("csp=\"" + path + "\"", page.header(ReportingEndpoints.HEADER_NAME));
+            assertEquals(HttpStatus.NO_CONTENT, client.exchange(HttpRequest.POST(path, "[]".getBytes(StandardCharsets.UTF_8))
+                .contentType(MediaType.of("application/reports+json"))).getStatus());
+        }
+    }
+
     @ParameterizedTest(name = "controller.path={0}")
-    @ValueSource(strings = {"", "csp/report", "//evil.example/csp"})
+    @ValueSource(strings = {"", "csp/report", "//evil.example/csp", "/reports/csp?x=y", "/reports/csp#collector", "/reports/../csp"})
     void anInvalidReportControllerPathFailsStartup(String path) {
         BeanInstantiationException exception = assertThrows(BeanInstantiationException.class, () -> ApplicationContext.run(EmbeddedServer.class, Map.of(
             "spec.name", SPEC_NAME,
