@@ -77,7 +77,7 @@ import java.util.concurrent.TimeoutException;
  *     <li>connect timeout: {@link #CONNECT_TIMEOUT}</li>
  *     <li>read timeout: {@link #READ_TIMEOUT}</li>
  *     <li>request timeout, including a body sent slowly: {@link #REQUEST_TIMEOUT}</li>
- *     <li>connection pool idle timeout, so that keep-alive connections to many hosts are closed: {@link #CONNECTION_POOL_IDLE_TIMEOUT}</li>
+ *     <li>connection pool idle timeout: {@link #CONNECTION_POOL_IDLE_TIMEOUT}</li>
  * </ul>
  *
  * @since 5.6.0
@@ -139,7 +139,7 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
                                             JsonMapper jsonMapper,
                                             ClientMetadataSsl ssl,
                                             ClientMetadataConnectionGuard guard) {
-        HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration, configuration.isAllowLoopback());
+        HttpClientConfiguration clientConfiguration = clientConfiguration(defaultClientConfiguration);
         clientConfiguration.setSslConfiguration(ssl.sslConfiguration());
         this.httpClient = new RecyclingHttpClient(() -> createGuardedClient(beanContext, clientConfiguration));
         this.deadline = Objects.requireNonNull(clientConfiguration.getRequestTimeout());
@@ -181,23 +181,11 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
 
     /**
      * @param defaultClientConfiguration The default client configuration
-     * @return A copy of the default client configuration, which never follows redirects and whose limits are capped
+     * @return A copy with capped limits, redirects disabled and a fresh connection for each request
      */
     static HttpClientConfiguration clientConfiguration(HttpClientConfiguration defaultClientConfiguration) {
-        return clientConfiguration(defaultClientConfiguration, false);
-    }
-
-    /**
-     * @param defaultClientConfiguration The default client configuration
-     * @param unpooled Whether connections are not reused. With {@code allow-loopback}, a connection to a loopback address
-     *                 is allowed only while the HTTP server listens on it, which is checked when a connection is opened:
-     *                 a pooled connection would outlive that check.
-     * @return A copy of the default client configuration, which never follows redirects and whose limits are capped
-     */
-    static HttpClientConfiguration clientConfiguration(HttpClientConfiguration defaultClientConfiguration, boolean unpooled) {
-        HttpClientConfiguration configuration = new NoRedirectHttpClientConfiguration(unpooled
-            ? new UnpooledHttpClientConfiguration(defaultClientConfiguration)
-            : defaultClientConfiguration);
+        // The guard identifies a request by its channel. A channel must belong to just one exchange.
+        HttpClientConfiguration configuration = new NoRedirectHttpClientConfiguration(new UnpooledHttpClientConfiguration(defaultClientConfiguration));
         int maxContentLength = configuration.getMaxContentLength();
         configuration.setMaxContentLength(maxContentLength > 0 && maxContentLength < MAX_CONTENT_LENGTH ? maxContentLength : MAX_CONTENT_LENGTH);
         configuration.setConnectTimeout(atMost(configuration.getConnectTimeout().orElse(null), CONNECT_TIMEOUT));

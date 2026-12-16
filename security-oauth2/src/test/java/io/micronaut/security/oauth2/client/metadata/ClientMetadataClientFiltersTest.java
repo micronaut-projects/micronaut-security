@@ -144,7 +144,7 @@ class ClientMetadataClientFiltersTest {
                 String[] header = line.split(":", 2);
                 headers.put(header[0].toLowerCase(Locale.ROOT), header[1].strip());
             }
-            assertEquals(Map.of("host", "127.0.0.1:" + server.getLocalPort(), "accept", "application/json", "connection", "keep-alive"), headers);
+            assertEquals(Map.of("host", "127.0.0.1:" + server.getLocalPort(), "accept", "application/json", "connection", "close"), headers);
         }
     }
 

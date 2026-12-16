@@ -84,11 +84,13 @@ class UnpooledHttpClientConfigurationTest {
     }
 
     @Test
-    void theClientConfigurationIsUnpooledOnlyWithTheLoopbackOptOut() {
+    void theMetadataClientDisablesReuseAndPreservesConnectionLimits() {
         HttpClientConfiguration defaultConfiguration = new DefaultHttpClientConfiguration();
-        assertFalse(DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration, true).getConnectionPoolConfiguration().isEnabled());
-        assertTrue(DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration, false).getConnectionPoolConfiguration().isEnabled());
-        assertFalse(DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration, true).isFollowRedirects());
+        defaultConfiguration.getConnectionPoolConfiguration().setMaxConcurrentHttp1Connections(3);
+        HttpClientConfiguration metadata = DefaultReactiveClientMetadataHttpClient.clientConfiguration(defaultConfiguration);
+        assertFalse(metadata.getConnectionPoolConfiguration().isEnabled());
+        assertEquals(3, metadata.getConnectionPoolConfiguration().getMaxConcurrentHttp1Connections());
+        assertFalse(metadata.isFollowRedirects());
         assertTrue(defaultConfiguration.getConnectionPoolConfiguration().isEnabled());
     }
 }

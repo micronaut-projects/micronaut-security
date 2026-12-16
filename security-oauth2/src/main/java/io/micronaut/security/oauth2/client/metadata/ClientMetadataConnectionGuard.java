@@ -31,7 +31,6 @@ import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpHeaders;
 import io.netty.handler.codec.http.HttpMethod;
-import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Singleton;
@@ -48,9 +47,8 @@ import java.nio.channels.ClosedChannelException;
  * checks what is about to be written, whatever the filters of the application did to the request or sent instead of it.
  *
  * <p>A connection is only made to the host and port of a request in flight ({@link ClientMetadataRequests}), through
- * {@link ClientMetadataAddressResolverGroup}. On it, only a {@code GET} request for the validated URL of the request in
- * flight which is sent on that connection, without a body, is sent. Its headers are replaced by those of this client. Anything else closes the connection,
- * and so does a connection which does not use HTTP/1.1.</p>
+ * {@link ClientMetadataAddressResolverGroup}. Each connection carries at most one HTTP/1.1 {@code GET} for the validated
+ * URL, without a body. The guard replaces its headers and closes the connection on any other write.</p>
  *
  * <p>It recognizes these connections by their {@link UnguardedAddressResolverGroup}, which only the configuration of that
  * client names. That resolver fails, so nothing is sent if this guard is not applied.</p>
@@ -154,6 +152,7 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
     private final class RequestGuard extends ChannelOutboundHandlerAdapter {
 
         private final InetSocketAddress remote;
+        private boolean writeAttempted;
 
         private RequestGuard(InetSocketAddress remote) {
             this.remote = remote;
@@ -161,7 +160,10 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-            if (msg instanceof FullHttpRequest request) {
+            // The guard belongs to one channel and runs on its event loop. Enforce single use even if the client retries.
+            boolean firstWrite = !writeAttempted;
+            writeAttempted = true;
+            if (firstWrite && msg instanceof FullHttpRequest request) {
                 URI url = validatedUrl(ctx, request);
                 if (url != null) {
                     replaceHeaders(request, url);
@@ -187,12 +189,11 @@ final class ClientMetadataConnectionGuard implements NettyClientCustomizer, Orde
         }
 
         private static void replaceHeaders(FullHttpRequest request, URI url) {
-            boolean keepAlive = HttpUtil.isKeepAlive(request);
             HttpHeaders headers = request.headers();
             headers.clear();
             headers.set(HttpHeaderNames.HOST, ClientMetadataRequests.hostHeader(url));
             headers.set(HttpHeaderNames.ACCEPT, MediaType.APPLICATION_JSON);
-            headers.set(HttpHeaderNames.CONNECTION, keepAlive ? HttpHeaderValues.KEEP_ALIVE : HttpHeaderValues.CLOSE);
+            headers.set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
         }
     }
 }

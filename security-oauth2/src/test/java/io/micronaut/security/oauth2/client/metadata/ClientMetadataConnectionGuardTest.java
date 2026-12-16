@@ -132,6 +132,24 @@ class ClientMetadataConnectionGuardTest {
         sent.release();
     }
 
+    @Test
+    void allowsOnlyOneRequestPerConnection() {
+        EmbeddedChannel channel = connection();
+        try {
+            assertTrue(channel.writeOutbound(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/client-metadata")));
+            ByteBuf sent = channel.readOutbound();
+            sent.release();
+
+            ChannelFuture second = channel.writeAndFlush(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/client-metadata"));
+            channel.runPendingTasks();
+            assertNotNull(second.cause());
+            assertFalse(channel.isOpen());
+            assertNull(channel.readOutbound());
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"POST, /client-metadata, ''", "GET, /other, ''", "GET, /client-metadata?a=b, ''", "GET, /client-metadata, body"})
     void closesTheConnectionInsteadOfSendingAnotherRequest(String method, String target, String body) {
