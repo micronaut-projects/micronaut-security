@@ -42,7 +42,7 @@ Send exactly one JSON array with the `application/reports+json` media type. The 
 
 The controller skips reports of other types, such as `deprecation` and `intervention`. If no CSP reports remain, it acknowledges the batch without calling the handler. Use a reporting group dedicated to CSP. Set `micronaut.security.csp.report-to.controller.enabled=false` to prevent registration even when a handler exists.
 
-The controller rejects the entire batch with HTTP 400 if a CSP report lacks a required field or exceeds a field length limit. A batch may contain up to 100 reports. To bound memory use during parsing, the module allows up to 32 levels of nesting and 8,192 JSON structural characters (brackets, braces, commas and colons outside strings) across the entire batch, including skipped reports. These limits apply with or without Micronaut Validation.
+The controller rejects the entire batch with HTTP 400 if a CSP report lacks a required field or exceeds a field length limit. To bound memory use during parsing, the module allows up to 32 levels of nesting and 8,192 JSON structural characters (brackets, braces, commas and colons outside strings) across the entire batch, including skipped reports. These limits apply with or without Micronaut Validation.
 
 The `io.micronaut.security.csp.report.ContentSecurityPolicyReportBodyReader` logger records the reason for the first rejection each minute at WARN and subsequent rejections at DEBUG. It omits report contents.
 
@@ -57,7 +57,11 @@ With the <<fetchMetadata,Fetch Metadata module>> on the classpath, the browser's
 
 The endpoint decodes the body of the request it receives from the server's filters. A filter that continues with a mutable view of the request, for example to add a header, does not change which body is decoded. When a filter sets a body on that view, the Netty server decodes the filter's body. Servlet runtimes, such as Tomcat, decode it only when it is an `InputStream`, as they do for any body argument; otherwise they decode the delivered body.
 
-WARNING: The report endpoint is anonymous, so any client can post to it. Browsers send batches of a few kilobytes. The module decodes report batches on the blocking executor rather than on the event loop, reads the body as a stream and rejects it with HTTP 400 once it exceeds 1 MiB, or before reading it when its `Content-Length` declares more, and stops reading a batch at its 101st report. This applies on the Netty server and on servlet runtimes such as Tomcat. Parsing a 1 MiB body still costs several milliseconds of CPU and several megabytes of memory, and the module applies no rate limit. Enforce a small request size limit, for example 64 KiB, and a rate limit for the endpoint at your reverse proxy or gateway.
+On both Netty and servlet runtimes such as Tomcat, the endpoint accepts up to 100 reports and 1 MiB per batch. It rejects a larger batch with HTTP 400. If `Content-Length` declares more than 1 MiB, the endpoint rejects the request before opening the body.
+
+The JSON reader runs on the blocking executor and stops parsing when it encounters a 101st report. Netty streams the request to the reader. On Tomcat, the servlet body reader first copies up to 1 MiB plus one byte to detect oversized requests, so it may have read the entire body before parsing begins.
+
+WARNING: The report endpoint is anonymous, so any client can post to it. Browsers typically send batches of a few kilobytes. Parsing a 1 MiB body can cost several milliseconds of CPU and several megabytes of memory. The module applies no rate limit. Enforce a small request size limit, for example 64 KiB, and a rate limit for the endpoint at your reverse proxy or gateway.
 
 Treat every field as untrusted input. URLs and content samples can contain sensitive data, and content samples can contain attacker-controlled text. Sanitize data before rendering it, and avoid logging complete report bodies without filtering them first.
 
