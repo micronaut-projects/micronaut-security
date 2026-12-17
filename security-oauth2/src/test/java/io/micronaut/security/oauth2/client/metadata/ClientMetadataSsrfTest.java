@@ -26,6 +26,7 @@ import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.HttpClientConfiguration;
+import io.micronaut.http.client.exceptions.ReadTimeoutException;
 import io.micronaut.http.client.netty.NettyClientCustomizer;
 import io.micronaut.http.server.netty.configuration.NettyHttpServerConfiguration;
 import io.micronaut.runtime.server.EmbeddedServer;
@@ -56,6 +57,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLParameters;
@@ -90,14 +92,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
-import reactor.core.publisher.Flux;
 import java.util.zip.GZIPOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -138,17 +142,21 @@ class ClientMetadataSsrfTest {
                 try (Socket socket = server.accept()) {
                     connections.incrementAndGet();
                     head = readHead(socket.getInputStream());
-                    String host = host(head);
-                    byte[] body = ("{\"client_id\":\"http://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
-                    socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
-                        + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                    socket.getOutputStream().write(body);
+                    respondWithMetadata(socket, head);
                 } catch (IOException _) {
                     // closed
                 }
             }
         });
         return server;
+    }
+
+    private static void respondWithMetadata(Socket socket, String head) throws IOException {
+        String host = host(head);
+        byte[] body = ("{\"client_id\":\"http://" + host + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
+        socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+            + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().write(body);
     }
 
     private static String readHead(InputStream in) throws IOException {
@@ -375,46 +383,32 @@ class ClientMetadataSsrfTest {
      */
     @Test
     void keepsTheLimitOfConnectionsPerHostWithTheLoopbackOptOut() throws Exception {
-        AtomicInteger open = new AtomicInteger();
-        AtomicInteger maxOpen = new AtomicInteger();
-        try (ServerSocket slow = new ServerSocket(0, 50, InetAddress.ofLiteral("127.0.0.1"));
-             ApplicationContext ctx = run(true, true, true, Map.of("micronaut.http.client.pool.max-concurrent-http1-connections", 1))) {
-            Thread.ofVirtual().start(() -> {
-                while (!slow.isClosed()) {
-                    try {
-                        Socket socket = slow.accept();
-                        maxOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
-                        Thread.ofVirtual().start(() -> {
-                            try (socket) {
-                                String head = readHead(socket.getInputStream());
-                                Thread.sleep(200);
-                                byte[] body = ("{\"client_id\":\"http://" + host(head) + "/client-metadata\"}").getBytes(StandardCharsets.UTF_8);
-                                socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                                    + body.length + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                                socket.getOutputStream().write(body);
-                                socket.getOutputStream().flush();
-                                // the client closes the connection, which is not reused
-                                while (socket.getInputStream().read() != -1) {
-                                    // wait
-                                }
-                            } catch (IOException | InterruptedException _) {
-                                // closed
-                            } finally {
-                                open.decrementAndGet();
-                            }
-                        });
-                    } catch (IOException _) {
-                        // closed
-                    }
-                }
-            });
-            String clientId = "http://127.0.0.1:" + slow.getLocalPort() + "/client-metadata";
+        try (ServerSocket server = new ServerSocket(0, 50, InetAddress.ofLiteral("127.0.0.1"));
+             ApplicationContext ctx = run(true, true, true, Map.of(
+                 "micronaut.http.client.pool.max-concurrent-http1-connections", 1,
+                 "micronaut.http.client.pool.acquire-timeout", "500ms"))) {
+            server.setSoTimeout(5000);
+            String clientId = "http://127.0.0.1:" + server.getLocalPort() + "/client-metadata";
             ReactiveClientMetadataHttpClient client = ctx.getBean(ReactiveClientMetadataHttpClient.class);
-            List<ClientMetadata> fetched = Flux.range(0, 3)
-                .flatMap(i -> client.clientMetadata(clientId))
-                .collectList().block(Duration.ofSeconds(20));
-            assertEquals(3, fetched.size());
-            assertEquals(1, maxOpen.get(), "connections open at the same time");
+            var first = Mono.from(client.clientMetadata(clientId)).toFuture();
+            try (Socket socket = server.accept()) {
+                socket.setSoTimeout(5000);
+                String request = readHead(socket.getInputStream());
+                // Hold the only connection until the second fetch has timed out waiting for a slot.
+                InvalidClientMetadataException failure = assertRejected(ctx, clientId);
+                assertEquals(Reason.UNREACHABLE, failure.getReason());
+                assertInstanceOf(ReadTimeoutException.class, failure.getCause());
+                assertFalse(first.isDone());
+                respondWithMetadata(socket, request);
+            }
+            assertEquals(clientId, first.get(5, TimeUnit.SECONDS).clientId());
+
+            var next = Mono.from(client.clientMetadata(clientId)).toFuture();
+            try (Socket socket = server.accept()) {
+                socket.setSoTimeout(5000);
+                respondWithMetadata(socket, readHead(socket.getInputStream()));
+            }
+            assertEquals(clientId, next.get(5, TimeUnit.SECONDS).clientId());
         }
     }
 
