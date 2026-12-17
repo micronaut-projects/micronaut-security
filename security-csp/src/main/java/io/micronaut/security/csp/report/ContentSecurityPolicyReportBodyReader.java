@@ -465,27 +465,23 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
         }
 
         private void scanStructure(byte b) throws LimitExceededException {
-            switch (b) {
+            switch (Byte.valueOf(b)) {
                 case '"' -> {
                     inString = true;
                     return;
                 }
-                case '[', '{' -> {
-                    if (++depth > MAX_DEPTH) {
-                        throw new LimitExceededException("A Reporting API batch must not exceed " + MAX_DEPTH + " levels of JSON nesting");
-                    }
-                }
+                case Byte c when (c == '[' || c == '{') && depth >= MAX_DEPTH ->
+                    throw new LimitExceededException("A Reporting API batch must not exceed " + MAX_DEPTH + " levels of JSON nesting");
+                case '[', '{' -> depth++;
                 case ']' -> {
                     depth--;
                     arrayEnded = depth == 0;
                 }
                 case '}' -> depth--;
-                case ',' -> {
-                    if (depth == 1 && ++topLevelSeparators >= MAX_REPORTS) {
-                        throw new LimitExceededException(TOO_MANY_REPORTS);
-                    }
-                }
-                case ':' -> { /* Count the name separator below. */ }
+                case Byte c when c == ',' && depth == 1 && topLevelSeparators + 1 >= MAX_REPORTS ->
+                    throw new LimitExceededException(TOO_MANY_REPORTS);
+                case Byte c when c == ',' && depth == 1 -> topLevelSeparators++;
+                case ',', ':' -> { /* Count nested commas and name separators below. */ }
                 default -> {
                     return;
                 }
