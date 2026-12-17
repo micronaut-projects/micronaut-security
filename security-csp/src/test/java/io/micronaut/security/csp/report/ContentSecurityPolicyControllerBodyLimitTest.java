@@ -28,6 +28,7 @@ import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.server.EmbeddedServer;
+import io.micronaut.security.csp.report.ContentSecurityPolicyController.ReportStream;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -121,7 +122,7 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         MutableHttpRequest<?> request = delivery(null);
         request.getHeaders().add(HttpHeaders.CONTENT_LENGTH, String.valueOf(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1));
 
-        HttpResponse<?> response = controller().report(request, body);
+        HttpResponse<?> response = controller().report(request, new ReportStream(body));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(0, body.read, "a body that declares more than the limit is not read");
@@ -137,7 +138,7 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         byte[] batch = CSP_HASH_BATCH.getBytes(StandardCharsets.UTF_8);
         System.arraycopy(batch, 0, bytes, 0, batch.length);
 
-        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(bytes));
+        HttpResponse<?> response = controller().report(delivery(null), new ReportStream(new ByteArrayInputStream(bytes)));
 
         assertEquals(excessBytes == 0 ? HttpStatus.NO_CONTENT : HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(excessBytes == 0 ? 1 : 0, listener.batches.size());
@@ -148,7 +149,7 @@ class ContentSecurityPolicyControllerBodyLimitTest {
     void rejectsTrailingContentBeforeDeliveringAnyReports(int padding) {
         byte[] bytes = (CSP_HASH_BATCH + " ".repeat(padding) + "[]").getBytes(StandardCharsets.UTF_8);
 
-        HttpResponse<?> response = controller().report(delivery(null), new ByteArrayInputStream(bytes));
+        HttpResponse<?> response = controller().report(delivery(null), new ReportStream(new ByteArrayInputStream(bytes)));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(List.of(), listener.batches);
@@ -163,7 +164,7 @@ class ContentSecurityPolicyControllerBodyLimitTest {
         bytes[bytes.length - 1] = ']';
         CountingInputStream body = new CountingInputStream(bytes);
 
-        HttpResponse<?> response = controller().report(delivery(null), body);
+        HttpResponse<?> response = controller().report(delivery(null), new ReportStream(body));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
         assertEquals(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1, body.read);

@@ -23,6 +23,7 @@ import io.micronaut.http.MediaType;
 import io.micronaut.http.annotation.Consumes;
 import io.micronaut.http.body.MessageBodyReader;
 import io.micronaut.http.codec.CodecException;
+import io.micronaut.security.csp.report.ContentSecurityPolicyController.ReportStream;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
@@ -44,17 +45,17 @@ import java.io.InputStream;
 @Requires(beans = ContentSecurityPolicyController.class)
 @Singleton
 @Consumes(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON)
-final class ContentSecurityPolicyReportStreamReader implements MessageBodyReader<InputStream> {
+final class ContentSecurityPolicyReportStreamReader implements MessageBodyReader<ReportStream> {
     private static final String UNREADABLE = "The body of a Reporting API batch could not be read";
     private static final int LIMIT = ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES;
 
     @Override
-    public InputStream read(Argument<InputStream> type,
-                            @Nullable MediaType mediaType,
-                            Headers httpHeaders,
-                            InputStream inputStream) throws CodecException {
+    public ReportStream read(Argument<ReportStream> type,
+                             @Nullable MediaType mediaType,
+                             Headers httpHeaders,
+                             InputStream inputStream) throws CodecException {
         try {
-            return new ByteArrayInputStream(inputStream.readNBytes(LIMIT + 1));
+            return new ReportStream(new ByteArrayInputStream(inputStream.readNBytes(LIMIT + 1)));
         } catch (IOException e) {
             throw new CodecException(UNREADABLE, e);
         }

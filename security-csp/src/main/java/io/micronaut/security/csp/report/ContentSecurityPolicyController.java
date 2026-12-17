@@ -51,9 +51,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>The body is decoded on the blocking executor, not on the event loop: the endpoint is anonymous,
  * so a large or malformed body must not be parsed on a thread that serves other connections. The
- * route binds the body as an {@link InputStream}, which the server binds after the filters ran, from
- * the request the route receives, so a filter that continues with a mutable view of the request does
- * not hide the body, whatever its order. The Netty server streams the body, and a servlet runtime
+ * route binds a {@link ReportStream} after the filters run, so a filter that continues with a
+ * mutable view of the request does not hide the body. The Netty server streams the body through
+ * {@link ContentSecurityPolicyReportStreamBinder}, and a servlet runtime
  * hands it to {@link ContentSecurityPolicyReportStreamReader}, which reads at most one byte over the
  * size limit of {@link ContentSecurityPolicyReportBodyReader}. The limit therefore bounds the bytes
  * received for a request, also without a {@code Content-Length}; a body whose
@@ -108,8 +108,8 @@ class ContentSecurityPolicyController {
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Post
     @Consumes(APPLICATION_REPORTS_JSON)
-    HttpResponse<Void> report(HttpRequest<?> request, @Body @Nullable InputStream body) {
-        InputStream bodyStream = body != null ? body : requestBody(request);
+    HttpResponse<Void> report(HttpRequest<?> request, @Body @Nullable ReportStream body) {
+        InputStream bodyStream = body != null ? body.stream() : requestBody(request);
         if (bodyStream == null) {
             return HttpResponse.badRequest();
         }
@@ -151,5 +151,14 @@ class ContentSecurityPolicyController {
 
     private static boolean declaresBody(HttpRequest<?> request) {
         return request.getContentLength() > 0 || request.getHeaders().contains(HttpHeaders.TRANSFER_ENCODING);
+    }
+
+    /**
+     * A distinct body type keeps the CSP delivery limit local to this controller.
+     *
+     * @param stream the report delivery
+     */
+    @Internal
+    record ReportStream(InputStream stream) {
     }
 }

@@ -2,14 +2,23 @@ package io.micronaut.security.test.tomcat;
 
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.Order;
+import io.micronaut.core.type.Argument;
+import io.micronaut.core.type.Headers;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.annotation.Body;
+import io.micronaut.http.annotation.Consumes;
+import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Filter;
+import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.annotation.ServerFilter;
+import io.micronaut.http.body.MessageBodyReader;
+import io.micronaut.http.codec.CodecException;
 import io.micronaut.http.filter.HttpServerFilter;
 import io.micronaut.http.filter.ServerFilterChain;
 import io.micronaut.http.server.annotation.PreMatching;
@@ -18,19 +27,23 @@ import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.csp.report.ContentSecurityPolicyHashReportBody;
 import io.micronaut.security.csp.report.ContentSecurityPolicyReport;
 import io.micronaut.security.csp.report.ContentSecurityPolicyReportHandler;
+import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -74,6 +87,24 @@ class ContentSecurityPolicyReportTest {
 
     @Inject
     EmbeddedServer server;
+
+    @Test
+    void aDifferentHandlerAtTheReportPathCanAcceptALargerUpload() {
+        byte[] upload = new byte[MAX_BODY_BYTES + 1];
+        String received = httpClient.toBlocking().retrieve(HttpRequest.POST("/csp/report", upload)
+            .contentType(MediaType.APPLICATION_OCTET_STREAM_TYPE).accept(MediaType.TEXT_PLAIN_TYPE));
+
+        assertEquals(Integer.toString(upload.length), received);
+    }
+
+    @Test
+    void anotherReportingEndpointUsesItsOwnStreamReaderWithoutTheCspLimit() {
+        byte[] batch = ("[" + " ".repeat(MAX_BODY_BYTES) + "]").getBytes(StandardCharsets.UTF_8);
+        String received = httpClient.toBlocking().retrieve(HttpRequest.POST("/other-reports", batch)
+            .contentType(MediaType.of("application/reports+json")).accept(MediaType.TEXT_PLAIN_TYPE));
+
+        assertEquals(Integer.toString(batch.length), received);
+    }
 
     @Test
     void tomcatDeliversAReportBatchToTheHandler() {
@@ -236,6 +267,36 @@ class ContentSecurityPolicyReportTest {
     private static MutableHttpRequest<byte[]> request(String json) {
         return HttpRequest.POST("/csp/report", json.getBytes(StandardCharsets.UTF_8))
             .contentType(MediaType.of("application/reports+json"));
+    }
+
+    @Requires(property = "spec.name", value = "ContentSecurityPolicyReportTest")
+    @Controller
+    @Secured(SecurityRule.IS_ANONYMOUS)
+    static class OtherReportController {
+        @Post(value = "/csp/report", consumes = MediaType.APPLICATION_OCTET_STREAM, produces = MediaType.TEXT_PLAIN)
+        String upload(@Body byte[] bytes) {
+            return Integer.toString(bytes.length);
+        }
+
+        @Post(value = "/other-reports", consumes = "application/reports+json", produces = MediaType.TEXT_PLAIN)
+        String collect(@Body InputStream stream) throws IOException {
+            return Integer.toString(stream.readAllBytes().length);
+        }
+    }
+
+    @Requires(property = "spec.name", value = "ContentSecurityPolicyReportTest")
+    @Singleton
+    @Consumes("application/reports+json")
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    static class ApplicationStreamReader implements MessageBodyReader<InputStream> {
+        @Override
+        public InputStream read(Argument<InputStream> type, @Nullable MediaType mediaType, Headers headers, InputStream input) {
+            try {
+                return new ByteArrayInputStream(input.readAllBytes());
+            } catch (IOException e) {
+                throw new CodecException("Cannot read the application report", e);
+            }
+        }
     }
 
     @Requires(property = "spec.name", value = "ContentSecurityPolicyReportTest")

@@ -20,6 +20,7 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.MutableHttpHeaders;
 import io.micronaut.http.codec.CodecException;
+import io.micronaut.security.csp.report.ContentSecurityPolicyController.ReportStream;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -32,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ContentSecurityPolicyReportStreamReaderTest {
-    private static final Argument<InputStream> TYPE = Argument.of(InputStream.class);
+    private static final Argument<ReportStream> TYPE = Argument.of(ReportStream.class);
     private static final MediaType REPORTS_JSON = MediaType.of(ContentSecurityPolicyController.APPLICATION_REPORTS_JSON);
 
     private final ContentSecurityPolicyReportStreamReader reader = new ContentSecurityPolicyReportStreamReader();
@@ -41,7 +42,7 @@ class ContentSecurityPolicyReportStreamReaderTest {
     void copiesABodyWithinTheLimit() throws IOException {
         byte[] body = "[]".getBytes(StandardCharsets.UTF_8);
 
-        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), new ByteArrayInputStream(body));
+        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), new ByteArrayInputStream(body)).stream();
 
         assertArrayEquals(body, copy.readAllBytes());
     }
@@ -50,7 +51,7 @@ class ContentSecurityPolicyReportStreamReaderTest {
     void copiesABodyThatFillsTheLimit() throws IOException {
         byte[] body = new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES];
 
-        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), new ByteArrayInputStream(body));
+        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), new ByteArrayInputStream(body)).stream();
 
         assertEquals(body.length, copy.readAllBytes().length);
     }
@@ -59,7 +60,7 @@ class ContentSecurityPolicyReportStreamReaderTest {
     void retainsExactlyOneByteOverTheLimitForTheBodyReader() throws IOException {
         CountingInputStream body = new CountingInputStream(new byte[ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES * 2]);
 
-        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), body);
+        InputStream copy = reader.read(TYPE, REPORTS_JSON, headers(), body).stream();
 
         assertEquals(ContentSecurityPolicyReportBodyReader.MAX_BODY_BYTES + 1, body.read);
         assertEquals(body.read, copy.readAllBytes().length);

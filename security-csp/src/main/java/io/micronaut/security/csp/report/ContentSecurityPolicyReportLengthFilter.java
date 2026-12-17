@@ -23,6 +23,8 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.RequestFilter;
 import io.micronaut.http.annotation.ServerFilter;
 import io.micronaut.http.codec.CodecException;
+import io.micronaut.web.router.RouteAttributes;
+import io.micronaut.web.router.RouteInfo;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,8 +35,7 @@ import org.jspecify.annotations.Nullable;
  * filter reads nothing but the header, so its order among the other filters does not matter.
  */
 @Requires(beans = ContentSecurityPolicyController.class)
-@ServerFilter(value = "${" + ContentSecurityPolicyControllerConfigurationProperties.PREFIX + ".path:"
-    + ContentSecurityPolicyControllerConfigurationProperties.DEFAULT_PATH + "}", methods = HttpMethod.POST)
+@ServerFilter(value = ServerFilter.MATCH_ALL_PATTERN, methods = HttpMethod.POST)
 @Internal
 final class ContentSecurityPolicyReportLengthFilter {
     private final ContentSecurityPolicyReportBodyReader reader;
@@ -54,6 +55,11 @@ final class ContentSecurityPolicyReportLengthFilter {
      */
     @RequestFilter
     @Nullable HttpResponse<Void> rejectDeclaredLengthOverTheLimit(HttpRequest<?> request) {
+        // The configured URI may contain filter pattern characters or serve other media types.
+        RouteInfo<?> route = RouteAttributes.getRouteInfo(request).orElse(null);
+        if (route == null || route.getDeclaringType() != ContentSecurityPolicyController.class) {
+            return null;
+        }
         try {
             reader.checkDeclaredLength(request.getHeaders());
             return null;
