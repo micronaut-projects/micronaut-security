@@ -67,7 +67,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Property(name = "micronaut.security.intercept-url-map[0].access[0]", value = "isAnonymous()")
 @Property(name = "spec.name", value = "ContentSecurityPolicyReportTest")
 @Property(name = "micronaut.server.max-request-size", value = "16MB")
-@MicronautTest
+// Some tests leave an upload unfinished to verify early rejection. Isolate their asynchronous
+// servlet cleanup so Tomcat cannot recycle a closing input stream into the next test.
+@MicronautTest(rebuildContext = true)
 class ContentSecurityPolicyReportTest {
     /** The body limit of the report controller. */
     private static final int MAX_BODY_BYTES = 1024 * 1024;
