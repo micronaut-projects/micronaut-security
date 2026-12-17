@@ -15,6 +15,8 @@
  */
 package io.micronaut.security.csp.conf;
 
+import io.micronaut.context.BeanContext;
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.security.csp.conf.baseuri.BaseUriConfiguration;
 import io.micronaut.security.csp.conf.baseuri.BaseUriConfigurationProperties;
 import io.micronaut.security.csp.conf.connectsrc.ConnectSrcConfiguration;
@@ -149,6 +151,41 @@ public final class ContentSecurityPolicyDirectiveConfigurations {
         this.formAction = formAction;
         this.styleSrc = styleSrc;
         this.workerSrc = workerSrc;
+    }
+
+    /**
+     * Binds the built-in configurations from their defaults so that deleted properties do not
+     * survive a refresh. Application-provided implementations retain their own lifecycle.
+     *
+     * @param context the context with the refreshed property sources
+     * @return the directive configurations for the new policy
+     */
+    @Internal
+    public ContentSecurityPolicyDirectiveConfigurations rebind(BeanContext context) {
+        return new ContentSecurityPolicyDirectiveConfigurations(
+            rebind(context, baseUri, BaseUriConfigurationProperties.class),
+            rebind(context, defaultSrc, DefaultSrcConfigurationProperties.class),
+            rebind(context, connectSrc, ConnectSrcConfigurationProperties.class),
+            rebind(context, fencedFrameSrc, FencedFrameSrcConfigurationProperties.class),
+            rebind(context, fontSrc, FontSrcConfigurationProperties.class),
+            rebind(context, objectSrc, ObjectSrcConfigurationProperties.class),
+            rebind(context, prefetchSrc, PrefetchSrcConfigurationProperties.class),
+            rebind(context, reportTo, ReportToConfigurationProperties.class),
+            rebind(context, reportUri, ReportUriConfigurationProperties.class),
+            rebind(context, requireTrustedTypesFor, RequireTrustedTypesForConfigurationProperties.class),
+            rebind(context, scriptSrc, ScriptSrcConfigurationProperties.class),
+            rebind(context, frameAncestors, FrameAncestorsConfigurationProperties.class),
+            rebind(context, frameSrc, FrameSrcConfigurationProperties.class),
+            rebind(context, imgSrc, ImgSrcConfigurationProperties.class),
+            rebind(context, manifestSrc, ManifestSrcConfigurationProperties.class),
+            rebind(context, mediaSrc, MediaSrcConfigurationProperties.class),
+            rebind(context, formAction, FormActionConfigurationProperties.class),
+            rebind(context, styleSrc, StyleSrcConfigurationProperties.class),
+            rebind(context, workerSrc, WorkerSrcConfigurationProperties.class));
+    }
+
+    private static <T> T rebind(BeanContext context, T configuration, Class<? extends T> type) {
+        return configuration.getClass() == type ? context.createBean(type) : configuration;
     }
 
     /**

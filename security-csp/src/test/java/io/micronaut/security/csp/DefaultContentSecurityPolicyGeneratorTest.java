@@ -479,7 +479,7 @@ class DefaultContentSecurityPolicyGeneratorTest {
                 // A refresh lands between the font-src and img-src directives of this policy.
                 imgSrc.setValues(List.of("https://new.example.com"));
                 fontSrc.setValues(List.of("https://new.example.com"));
-                refresh();
+                refreshConfiguration(this);
                 return directive;
             }
         };
@@ -499,11 +499,11 @@ class DefaultContentSecurityPolicyGeneratorTest {
 
         configuration.setReportOnly(true);
         imgSrc.setValues(List.of("https://a.example.com; script-src *"));
-        generator.refresh();
+        refreshConfiguration(generator);
         assertFalse(generator.isReportOnly(), "the previous policy keeps being enforced");
 
         imgSrc.setValues(List.of("https://a.example.com"));
-        generator.refresh();
+        refreshConfiguration(generator);
         assertTrue(generator.isReportOnly());
     }
 
@@ -519,7 +519,7 @@ class DefaultContentSecurityPolicyGeneratorTest {
                 // A refresh to a report-only configuration lands during this generation.
                 configuration.setReportOnly(true);
                 imgSrc.setValues(List.of("https://new.example.com"));
-                refresh();
+                refreshConfiguration(this);
                 return super.baseUri();
             }
         };
@@ -544,7 +544,7 @@ class DefaultContentSecurityPolicyGeneratorTest {
 
         scriptSrc.setEnabled(false);
         reportTo.setEnabled(false);
-        generator.refresh();
+        refreshConfiguration(generator);
 
         assertFalse(generator.usesNonce(HttpRequest.GET("/")), "a disabled directive adds no nonce");
         assertNull(generator.reportToGroup(HttpRequest.GET("/")));
@@ -586,7 +586,7 @@ class DefaultContentSecurityPolicyGeneratorTest {
         // A refresh renames the group and enables nonces before the policy header is generated.
         reportTo.setGroup("csp2");
         scriptSrc.setNonce(true);
-        generator.refresh();
+        refreshConfiguration(generator);
 
         String header = generator.generateHeader(request).value();
         assertTrue(header.contains("report-to csp"), header);
@@ -618,7 +618,7 @@ class DefaultContentSecurityPolicyGeneratorTest {
 
         imgSrc.setValues(List.of("https://img.example.com"));
         configuration.setReportOnly(true);
-        generator.refresh();
+        refreshConfiguration(generator);
 
         DefaultContentSecurityPolicyGenerator.GeneratedHeader refreshed = generator.generateHeader(HttpRequest.GET("/"));
         assertTrue(refreshed.reportOnly());
@@ -676,6 +676,10 @@ class DefaultContentSecurityPolicyGeneratorTest {
 
     private static ContentSecurityPolicyGenerator defaultGenerator(ContentSecurityPolicyConfiguration configuration) {
         return new DefaultContentSecurityPolicyGenerator(configuration, ContentSecurityPolicyDirectiveConfigurations.builder().build());
+    }
+
+    private static void refreshConfiguration(DefaultContentSecurityPolicyGenerator generator) {
+        generator.refresh(generator.getCspConfiguration(), generator.getDirectiveConfigurations());
     }
 
     private static ContentSecurityPolicy policy(ContentSecurityPolicyGenerator generator) {

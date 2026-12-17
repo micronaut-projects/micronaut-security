@@ -81,6 +81,40 @@ class CspConfigurationRefreshTest {
     }
 
     @Test
+    void removingSettingsRestoresEnforcementAndDirectiveDefaults() {
+        Map<String, Object> properties = new HashMap<>(Map.of(
+            "spec.name", SPEC_NAME,
+            "micronaut.security.csp.report-only", true,
+            "micronaut.security.csp.img-src.values", List.of("https://images.example.com"),
+            "micronaut.security.csp.script-src.nonce", true,
+            "micronaut.security.csp.script-src.self", true,
+            "micronaut.security.csp.frame-ancestors.enabled", false));
+        try (ApplicationContext context = ApplicationContext.builder().propertySources(PropertySource.of("refreshable", properties)).start();
+             EmbeddedServer server = context.getBean(EmbeddedServer.class).start();
+             HttpClient httpClient = context.createBean(HttpClient.class, server.getURL())) {
+            HttpResponse<String> before = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh"), String.class);
+            String reportOnly = before.header(HttpHeaders.CONTENT_SECURITY_POLICY_REPORT_ONLY);
+            assertNotNull(reportOnly);
+            assertTrue(reportOnly.contains("img-src https://images.example.com"));
+            assertTrue(reportOnly.contains("script-src 'nonce-"));
+
+            properties.remove("micronaut.security.csp.report-only");
+            properties.remove("micronaut.security.csp.img-src.values");
+            properties.remove("micronaut.security.csp.script-src.nonce");
+            properties.remove("micronaut.security.csp.frame-ancestors.enabled");
+            refresh(context);
+
+            HttpResponse<String> after = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh"), String.class);
+            assertNull(after.header(HttpHeaders.CONTENT_SECURITY_POLICY_REPORT_ONLY));
+            assertNotNull(after.header(HttpHeaders.CONTENT_SECURITY_POLICY));
+            ContentSecurityPolicy policy = ContentSecurityPolicy.of(after);
+            assertEquals("img-src 'none'", policy.imgSrc().toHeaderValue());
+            assertEquals("script-src 'self'", policy.scriptSrc().toHeaderValue());
+            assertEquals("frame-ancestors 'none'", policy.frameAncestors().toHeaderValue());
+        }
+    }
+
+    @Test
     void anInvalidRefreshedValueIsRejectedAndThePreviousPolicyIsKept() {
         Map<String, Object> properties = new HashMap<>(Map.of("micronaut.security.csp.img-src.values", List.of("https://a.example.com")));
         try (ApplicationContext context = ApplicationContext.builder().propertySources(PropertySource.of("refreshable", properties)).start()) {
@@ -158,6 +192,13 @@ class CspConfigurationRefreshTest {
             HttpResponse<String> accepted = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh"), String.class);
             assertEquals("report-to accepted", ContentSecurityPolicy.of(accepted).reportTo().toHeaderValue());
             assertEquals("accepted=\"/csp/report\"", accepted.header("Reporting-Endpoints"), "an accepted refresh changes both");
+
+            properties.remove("micronaut.security.csp.report-to.group");
+            refresh(context);
+
+            HttpResponse<String> restored = httpClient.toBlocking().exchange(HttpRequest.GET("/csp-refresh"), String.class);
+            assertEquals("report-to csp", ContentSecurityPolicy.of(restored).reportTo().toHeaderValue());
+            assertEquals("csp=\"/csp/report\"", restored.header("Reporting-Endpoints"));
         }
     }
 

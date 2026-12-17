@@ -223,18 +223,20 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
                                                     ContentSecurityPolicyDirectiveConfigurations directiveConfigurations) {
         this.cspConfiguration = cspConfiguration;
         this.directiveConfigurations = directiveConfigurations;
-        this.snapshot = new AtomicReference<>(buildSnapshot());
+        this.snapshot = new AtomicReference<>(buildSnapshot(cspConfiguration, directiveConfigurations));
     }
 
     /**
-     * Rebuilds the cached directives after the configuration beans were re-bound by a configuration
-     * refresh. Refreshed values go through the same checks as the values at startup; when they fail
-     * them, the error is logged and the previous policy is kept.
+     * Rebuilds the cached directives from the supplied configuration. An invalid refresh keeps
+     * the previous policy.
+     *
+     * @param configuration the refreshed policy settings
+     * @param directives the refreshed directive settings
      */
-    void refresh() {
+    void refresh(ContentSecurityPolicyConfiguration configuration, ContentSecurityPolicyDirectiveConfigurations directives) {
         Snapshot refreshed;
         try {
-            refreshed = buildSnapshot();
+            refreshed = buildSnapshot(configuration, directives);
         } catch (ConfigurationException e) {
             LOG.error("Keeping the previous Content Security Policy because the refreshed configuration is invalid: {}", e.getMessage());
             return;
@@ -249,10 +251,13 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     /**
      * Validates the configuration and builds the directives from it.
      *
+     * @param cspConfiguration the policy settings
+     * @param directiveConfigurations the directive settings
      * @return the directives built from the current configuration
      * @throws ConfigurationException if a setting would corrupt or extend the serialized policy
      */
-    private Snapshot buildSnapshot() {
+    private Snapshot buildSnapshot(ContentSecurityPolicyConfiguration cspConfiguration,
+                                   ContentSecurityPolicyDirectiveConfigurations directiveConfigurations) {
         ReportUriConfiguration reportUri = directiveConfigurations.getReportUri();
         List<String> reportUris = reportUris(reportUri);
         if (LOG.isWarnEnabled()) {
@@ -263,8 +268,8 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
             }
         }
         RequireTrustedTypesForConfiguration requireTrustedTypesFor = directiveConfigurations.getRequireTrustedTypesFor();
-        validateRootConfiguration();
-        validateSourceExpressions();
+        validateRootConfiguration(directiveConfigurations);
+        validateSourceExpressions(directiveConfigurations);
         logIneffectiveKeywords(SCRIPT_SRC, directiveConfigurations.getScriptSrc());
         logIneffectiveKeywords(STYLE_SRC, directiveConfigurations.getStyleSrc());
         Map<String, CachedDirective> directives = new HashMap<>();
@@ -305,9 +310,10 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     /**
      * Rejects {@code report-uri}, {@code require-trusted-types-for} and {@code report-to} settings that would corrupt or extend the serialized policy.
      *
+     * @param directiveConfigurations the directive settings
      * @throws ConfigurationException if a setting contains a character that ends a directive or policy
      */
-    private void validateRootConfiguration() {
+    private static void validateRootConfiguration(ContentSecurityPolicyDirectiveConfigurations directiveConfigurations) {
         ReportUriConfiguration reportUriConfiguration = directiveConfigurations.getReportUri();
         if (reportUriConfiguration.isEnabled()) {
             for (String reportUri : reportUriConfiguration.getValues()) {
@@ -678,8 +684,10 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
      * Validates the configured source expressions: a value containing a semicolon, comma or control
      * character fails startup, and an unquoted keyword, hash or nonce, which a browser reads as a
      * host source, is logged as a warning.
+     *
+     * @param directiveConfigurations the directive settings
      */
-    private void validateSourceExpressions() {
+    private static void validateSourceExpressions(ContentSecurityPolicyDirectiveConfigurations directiveConfigurations) {
         DIRECTIVE_CONFIGURATIONS.forEach((name, getter) -> {
             DirectiveConfiguration configuration = getter.apply(directiveConfigurations);
             if (configuration.isEnabled() && configuration instanceof SourceListDirectiveConfiguration sourceList) {

@@ -15,7 +15,9 @@
  */
 package io.micronaut.security.csp;
 
+import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.exceptions.BeanContextException;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.runtime.context.scope.refresh.RefreshEvent;
@@ -29,25 +31,29 @@ import java.util.Set;
 
 /**
  * Rebuilds the cached directives of {@link DefaultContentSecurityPolicyGenerator} when the
- * {@code micronaut.security.csp} configuration is refreshed. The configuration beans are re-bound in
- * place by the refresh scope, which runs before this listener, so the generator reads the new values.
+ * {@code micronaut.security.csp} configuration is refreshed. In-place binding only invokes setters
+ * for properties that are still present, so the built-in settings need fresh instances.
  */
 @Requires(beans = DefaultContentSecurityPolicyGenerator.class)
 @Singleton
 @Internal
 final class ContentSecurityPolicyGeneratorRefreshListener implements RefreshEventListener {
     private static final Logger LOG = LoggerFactory.getLogger(ContentSecurityPolicyGeneratorRefreshListener.class);
+    private final BeanContext context;
     private final DefaultContentSecurityPolicyGenerator generator;
     private final BooleanPropertiesCheck booleanPropertiesCheck;
 
     /**
      * Creates the listener.
      *
+     * @param context the context with the refreshed property sources
      * @param generator the generator whose cached directives are rebuilt
      * @param booleanPropertiesCheck rejects a refreshed setting that is not a boolean
      */
-    ContentSecurityPolicyGeneratorRefreshListener(DefaultContentSecurityPolicyGenerator generator,
+    ContentSecurityPolicyGeneratorRefreshListener(BeanContext context,
+                                                  DefaultContentSecurityPolicyGenerator generator,
                                                   BooleanPropertiesCheck booleanPropertiesCheck) {
+        this.context = context;
         this.generator = generator;
         this.booleanPropertiesCheck = booleanPropertiesCheck;
     }
@@ -61,11 +67,13 @@ final class ContentSecurityPolicyGeneratorRefreshListener implements RefreshEven
     public void onApplicationEvent(RefreshEvent event) {
         try {
             booleanPropertiesCheck.check();
-        } catch (ConfigurationException e) {
-            // The configuration beans were re-bound with false; the cached policy keeps the previous values.
+            var configuration = generator.getCspConfiguration();
+            if (configuration instanceof ContentSecurityPolicyConfigurationProperties) {
+                configuration = context.createBean(ContentSecurityPolicyConfigurationProperties.class);
+            }
+            generator.refresh(configuration, generator.getDirectiveConfigurations().rebind(context));
+        } catch (ConfigurationException | BeanContextException e) {
             LOG.error("Keeping the previous Content Security Policy because the refreshed configuration is invalid: {}", e.getMessage());
-            return;
         }
-        generator.refresh();
     }
 }
