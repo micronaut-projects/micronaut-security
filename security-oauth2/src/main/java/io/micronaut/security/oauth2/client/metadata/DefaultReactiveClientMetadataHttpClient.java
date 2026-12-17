@@ -249,7 +249,11 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             .switchIfEmpty(Mono.error(() -> unreachable(null)))
             .timeout(deadline)
             .onErrorMap(DefaultReactiveClientMetadataHttpClient::mapError)
-            .map(response -> new ClientMetadataResponse(readMetadata(clientId, response), response.getHeaders().getAll(HttpHeaders.CACHE_CONTROL)));
+            .map(response -> {
+                HttpHeaders headers = response.getHeaders();
+                return new ClientMetadataResponse(readMetadata(clientId, response), headers.getAll(HttpHeaders.CACHE_CONTROL),
+                    headers.get(HttpHeaders.AGE), headers.get(HttpHeaders.DATE));
+            });
     }
 
     /**

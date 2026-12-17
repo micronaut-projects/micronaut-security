@@ -48,12 +48,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Property(name = "micronaut.security.oauth2.client-metadata.allow-custom-ports", value = StringUtils.TRUE)
 @Property(name = "micronaut.security.oauth2.client-metadata.allow-loopback", value = StringUtils.TRUE)
 @Property(name = "micronaut.server.host", value = "localhost")
+@Property(name = "micronaut.server.date-header", value = StringUtils.FALSE)
 @Property(name = "test.loopback-server", value = "127.0.0.1,::1")
 @MicronautTest
 class ClientMetadataHttpClientTest {
 
     private static final String METADATA_PATH = "/oauth/client-metadata";
     private static final String CACHE_CONTROL_PATH = "/oauth/cache-control";
+    private static final String RESPONSE_DATE = "Wed, 21 Oct 2015 07:28:00 GMT";
     private static final String CLAUDE_CODE_METADATA_PATH = "/oauth/claude-code-client-metadata";
     private static final String NEAR_MISS_PATH = "/oauth/near-miss/";
     private static final String REDIRECT_PATH = "/oauth/redirect/";
@@ -85,10 +87,11 @@ class ClientMetadataHttpClientTest {
     }
 
     @Test
-    void returnsAllCacheControlValuesFromTheSameFetch(EmbeddedServer server, ReactiveClientMetadataHttpClient client,
-                                                     ClientMetadataHttpClient blockingClient, RequestCounter counter) {
+    void returnsCacheControlAgeAndDateFromTheSameFetch(EmbeddedServer server, ReactiveClientMetadataHttpClient client,
+                                                       ClientMetadataHttpClient blockingClient, RequestCounter counter) {
         String clientId = server.getURL() + CACHE_CONTROL_PATH;
-        ClientMetadataResponse expected = new ClientMetadataResponse(expectedMetadata(clientId), List.of("private, max-age=60", "no-store"));
+        ClientMetadataResponse expected = new ClientMetadataResponse(expectedMetadata(clientId),
+            List.of("private, max-age=60", "must-revalidate"), "55", RESPONSE_DATE);
         int before = counter.metadataRequests.get();
         assertEquals(expected, Mono.from(client.clientMetadataResponse(clientId)).block());
         assertEquals(before + 1, counter.metadataRequests.get());
@@ -98,7 +101,7 @@ class ClientMetadataHttpClientTest {
     }
 
     @Test
-    void returnsEmptyCacheControlWhenAbsent(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
+    void returnsEmptyCacheControlAndNoAgeOrDateWhenAbsent(EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
         String clientId = server.getURL() + METADATA_PATH;
         ClientMetadataResponse expected = new ClientMetadataResponse(expectedMetadata(clientId), List.of());
         assertEquals(expected, Mono.from(client.clientMetadataResponse(clientId)).block());
@@ -742,7 +745,9 @@ class ClientMetadataHttpClientTest {
             counter.metadataRequests.incrementAndGet();
             return HttpResponse.ok(withClientId(embeddedServer.getURL() + CACHE_CONTROL_PATH))
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=60")
-                .header(HttpHeaders.CACHE_CONTROL, "no-store");
+                .header(HttpHeaders.CACHE_CONTROL, "must-revalidate")
+                .header(HttpHeaders.AGE, "55")
+                .header(HttpHeaders.DATE, RESPONSE_DATE);
         }
 
         @Secured(SecurityRule.IS_ANONYMOUS)

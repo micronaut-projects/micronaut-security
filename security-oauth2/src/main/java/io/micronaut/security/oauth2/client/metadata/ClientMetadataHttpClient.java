@@ -50,8 +50,9 @@ public interface ClientMetadataHttpClient {
     ClientMetadata clientMetadata(String clientId);
 
     /**
-     * Fetches the same document as {@link #clientMetadata(String)} and includes the response's {@code Cache-Control}
-     * field values. Implementations that only supply metadata inherit an empty list of field values.
+     * Fetches the same document as {@link #clientMetadata(String)} with the response's {@code Cache-Control},
+     * {@code Age} and {@code Date} headers. Implementations that only supply metadata return an empty list
+     * of directives and {@code null} for the age and date.
      *
      * @param clientId The URL of the client metadata document
      * @return The metadata and cache directives from the same fetch
