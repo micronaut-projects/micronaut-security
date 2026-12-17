@@ -154,8 +154,8 @@ public final class ContentSecurityPolicyDirectiveConfigurations {
     }
 
     /**
-     * Binds the built-in configurations from their defaults so that deleted properties do not
-     * survive a refresh. Application-provided implementations retain their own lifecycle.
+     * Rebinds only the built-in configuration beans supplied by the context. A builder can
+     * supply the same types with application-defined settings that must survive a refresh.
      *
      * @param context the context with the refreshed property sources
      * @return the directive configurations for the new policy
@@ -185,7 +185,8 @@ public final class ContentSecurityPolicyDirectiveConfigurations {
     }
 
     private static <T> T rebind(BeanContext context, T configuration, Class<? extends T> type) {
-        return configuration.getClass() == type ? context.createBean(type) : configuration;
+        return configuration.getClass() == type && context.findBeanRegistration(configuration).isPresent()
+            ? context.createBean(type) : configuration;
     }
 
     /**

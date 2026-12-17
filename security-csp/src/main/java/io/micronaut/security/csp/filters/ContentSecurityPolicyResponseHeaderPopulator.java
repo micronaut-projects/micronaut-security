@@ -28,8 +28,10 @@ import io.micronaut.http.annotation.ServerFilter;
 import io.micronaut.http.server.filter.ResponseHeaderPopulator;
 import io.micronaut.security.csp.ContentSecurityPolicy;
 import io.micronaut.security.csp.ContentSecurityPolicyGenerator;
+import io.micronaut.security.csp.ContentSecurityPolicyGeneratorRefreshListener;
 import io.micronaut.security.csp.DefaultContentSecurityPolicyGenerator;
 import io.micronaut.security.csp.conf.ContentSecurityPolicyConfiguration;
+import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,6 +75,13 @@ final class ContentSecurityPolicyResponseHeaderPopulator implements ResponseHead
     private final ContentSecurityPolicyGenerator cspGenerator;
     private final ContentSecurityPolicyConfiguration cspConfiguration;
     private final boolean matchAll;
+
+    @Inject
+    ContentSecurityPolicyResponseHeaderPopulator(ContentSecurityPolicyGenerator cspGenerator,
+                                                 ContentSecurityPolicyGeneratorRefreshListener refreshListener,
+                                                 ContentSecurityPolicyFilterConfiguration cspFilterConfiguration) {
+        this(cspGenerator, refreshListener::isReportOnly, cspFilterConfiguration);
+    }
 
     /**
      * Creates the populator.
