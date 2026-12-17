@@ -52,7 +52,6 @@ final class ContentSecurityPolicyFilterConfigurationProperties implements Conten
     /**
      * The pattern the {@link ContentSecurityPolicyFilter} should match.
      */
-    @NonNull
     @NotBlank
     private String pattern = ServerFilter.MATCH_ALL_PATTERN;
 
@@ -74,7 +73,6 @@ final class ContentSecurityPolicyFilterConfigurationProperties implements Conten
     }
 
     @Override
-    @NonNull
     public String getPattern() {
         return this.pattern;
     }
@@ -111,7 +109,7 @@ final class ContentSecurityPolicyFilterConfigurationProperties implements Conten
      *
      * @param pattern the server-filter pattern; defaults to {@code /**}
      */
-    public void setPattern(@NonNull String pattern) {
+    public void setPattern(String pattern) {
         this.pattern = pattern;
     }
 }
