@@ -110,7 +110,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
             return;
         }
         for (String value : reportUriConfiguration.getValues()) {
-            if (url.getPath().equals(localPath(value))) {
+            if (LOG.isWarnEnabled() && url.getPath().equals(localPath(value))) {
                 LOG.warn("micronaut.security.csp.report-uri.values contains {}, the CSP report controller. Browsers send report-uri reports "
                     + "as application/csp-report, which the controller rejects with HTTP 415; it only receives report-to reports. "
                     + "Remove the value or point it at an endpoint that accepts application/csp-report.", value.trim());
@@ -198,7 +198,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
     private @Nullable ReportingEndpoint endpoint(String group) {
         for (ReportingEndpoint staticEndpoint : staticEndpoints) {
             if (group.equals(staticEndpoint.getName()) && hasUrl(staticEndpoint)) {
-                if (!url.equals(staticEndpoint.getUrl())) {
+                if (LOG.isWarnEnabled() && !url.equals(staticEndpoint.getUrl())) {
                     LOG.warn("The reporting endpoint '{}' configured through the Reporting API module receives the CSP reports at {}, "
                         + "so the ContentSecurityPolicyReportHandler bean, served at {}, receives none. Remove that endpoint or change "
                         + "micronaut.security.csp.report-to.group.", group, staticEndpoint.getUrl(), url);

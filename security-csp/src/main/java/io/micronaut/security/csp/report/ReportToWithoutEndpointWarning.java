@@ -77,9 +77,9 @@ final class ReportToWithoutEndpointWarning implements ApplicationEventListener<S
             + "micronaut-serde-jackson, or configure "
             + "micronaut.security.reporting-endpoints.{}.url, unless a ReportingEndpointProvider bean or the application's own "
             + "Reporting-Endpoints header declares it.";
-        if (reportingEndpointProviders.isEmpty()) {
+        if (LOG.isWarnEnabled() && reportingEndpointProviders.isEmpty()) {
             LOG.warn(message, group, group);
-        } else {
+        } else if (LOG.isInfoEnabled()) {
             LOG.info(message, group, group);
         }
     }

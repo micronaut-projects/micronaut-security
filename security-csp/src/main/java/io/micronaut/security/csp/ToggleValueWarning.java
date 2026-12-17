@@ -60,8 +60,12 @@ final class ToggleValueWarning implements ApplicationEventListener<StartupEvent>
     @Override
     public void onApplicationEvent(StartupEvent event) {
         for (String property : CONDITION_TOGGLES) {
-            invalidValue(property).ifPresent(value -> LOG.warn("{} is \"{}\", which is not a boolean; it is treated as true, so the "
-                + "feature stays enabled. Use true or false.", property, ContentSecurityPolicyUtils.printable(value)));
+            invalidValue(property).ifPresent(value -> {
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn("{} is \"{}\", which is not a boolean; it is treated as true, so the "
+                        + "feature stays enabled. Use true or false.", property, ContentSecurityPolicyUtils.printable(value));
+                }
+            });
         }
     }
 

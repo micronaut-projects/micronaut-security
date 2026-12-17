@@ -141,7 +141,7 @@ class ContentSecurityPolicyController {
      */
     private @Nullable InputStream requestBody(HttpRequest<?> request) {
         InputStream body = request.getBody(byte[].class).map(ByteArrayInputStream::new).orElse(null);
-        if (body == null && declaresBody(request) && missingBodyLogged.compareAndSet(false, true)) {
+        if (LOG.isWarnEnabled() && body == null && declaresBody(request) && missingBodyLogged.compareAndSet(false, true)) {
             LOG.warn("A report delivery to the CSP report controller is rejected with HTTP 400: it declares a body, but the server bound "
                 + "no body stream and its body ({}) cannot be read as bytes. Further such deliveries are not logged.",
                 request.getBody().map(b -> b.getClass().getName()).orElse("none"));

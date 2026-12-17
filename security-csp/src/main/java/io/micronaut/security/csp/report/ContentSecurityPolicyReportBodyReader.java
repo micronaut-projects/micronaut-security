@@ -213,7 +213,7 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
         String batch = reports == null ? "a batch of Content Security Policy reports" : "a batch of " + reports + " Content Security Policy reports";
         long now = nanoTime.getAsLong();
         long next = nextWarning.get();
-        if (now - next >= 0 && nextWarning.compareAndSet(next, now + WARNING_INTERVAL_NANOS)) {
+        if (LOG.isWarnEnabled() && ((now - next) >= 0) && nextWarning.compareAndSet(next, now + WARNING_INTERVAL_NANOS)) {
             LOG.warn("Rejected {} with HTTP 400, so the handler did not receive them: {}. Further rejections within a minute are logged at DEBUG "
                 + "by the logger {}.", batch, reason, LOG.getName());
         } else if (LOG.isDebugEnabled()) {

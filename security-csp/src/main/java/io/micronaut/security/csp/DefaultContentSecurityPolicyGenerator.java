@@ -255,10 +255,12 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
     private Snapshot buildSnapshot() {
         ReportUriConfiguration reportUri = directiveConfigurations.getReportUri();
         List<String> reportUris = reportUris(reportUri);
-        if (reportUri.isEnabled() && reportUris.isEmpty()) {
-            LOG.warn("{} is true but {} is empty; the report-uri directive is omitted", PROPERTY_REPORT_URI_ENABLED, PROPERTY_REPORT_URI_VALUES);
-        } else if (!reportUri.isEnabled() && !reportUris.isEmpty()) {
-            LOG.warn("{} is configured but {} is false; the report-uri directive is omitted", PROPERTY_REPORT_URI_VALUES, PROPERTY_REPORT_URI_ENABLED);
+        if (LOG.isWarnEnabled()) {
+            if (reportUri.isEnabled() && reportUris.isEmpty()) {
+                LOG.warn("{} is true but {} is empty; the report-uri directive is omitted", PROPERTY_REPORT_URI_ENABLED, PROPERTY_REPORT_URI_VALUES);
+            } else if (!reportUri.isEnabled() && !reportUris.isEmpty()) {
+                LOG.warn("{} is configured but {} is false; the report-uri directive is omitted", PROPERTY_REPORT_URI_VALUES, PROPERTY_REPORT_URI_ENABLED);
+            }
         }
         RequireTrustedTypesForConfiguration requireTrustedTypesFor = directiveConfigurations.getRequireTrustedTypesFor();
         validateRootConfiguration();
@@ -322,7 +324,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
             }
             requireSafeHeaderValue(PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_VALUE, requireTrustedTypesFor);
             String trimmed = requireTrustedTypesFor.trim();
-            if (!trimmed.startsWith(SINGLE_QUOTE)) {
+            if (LOG.isWarnEnabled() && !trimmed.startsWith(SINGLE_QUOTE)) {
                 LOG.warn("{} is \"{}\", which is not single-quoted; browsers ignore the directive. Use \"{}\".",
                     PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_VALUE, requireTrustedTypesFor, ContentSecurityPolicyUtils.wrapInSingleQuotes(trimmed));
             }
@@ -349,7 +351,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
         } catch (IllegalArgumentException e) {
             host = null;
         }
-        if (host == null || !LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+        if (LOG.isWarnEnabled() && (host == null || !LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT)))) {
             LOG.warn("{} contains the plaintext endpoint {}; violation reports can contain sensitive URLs. Use https.",
                 PROPERTY_REPORT_URI_VALUES, trimmed);
         }
@@ -392,7 +394,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
             LOG.info("{}{}.unsafe-inline is true next to a nonce or hash; browsers that support nonces and hashes ignore 'unsafe-inline', "
                 + "so inline content without the nonce or a matching hash stays blocked.", PROPERTY_PREFIX, name);
         }
-        if (configuration.isStrictDynamic() && !nonce && !hash) {
+        if (LOG.isWarnEnabled() && configuration.isStrictDynamic() && !nonce && !hash) {
             LOG.warn("{}{}.strict-dynamic is true without a nonce or hash; CSP3 browsers then ignore 'self', host and scheme sources, "
                 + "so every script is blocked. Enable {}{}.nonce or add a hash.", PROPERTY_PREFIX, name, PROPERTY_PREFIX, name);
         }
@@ -698,14 +700,14 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
 
     private static void validateSourceExpressionToken(String property, String token) {
         if (token.startsWith(SINGLE_QUOTE)) {
-            if (token.length() == 1 || !token.endsWith(SINGLE_QUOTE)) {
+            if (LOG.isWarnEnabled() && (token.length() == 1 || !token.endsWith(SINGLE_QUOTE))) {
                 LOG.warn("{} contains \"{}\", which opens a single quote but does not close it; browsers ignore the expression. Use \"{}\".",
                     property, token, ContentSecurityPolicyUtils.wrapInSingleQuotes(token.substring(1)));
             }
             return;
         }
         String lowerCase = token.toLowerCase(Locale.ROOT);
-        if (QUOTED_KEYWORDS.contains(lowerCase) || QUOTED_PREFIXES.stream().anyMatch(lowerCase::startsWith)) {
+        if (LOG.isWarnEnabled() && (QUOTED_KEYWORDS.contains(lowerCase) || QUOTED_PREFIXES.stream().anyMatch(lowerCase::startsWith))) {
             LOG.warn("{} contains \"{}\", which looks like a keyword, hash or nonce source but is not single-quoted; "
                 + "browsers treat it as a host. Use \"{}\".", property, token, ContentSecurityPolicyUtils.wrapInSingleQuotes(token));
         }
@@ -889,7 +891,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
         }
         if (StringUtils.isNotEmpty(nonce)) {
             // The nonce is not logged: it is a secret for the current response.
-            if (invalidNonceWarned.compareAndSet(false, true)) {
+            if (LOG.isWarnEnabled() && invalidNonceWarned.compareAndSet(false, true)) {
                 LOG.warn("Omitting the CSP nonce from {}: the ContentSecurityPolicyNonceGenerator bean returned a value with characters outside "
                     + "base64 and base64url (A-Z, a-z, 0-9, +, /, _, - and trailing =). Return a base64 or base64url value. "
                     + "This warning is logged once.", name);
