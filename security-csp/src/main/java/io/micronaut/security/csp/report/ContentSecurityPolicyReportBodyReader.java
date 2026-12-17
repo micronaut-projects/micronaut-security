@@ -265,6 +265,15 @@ final class ContentSecurityPolicyReportBodyReader implements MessageBodyReader<L
         } else if (body instanceof ContentSecurityPolicyHashReportBody hash) {
             validate(hash);
         }
+        if (report.age() == null) {
+            throw new CodecException("A Content Security Policy report age must not contain null");
+        }
+        if (report.url() == null) {
+            throw new CodecException("A Content Security Policy report url must not contain null");
+        }
+        if (report.userAgent() == null) {
+            throw new CodecException("A Content Security Policy report url must not contain null");
+        }
         return new ContentSecurityPolicyReport(
             report.age(),
             reportType,
