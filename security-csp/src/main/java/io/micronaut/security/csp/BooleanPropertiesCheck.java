@@ -62,9 +62,10 @@ final class BooleanPropertiesCheck {
      * The spellings that boolean binding understands, compared without case.
      */
     static final Set<String> BOOLEAN_VALUES = Set.of("true", "false", "yes", "no", "on", "off", "y", "n");
-    static final String PROPERTY_REPORT_URI_ENABLED = PROPERTY_REPORT_URI + ".enabled";
-    static final String PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED = PROPERTY_REQUIRE_TRUSTED_TYPES_FOR + ".enabled";
-    static final String PROPERTY_REPORT_TO_ENABLED = ReportToConfigurationProperties.PREFIX + ".enabled";
+    static final String ENABLED = ".enabled";
+    static final String PROPERTY_REPORT_URI_ENABLED = PROPERTY_REPORT_URI + ENABLED;
+    static final String PROPERTY_REQUIRE_TRUSTED_TYPES_FOR_ENABLED = PROPERTY_REQUIRE_TRUSTED_TYPES_FOR + ENABLED;
+    static final String PROPERTY_REPORT_TO_ENABLED = ReportToConfigurationProperties.PREFIX + ENABLED;
     private static final List<String> PREFIXES = List.of(PROPERTY_BASE_URI, PROPERTY_CONNECT_SRC, PROPERTY_DEFAULT_SRC,
         PROPERTY_FENCED_FRAME_SRC, PROPERTY_FONT_SRC, PROPERTY_FORM_ACTION, PROPERTY_FRAME_ANCESTORS, PROPERTY_FRAME_SRC,
         PROPERTY_IMG_SRC, PROPERTY_MANIFEST_SRC, PROPERTY_MEDIA_SRC, PROPERTY_OBJECT_SRC, PROPERTY_PREFETCH_SRC,
