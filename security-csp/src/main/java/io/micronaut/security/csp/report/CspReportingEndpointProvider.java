@@ -129,7 +129,7 @@ final class CspReportingEndpointProvider implements ReportingEndpointProvider, R
         try {
             URI uri = URI.create(value.trim());
             return uri.getScheme() == null && uri.getRawAuthority() == null ? uri.getPath() : null;
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }

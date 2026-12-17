@@ -348,7 +348,7 @@ public class DefaultContentSecurityPolicyGenerator implements ContentSecurityPol
         String host;
         try {
             host = URI.create(trimmed).getHost();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             host = null;
         }
         if (LOG.isWarnEnabled() && (host == null || !LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT)))) {
