@@ -9,6 +9,7 @@ dependencies {
     api(projects.micronautSecurityReporting)
     api(mn.micronaut.http)
     compileOnly(mn.micronaut.http.server)
+    compileOnly(mnViews.micronaut.views.core)
     // As in the security module: the JSON runtime, which brings micronaut-json-core, is the application's choice.
     // The report body reader that uses it only loads when a JsonMapper bean exists (compileOnly below).
     api(mnSerde.micronaut.serde.api) {

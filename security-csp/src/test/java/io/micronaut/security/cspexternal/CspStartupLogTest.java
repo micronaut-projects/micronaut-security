@@ -222,11 +222,10 @@ class CspStartupLogTest {
         assertMentions(events.get(0), "report-to", "'csp'", "enabled report controller");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"true", "TRUE", "yes"})
-    void failsStartupWhenTheCspFilterOfMicronautViewsIsEnabledToo(String enabled) {
+    @Test
+    void failsStartupWhenTheCspFilterOfMicronautViewsIsEnabledToo() {
         BeanInstantiationException exception = assertThrows(BeanInstantiationException.class,
-            () -> ApplicationContext.run(Map.of("micronaut.views.csp.enabled", enabled)).close());
+            () -> ApplicationContext.run(Map.of("micronaut.views.csp.enabled", true)).close());
 
         String message = rootCause(exception).getMessage();
         assertTrue(message.contains("cspNonce") && message.contains("micronaut.views.csp.enabled=false"), message);

@@ -29,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @Property(name = "micronaut.security.token.jwt.signatures.secret.generator.secret", value = "pleaseChangeThisSecretForANewOne")
 @Property(name = "micronaut.security.csp.script-src.nonce", value = StringUtils.TRUE)
+// Shared configuration must not cause a conflict when Views is absent from the classpath.
+@Property(name = "micronaut.views.csp.enabled", value = StringUtils.TRUE)
 @Property(name = "spec.name", value = "ContentSecurityPolicyTest")
 @MicronautTest
 class ContentSecurityPolicyTest {

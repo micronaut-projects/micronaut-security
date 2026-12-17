@@ -1,4 +1,4 @@
-Micronaut Views ships its own CSP filter, disabled by default (`micronaut.views.csp.enabled: false`). If you enabled it, disable it when you add this module. Both write the `cspNonce` request attribute and a CSP header, so running them together lets one overwrite the other's nonce or header. The application fails to start while `micronaut.views.csp.enabled` is `true` and the module's filter is enabled.
+Micronaut Views ships its own CSP filter, disabled by default (`micronaut.views.csp.enabled: false`). If you enabled it, disable it when you add this module. Both write the `cspNonce` request attribute and a CSP header, so running them together lets one overwrite the other's nonce or header. The application fails to start if both filters are active. A shared configuration that enables the Views filter has no effect when Micronaut Views is absent.
 
 The Micronaut Views settings, as of Micronaut Views 6.3.1, map to this module as follows:
 

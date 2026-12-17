@@ -17,11 +17,11 @@ snippet::io.micronaut.security.docs.cspnonce.CspNonceViewModelProcessor[tags="cl
 
 Micronaut Views runs a view model processor only for a view that has a model of the processor's model type, so the processor above adds the nonce to views whose model is a `Map`. A view whose model is a POJO or a record, or that has no model, does not receive `${cspNonce}`: its nonce attribute renders empty and the browser blocks every inline script of the page, without a log message. Return a `Map` model from the routes whose views use the nonce, or copy the `cspNonce` request attribute into the model yourself.
 
-Use the value as the `nonce` attribute of every trusted inline script that the policy should allow:
+In a Thymeleaf template, use `th:attr` to set the `nonce` attribute on each trusted inline script.
 
 [source,html]
 ----
-<script nonce="${cspNonce}">
+<script th:attr="nonce=${cspNonce}">
     // trusted inline script
 </script>
 ----

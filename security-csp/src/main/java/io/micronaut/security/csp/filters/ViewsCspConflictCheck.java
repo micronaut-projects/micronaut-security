@@ -17,10 +17,9 @@ package io.micronaut.security.csp.filters;
 
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Requires;
-import io.micronaut.context.condition.Condition;
-import io.micronaut.context.condition.ConditionContext;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.views.csp.CspFilter;
 
 /**
  * Fails application startup when the CSP filter of Micronaut Views is enabled as well. Both filters
@@ -28,7 +27,7 @@ import io.micronaut.core.annotation.Internal;
  * whose nonce may come from {@link java.util.Random}, could replace this module's policy, or one
  * filter's nonce could end up in the other's header.
  */
-@Requires(condition = ViewsCspConflictCheck.ViewsCspEnabledCondition.class)
+@Requires(beans = CspFilter.class)
 @Context
 @Internal
 final class ViewsCspConflictCheck {
@@ -45,21 +44,5 @@ final class ViewsCspConflictCheck {
     ViewsCspConflictCheck() {
         throw new ConfigurationException("Micronaut Views CSP and micronaut-security-csp are both enabled, and both write the cspNonce "
             + "request attribute and a Content-Security-Policy header. Set " + VIEWS_CSP_ENABLED + "=false.");
-    }
-
-    /**
-     * Matches when the CSP filter of Micronaut Views is enabled, with the value converted the way
-     * the configuration binds booleans, so that {@code TRUE} or {@code yes} also match.
-     */
-    @Internal
-    static final class ViewsCspEnabledCondition implements Condition {
-        @Override
-        public boolean matches(ConditionContext context) {
-            if (context.getProperty(VIEWS_CSP_ENABLED, Boolean.class).orElse(Boolean.FALSE)) {
-                return true;
-            }
-            context.fail(VIEWS_CSP_ENABLED + " is not true");
-            return false;
-        }
     }
 }

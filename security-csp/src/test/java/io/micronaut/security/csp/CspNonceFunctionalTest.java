@@ -132,6 +132,7 @@ class CspNonceFunctionalTest {
 
             assertEquals(expected, policy.scriptSrc().value());
             assertEquals(expected, policy.styleSrc().value());
+            assertTrue(response.body().contains("<style nonce=\"" + viewNonce(response) + "\">"));
         });
     }
 

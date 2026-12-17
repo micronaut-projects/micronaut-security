@@ -12,11 +12,11 @@ micronaut:
         nonce: true
 ----
 
-The configuration generates `style-src 'nonce-<value>' 'self'`. When nonces are enabled for both `script-src` and `style-src`, both directives use the same `cspNonce` value for a request, and a template applies it the same way as for scripts:
+The configuration generates `style-src 'nonce-<value>' 'self'`. When nonces are enabled for both `script-src` and `style-src`, both directives use the same `cspNonce` value for a request. In a Thymeleaf template, use `th:attr` to set the `nonce` attribute on the trusted style element.
 
 [source,html]
 ----
-<style nonce="${cspNonce}">
+<style th:attr="nonce=${cspNonce}">
     body { margin: 0; }
 </style>
 ----
