@@ -311,9 +311,15 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
             throw new InvalidClientMetadataException(Reason.INCONSISTENT_AUTH_METHODS,
                 "The token_endpoint_auth_method of the client metadata document must be one of its token_endpoint_auth_methods_supported");
         }
-        if (isNone(metadata.tokenEndpointAuthSigningAlg())) {
+        String signingAlg = metadata.tokenEndpointAuthSigningAlg();
+        List<@Nullable String> supported = metadata.tokenEndpointAuthSigningAlgValuesSupported();
+        if (isNone(signingAlg) || supported != null && supported.stream().anyMatch(DefaultReactiveClientMetadataHttpClient::isNone)) {
             throw new InvalidClientMetadataException(Reason.NONE_SIGNING_ALG,
-                "The token_endpoint_auth_signing_alg of the client metadata document must not be none");
+                "The client metadata document must not specify none as a client authentication signing algorithm");
+        }
+        if (!isConsistent(signingAlg, supported)) {
+            throw new InvalidClientMetadataException(Reason.INCONSISTENT_SIGNING_ALGS,
+                "The token_endpoint_auth_signing_alg must be one of the token_endpoint_auth_signing_alg_values_supported");
         }
         return metadata;
     }
@@ -348,10 +354,10 @@ final class DefaultReactiveClientMetadataHttpClient implements ReactiveClientMet
     }
 
     /**
-     * Section 5 of the draft: when both are present, the method must be one of the methods supported.
+     * OpenID Connect RP Metadata Choices, Section 2, requires a selected value to appear in the advertised list.
      */
-    private static boolean isConsistent(@Nullable String method, @Nullable List<@Nullable String> methodsSupported) {
-        return method == null || methodsSupported == null || methodsSupported.contains(method);
+    private static boolean isConsistent(@Nullable String selected, @Nullable List<@Nullable String> supported) {
+        return selected == null || supported == null || supported.contains(selected);
     }
 
     /**

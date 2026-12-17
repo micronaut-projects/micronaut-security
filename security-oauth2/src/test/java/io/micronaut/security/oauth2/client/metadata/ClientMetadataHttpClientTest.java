@@ -19,11 +19,13 @@ import io.micronaut.security.oauth2.client.metadata.InvalidClientMetadataExcepti
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
 
@@ -397,10 +399,12 @@ class ClientMetadataHttpClientTest {
     }
 
     /**
-     * Section 5 of the draft: an explicit null is not an omission, for which the method is none.
+     * Authentication defaults apply only to omitted fields.
      */
     @ParameterizedTest
     @ValueSource(strings = {
+        "\"token_endpoint_auth_signing_alg\":null",
+        "\"token_endpoint_auth_signing_alg_values_supported\":null",
         "\"token_endpoint_auth_method\":null",
         "\"token_endpoint_auth_methods_supported\":null",
         "\"token_endpoint_auth_method\":null,\"token_endpoint_auth_methods_supported\":[\"none\"]",
@@ -435,7 +439,8 @@ class ClientMetadataHttpClientTest {
     @ValueSource(strings = {
         "\"token_endpoint_auth_signing_alg\":\"none\"",
         "\"token_endpoint_auth_signing_alg\":\"None\"",
-        "\"token_endpoint_auth_signing_alg\":\"NONE\""
+        "\"token_endpoint_auth_signing_alg\":\"NONE\"",
+        "\"token_endpoint_auth_signing_alg_values_supported\":[\"RS256\",\"none\"]"
     })
     void rejectsTheNoneSigningAlg(String properties, EmbeddedServer server, ReactiveClientMetadataHttpClient client, ClientMetadataHttpClient blockingClient) {
         String clientId = documentClientId(server, properties);
@@ -443,7 +448,7 @@ class ClientMetadataHttpClientTest {
             assertThrows(InvalidClientMetadataException.class, () -> Mono.from(client.clientMetadata(clientId)).block()),
             assertThrows(InvalidClientMetadataException.class, () -> blockingClient.clientMetadata(clientId)))) {
             assertEquals(Reason.NONE_SIGNING_ALG, e.getReason());
-            assertEquals("The token_endpoint_auth_signing_alg of the client metadata document must not be none", e.getMessage());
+            assertEquals("The client metadata document must not specify none as a client authentication signing algorithm", e.getMessage());
             assertNull(e.getCause());
             assertNull(e.getDocumentClientId());
         }
@@ -452,7 +457,6 @@ class ClientMetadataHttpClientTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "",
-        "\"token_endpoint_auth_signing_alg\":null",
         "\"token_endpoint_auth_signing_alg\":\"RS256\"",
         "\"token_endpoint_auth_signing_alg\":\"ES256\"",
         "\"token_endpoint_auth_signing_alg\":\"none \"",
@@ -463,6 +467,34 @@ class ClientMetadataHttpClientTest {
         String expected = properties.contains(":\"") ? properties.substring(properties.indexOf(":\"") + 2, properties.length() - 1) : null;
         assertEquals(expected, Mono.from(client.clientMetadata(clientId)).block().tokenEndpointAuthSigningAlg());
         assertEquals(expected, blockingClient.clientMetadata(clientId).tokenEndpointAuthSigningAlg());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "ES256")
+    void returnsSupportedSigningAlgorithms(@Nullable String selected, EmbeddedServer server, ReactiveClientMetadataHttpClient client,
+                                           ClientMetadataHttpClient blockingClient) {
+        String properties = "\"token_endpoint_auth_signing_alg_values_supported\":[\"RS256\",\"ES256\"]";
+        if (selected != null) {
+            properties += ",\"token_endpoint_auth_signing_alg\":\"" + selected + "\"";
+        }
+        String clientId = documentClientId(server, properties);
+        for (ClientMetadata metadata : List.of(Mono.from(client.clientMetadata(clientId)).block(), blockingClient.clientMetadata(clientId))) {
+            assertEquals(List.of("RS256", "ES256"), metadata.tokenEndpointAuthSigningAlgValuesSupported());
+            assertEquals(selected, metadata.tokenEndpointAuthSigningAlg());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "[\"RS256\"]", "[\"es256\"]"})
+    void rejectsInconsistentSigningAlgorithms(String algorithms, EmbeddedServer server, ReactiveClientMetadataHttpClient client,
+                                             ClientMetadataHttpClient blockingClient) {
+        String clientId = documentClientId(server, "\"token_endpoint_auth_signing_alg\":\"ES256\","
+            + "\"token_endpoint_auth_signing_alg_values_supported\":" + algorithms);
+        assertEquals(Reason.INCONSISTENT_SIGNING_ALGS, assertThrows(InvalidClientMetadataException.class,
+            () -> Mono.from(client.clientMetadata(clientId)).block()).getReason());
+        assertEquals(Reason.INCONSISTENT_SIGNING_ALGS, assertThrows(InvalidClientMetadataException.class,
+            () -> blockingClient.clientMetadata(clientId)).getReason());
     }
 
     /**

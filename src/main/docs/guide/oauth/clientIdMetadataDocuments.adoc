@@ -6,12 +6,13 @@ This is discovery only. The rest of the specification is the authorization serve
 
 == The model
 
-api:security.oauth2.client.metadata.ClientMetadata[] is a record of the client metadata of https://www.rfc-editor.org/rfc/rfc7591#section-2[RFC 7591, Section 2], plus `client_id`, `token_endpoint_auth_methods_supported` and `software_statement`. Every component is optional. The record and its builder can also be used to publish the document of your own client:
+api:security.oauth2.client.metadata.ClientMetadata[] is a record of the client metadata of https://www.rfc-editor.org/rfc/rfc7591#section-2[RFC 7591, Section 2], plus `client_id`, `software_statement` and the OpenID Connect authentication method and signing algorithm properties. Every component is optional. The record and its builder can also be used to publish the document of your own client:
 
 snippet::io.micronaut.security.docs.clientmetadata.ClientMetadataDocsTest[tags="builder",languages="java"]
 
 - Serialization omits fields set to `null` and preserves empty arrays. For example, RFC 7591 defines a default of `["authorization_code"]` for an omitted `grant_types`. An explicit empty list is published as `[]`.
 - `tokenEndpointAuthMethodsSupported()` returns the client authentication methods the client supports. When a document has neither it nor `tokenEndpointAuthMethod()`, the method is `none`: the `client_secret_basic` default of RFC 7591 does not apply to client metadata documents.
+- `tokenEndpointAuthSigningAlgValuesSupported()` lists the algorithms the client supports for signing client authentication JWTs. When the client also declares `tokenEndpointAuthSigningAlg()`, that algorithm must appear in the list. The authorization server enforces the selected algorithm when verifying the JWT. See https://openid.net/specs/openid-connect-rp-metadata-choices-1_0.html#section-2[OpenID Connect RP Metadata Choices, Section 2].
 - `softwareStatement()` returns the `software_statement` exactly as it appears in the document. It is neither verified nor decoded: verify its signature and issuer before you trust it, and apply the restrictions of the draft, such as no shared secret, to its claims.
 - Properties the record does not model are ignored when a document is read, whatever `micronaut.serde.deserialization.ignore-unknown` is set to: extension properties, and the language-tagged values of https://www.rfc-editor.org/rfc/rfc7591#section-2.2[RFC 7591, Section 2.2], such as `client_name#fr`, which are dropped. `clientName()` and the other human-readable components return the values without a language tag.
 
@@ -67,7 +68,8 @@ Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadata
 |`PRIVATE_KEY` |A key of `jwks` contains private key material.
 |`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`, even if one is `null`.
 |`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
-|`NONE_SIGNING_ALG` |The `token_endpoint_auth_signing_alg` is `none`.
+|`NONE_SIGNING_ALG` |The client selected or advertised `none` as a signing algorithm.
+|`INCONSISTENT_SIGNING_ALGS` |The list of supported signing algorithms omits the selected algorithm.
 |===
 
 `getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`. The draft asks you not to discard metadata you cached on a transient failure; a status such as 503 or 429 is one you can positively identify:

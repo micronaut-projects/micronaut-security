@@ -19,8 +19,7 @@ class ClientMetadataTypesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"client_id", "client_name", "client_uri", "logo_uri", "scope", "tos_uri",
-        "policy_uri", "jwks_uri", "software_id", "software_version", "software_statement",
-        "token_endpoint_auth_signing_alg"})
+        "policy_uri", "jwks_uri", "software_id", "software_version", "software_statement"})
     void stringPropertiesMustBeStrings(String property, JsonMapper jsonMapper) throws IOException {
         assertTypes(jsonMapper, property, List.of("\"text\"", "null"), List.of("1", "true", "[\"text\"]", "{}"));
     }
@@ -75,6 +74,14 @@ class ClientMetadataTypesTest {
     void theMethodsSupportedAreAnArrayOfStringsWhenPresent(JsonMapper jsonMapper) throws IOException {
         assertTypes(jsonMapper, "token_endpoint_auth_methods_supported", List.of("[]", "[\"none\",\"private_key_jwt\"]"),
             List.of("null", "\"client_secret_basic\"", "{}", "[[\"client_secret_basic\"]]", "[null]", "[1]"));
+    }
+
+    @Test
+    void signingAlgorithmsMustBeStringsWhenPresent(JsonMapper jsonMapper) throws IOException {
+        assertTypes(jsonMapper, "token_endpoint_auth_signing_alg", List.of("\"RS256\""),
+            List.of("null", "1", "true", "[\"RS256\"]", "{}"));
+        assertTypes(jsonMapper, "token_endpoint_auth_signing_alg_values_supported", List.of("[]", "[\"RS256\",\"ES256\"]"),
+            List.of("null", "\"RS256\"", "{}", "[[\"RS256\"]]", "[null]", "[1]"));
     }
 
     @Test

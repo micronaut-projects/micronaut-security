@@ -185,8 +185,15 @@ public final class InvalidClientMetadataException extends RuntimeException {
         INCONSISTENT_AUTH_METHODS,
 
         /**
-         * The {@code token_endpoint_auth_signing_alg} of the client metadata document is {@code none}.
+         * The client selected or advertised {@code none} as a client authentication signing algorithm.
          */
-        NONE_SIGNING_ALG
+        NONE_SIGNING_ALG,
+
+        /**
+         * The selected signing algorithm is missing from {@code token_endpoint_auth_signing_alg_values_supported}.
+         *
+         * @since 5.6.0
+         */
+        INCONSISTENT_SIGNING_ALGS
     }
 }

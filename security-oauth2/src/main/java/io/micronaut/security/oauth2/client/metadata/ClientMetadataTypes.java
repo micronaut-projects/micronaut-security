@@ -32,7 +32,7 @@ final class ClientMetadataTypes {
 
     private static final List<String> STRINGS = List.of("client_id", "client_name", "client_uri",
         "logo_uri", "scope", "tos_uri", "policy_uri", "jwks_uri", "software_id", "software_version",
-        "software_statement", "token_endpoint_auth_signing_alg");
+        "software_statement");
     private static final List<String> STRING_ARRAYS = List.of("redirect_uris", "grant_types", "response_types", "contacts");
 
     /**
@@ -40,6 +40,8 @@ final class ClientMetadataTypes {
      */
     private static final String AUTH_METHOD = "token_endpoint_auth_method";
     private static final String AUTH_METHODS_SUPPORTED = "token_endpoint_auth_methods_supported";
+    private static final String SIGNING_ALG = "token_endpoint_auth_signing_alg";
+    private static final String SIGNING_ALGS_SUPPORTED = "token_endpoint_auth_signing_alg_values_supported";
     private static final String JWKS = "jwks";
     private static final String KEYS = "keys";
     private static final String KEY_TYPE = "kty";
@@ -50,7 +52,7 @@ final class ClientMetadataTypes {
     /**
      * @param document The document
      * @return Whether the document is an object whose known properties have the type they are defined with, or are
-     * {@code null}. The authentication method properties must not be {@code null}: they are either absent or have their type.
+     * {@code null}. Authentication methods and signing algorithms must have their declared type when present.
      */
     static boolean areValid(JsonNode document) {
         return document.isObject()
@@ -58,7 +60,9 @@ final class ClientMetadataTypes {
             && STRING_ARRAYS.stream().map(document::get).allMatch(ClientMetadataTypes::isStringArrayOrNull)
             && isJwkSetOrNull(document.get(JWKS))
             && isAbsentOrString(document.get(AUTH_METHOD))
-            && isAbsentOrStringArray(document.get(AUTH_METHODS_SUPPORTED));
+            && isAbsentOrStringArray(document.get(AUTH_METHODS_SUPPORTED))
+            && isAbsentOrString(document.get(SIGNING_ALG))
+            && isAbsentOrStringArray(document.get(SIGNING_ALGS_SUPPORTED));
     }
 
     private static boolean isAbsentOrString(@Nullable JsonNode node) {

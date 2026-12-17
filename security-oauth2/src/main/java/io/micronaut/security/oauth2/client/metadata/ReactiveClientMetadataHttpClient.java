@@ -62,16 +62,17 @@ import java.util.List;
  *     (Section 4.1).</li>
  *     <li>When the document has both {@code token_endpoint_auth_method} and {@code token_endpoint_auth_methods_supported},
  *     the method is one of the methods supported (Section 5).</li>
- *     <li>{@code token_endpoint_auth_signing_alg} is not {@code none}, in any case (Section 2 of OpenID Connect Dynamic
- *     Client Registration 1.0).</li>
+ *     <li>When both signing properties are present, {@code token_endpoint_auth_signing_alg} must appear in
+ *     {@code token_endpoint_auth_signing_alg_values_supported} (OpenID Connect RP Metadata Choices, Section 2).
+ *     Neither property may specify {@code none}, regardless of case.</li>
  *     <li>The document contains no shared secret, as Section 4.1 of the draft requires: no {@code client_secret} or
  *     {@code client_secret_expires_at}, whatever their value, no symmetric ({@code oct}) key in {@code jwks}, and neither
  *     {@code token_endpoint_auth_method} nor {@code token_endpoint_auth_methods_supported} names a method based on a
  *     shared secret ({@code client_secret_basic}, {@code client_secret_post}, {@code client_secret_jwt}, or any other
  *     which starts with {@code client_secret_}). Methods are case-sensitive, and other unknown methods are accepted.</li>
- *     <li>A language-tagged variant (RFC 7591, Section 2.2) of a property these checks look at, such as
- *     {@code client_secret#fr}, {@code token_endpoint_auth_method#fr} or {@code jwks#fr}, is checked like the property,
- *     although RFC 7591 tags only human-readable values. These checks run on the document before it is read as
+ *     <li>The checks for shared secrets and private keys include language-tagged variants such as
+ *     {@code client_secret#fr}, {@code token_endpoint_auth_method#fr} and {@code jwks#fr}, although RFC 7591,
+ *     Section 2.2 tags only human-readable values. These checks run on the document before it is read as
  *     {@link ClientMetadata}, which drops the properties it does not model.</li>
  *     <li>The document is at most 64 KiB. Compressed responses are not decompressed.</li>
  *     <li>A fetch takes at most 5 seconds, including the DNS lookup. The connect and read timeouts are at most 3 seconds,

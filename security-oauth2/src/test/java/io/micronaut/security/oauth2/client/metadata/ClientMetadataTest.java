@@ -41,6 +41,7 @@ class ClientMetadataTest {
         "client_secret_basic",
         List.of("client_secret_basic", "private_key_jwt"),
         "RS256",
+        List.of("RS256", "ES256"),
         List.of("authorization_code", "refresh_token"),
         List.of("code"),
         "My Example Client",
@@ -65,6 +66,7 @@ class ClientMetadataTest {
           "token_endpoint_auth_method": "client_secret_basic",
           "token_endpoint_auth_methods_supported": ["client_secret_basic", "private_key_jwt"],
           "token_endpoint_auth_signing_alg": "RS256",
+          "token_endpoint_auth_signing_alg_values_supported": ["RS256", "ES256"],
           "grant_types": ["authorization_code", "refresh_token"],
           "response_types": ["code"],
           "client_name": "My Example Client",
@@ -97,6 +99,7 @@ class ClientMetadataTest {
             "tokenEndpointAuthMethod",
             "tokenEndpointAuthMethodsSupported",
             "tokenEndpointAuthSigningAlg",
+            "tokenEndpointAuthSigningAlgValuesSupported",
             "grantTypes",
             "responseTypes",
             "clientName",
@@ -119,6 +122,7 @@ class ClientMetadataTest {
             ALL_PROPERTIES.tokenEndpointAuthMethod(),
             ALL_PROPERTIES.tokenEndpointAuthMethodsSupported(),
             ALL_PROPERTIES.tokenEndpointAuthSigningAlg(),
+            ALL_PROPERTIES.tokenEndpointAuthSigningAlgValuesSupported(),
             ALL_PROPERTIES.grantTypes(),
             ALL_PROPERTIES.responseTypes(),
             ALL_PROPERTIES.clientName(),
@@ -144,6 +148,7 @@ class ClientMetadataTest {
             .tokenEndpointAuthMethod(ALL_PROPERTIES.tokenEndpointAuthMethod())
             .tokenEndpointAuthMethodsSupported(ALL_PROPERTIES.tokenEndpointAuthMethodsSupported())
             .tokenEndpointAuthSigningAlg(ALL_PROPERTIES.tokenEndpointAuthSigningAlg())
+            .tokenEndpointAuthSigningAlgValuesSupported(ALL_PROPERTIES.tokenEndpointAuthSigningAlgValuesSupported())
             .grantTypes(ALL_PROPERTIES.grantTypes())
             .responseTypes(ALL_PROPERTIES.responseTypes())
             .clientName(ALL_PROPERTIES.clientName())
@@ -251,6 +256,7 @@ class ClientMetadataTest {
         assertNull(metadata.tokenEndpointAuthMethod());
         assertNull(metadata.tokenEndpointAuthMethodsSupported());
         assertNull(metadata.tokenEndpointAuthSigningAlg());
+        assertNull(metadata.tokenEndpointAuthSigningAlgValuesSupported());
         assertNull(metadata.grantTypes());
         assertNull(metadata.responseTypes());
         assertNull(metadata.clientUri());
