@@ -18,15 +18,11 @@ dependencies {
     compileOnly(mn.micronaut.json.core)
     compileOnly(mn.jackson.annotations)
     compileOnly(mnValidation.micronaut.validation)
-    testAnnotationProcessor(mn.micronaut.inject.java)
-    testImplementation(mnTest.micronaut.test.junit5)
-    testRuntimeOnly(mnTest.junit.jupiter.engine)
-    testImplementation(mnLogging.logback.classic)
+    testAnnotationProcessor(mnSerde.micronaut.serde.processor)
+    testImplementation(mnSerde.micronaut.serde.jackson)
     testImplementation(mn.micronaut.http.client)
     testImplementation(mn.micronaut.http.server.netty)
     testImplementation(mnValidation.micronaut.validation)
-    testAnnotationProcessor(mnSerde.micronaut.serde.processor)
-    testImplementation(mnSerde.micronaut.serde.jackson)
     testImplementation(mnViews.micronaut.views.thymeleaf)
 }
 tasks.withType<Test> {
