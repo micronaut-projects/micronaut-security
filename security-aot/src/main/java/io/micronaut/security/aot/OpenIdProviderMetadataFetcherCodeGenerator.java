@@ -162,6 +162,7 @@ public class OpenIdProviderMetadataFetcherCodeGenerator extends AbstractCodeGene
         addListStringSetterStatement(methodBuilder, "requestObjectEncryptionAlgValuesSupported", "requestObjectEncryptionAlgValuesSupported", defaultOpenIdProviderMetadata.getRequestObjectEncryptionAlgValuesSupported());
         addListStringSetterStatement(methodBuilder, "requestObjectEncryptionEncValuesSupported", "requestObjectEncryptionEncValuesSupported", defaultOpenIdProviderMetadata.getRequestObjectEncryptionEncValuesSupported());
         addListStringSetterStatement(methodBuilder, "requestObjectSigningAlgValuesSupported", "requestObjectSigningAlgValuesSupported", defaultOpenIdProviderMetadata.getRequestObjectSigningAlgValuesSupported());
+        addBooleanSetterStatement(methodBuilder, "clientIdMetadataDocumentSupported", defaultOpenIdProviderMetadata.getClientIdMetadataDocumentSupported());
         return methodBuilder.addStatement("return builder.build()").build();
     }
 
