@@ -29,6 +29,8 @@ class SecurityReloadSpec extends Specification {
 
     private static final String RELOADER = 'io.micronaut.security.filters.DevelopmentSecurityReloader'
 
+    private static final String ENABLEMENT_WATCHER = 'io.micronaut.securityreload.DevelopmentSecurityEnablementWatcher'
+
     void "in development mode a security rule registered at runtime recreates the filter, which then holds it"() {
         given:
         ApplicationContext context = devContext(true)
@@ -134,6 +136,80 @@ class SecurityReloadSpec extends Specification {
         context.close()
     }
 
+    void "in development mode enabling security that the context started without asks for a restart, though no security bean exists to see it"() {
+        given:
+        ApplicationContext context = devContext(true, ['micronaut.security.enabled': false])
+        ConfigurationRefresher refresher = context.getBean(ConfigurationRefresher)
+
+        expect: 'the package condition removed the security beans, the reloader among them, but not the enablement watcher'
+        !context.containsBean(reloader())
+        !context.containsBean(SecurityFilter)
+        context.containsBean(enablementWatcher())
+
+        when: 'an edit unrelated to enablement'
+        RefreshResult unrelated = edit(context, refresher, ['micronaut.security.intercept-url-map[0].access[0]': 'isAuthenticated()'])
+
+        then:
+        !unrelated.requiresRestart()
+
+        when:
+        RefreshResult refresh = edit(context, refresher, ['micronaut.security.enabled': true])
+
+        then: 'only a new context has the security beans and the filter route'
+        refresh.requiresRestart()
+
+        cleanup:
+        context.close()
+    }
+
+    void "in development mode disabling security asks for a restart and keeps the filter until then"() {
+        given:
+        ApplicationContext context = devContext(true)
+        ConfigurationRefresher refresher = context.getBean(ConfigurationRefresher)
+        SecurityFilter filter = context.getBean(SecurityFilter)
+
+        when:
+        RefreshResult refresh = edit(context, refresher, ['micronaut.security.enabled': false])
+
+        then:
+        refresh.requiresRestart()
+        context.getBean(SecurityFilter).is(filter)
+
+        cleanup:
+        context.close()
+    }
+
+    void "in development mode a configuration change asks for a restart when a rule registered at runtime is kept, though the other rules were recreated"() {
+        given:
+        ApplicationContext context = devContext(true)
+        ConfigurationRefresher refresher = context.getBean(ConfigurationRefresher)
+        RejectingRule runtimeRule = new RejectingRule()
+        context.registerBeanDefinition(RuntimeBeanDefinition.builder(RejectingRule, (Supplier<RejectingRule>) { runtimeRule })
+            .exposedTypes(SecurityRule, RejectingRule)
+            .singleton(true)
+            .build())
+        SecurityFilter filter = context.getBean(SecurityFilter)
+        ConfigurationInterceptUrlMapRule urlMapRule = context.getBean(ConfigurationInterceptUrlMapRule)
+
+        expect:
+        filter.securityRules.any { it.is(runtimeRule) }
+
+        when:
+        RefreshResult refresh = edit(context, refresher, ['micronaut.security.intercept-url-map[0].access[0]': 'isAuthenticated()'])
+        ConfigurationInterceptUrlMapRule recreatedUrlMapRule = context.getBean(ConfigurationInterceptUrlMapRule)
+
+        then: 'the rule from a definition was recreated'
+        !recreatedUrlMapRule.is(urlMapRule)
+        recreatedUrlMapRule.patternList*.access == [['isAuthenticated()']]
+
+        and: 'the runtime rule could not be, so the refresh is not reported as applied'
+        context.getBeansOfType(SecurityRule).any { it.is(runtimeRule) }
+        refresh.requiresRestart()
+
+        cleanup:
+        context.close()
+    }
+
     void "in development mode a change of the endpoints configuration recreates the sensitive endpoint rule"() {
         given:
         ApplicationContext context = devContext(true)
@@ -219,6 +295,7 @@ class SecurityReloadSpec extends Specification {
 
         expect:
         !context.containsBean(reloader())
+        !context.containsBean(enablementWatcher())
 
         when:
         context.registerBeanDefinition(RuntimeBeanDefinition.builder(RejectingRule, (Supplier<RejectingRule>) { new RejectingRule() })
@@ -264,6 +341,10 @@ class SecurityReloadSpec extends Specification {
 
     private static Class<?> reloader() {
         return Class.forName(RELOADER)
+    }
+
+    private static Class<?> enablementWatcher() {
+        return Class.forName(ENABLEMENT_WATCHER)
     }
 
     private static ClassChangeEvent classChange(ReloadStrategy strategy) {

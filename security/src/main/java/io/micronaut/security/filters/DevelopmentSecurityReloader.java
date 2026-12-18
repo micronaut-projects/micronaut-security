@@ -47,7 +47,11 @@ import java.util.List;
  *     <li>A class change applied in place that retires a classloader recreates the rules, the authentication
  *     fetchers and the filter: they would hold, and run, classes of the retired generation.</li>
  *     <li>A change of the configuration that enables or disables the security filter asks for a restart: it adds or
- *     removes a filter route, which recreating beans cannot do.</li>
+ *     removes a filter route, which recreating beans cannot do. This reloader exists only while security is enabled;
+ *     {@code io.micronaut.securityreload.DevelopmentSecurityEnablementWatcher}, outside the package condition, asks
+ *     for the restart when security is enabled after starting disabled.</li>
+ *     <li>A security bean the context refuses to recreate, such as a singleton registered at runtime, keeps what
+ *     it read: a refresh that leaves one in place asks for a restart.</li>
  * </ul>
  *
  * <p>A filter route resolves its filter once and keeps it. In development mode the router builds its routes again
@@ -62,7 +66,7 @@ import java.util.List;
  * recreating it would destroy along with its watches.</p>
  *
  * @author graemerocher
- * @since 5.5.0
+ * @since 5.6.0
  */
 @Internal
 @Context
@@ -155,8 +159,8 @@ final class DevelopmentSecurityReloader {
      * @param fetchers Whether to recreate the authentication fetchers too
      * @param reason Why, for the log
      * @return {@link ReloadingConfigurationWatcher.Outcome#IGNORED} when no such bean was held, {@link ReloadingConfigurationWatcher.Outcome#APPLIED}
-     * when they were recreated, and {@link ReloadingConfigurationWatcher.Outcome#REQUIRES_RESTART} when they were held but kept, as by
-     * a context that does not track bean dependencies
+     * when every one of them was replaced, and {@link ReloadingConfigurationWatcher.Outcome#REQUIRES_RESTART} when any of them is still
+     * active, as a singleton registered at runtime, or every bean in a context that does not track bean dependencies, is
      */
     private ReloadingConfigurationWatcher.Outcome recreate(boolean rules, boolean fetchers, String reason) {
         if (!(beanContext instanceof WatchableBeanContext context)) {
@@ -181,13 +185,44 @@ final class DevelopmentSecurityReloader {
             return ReloadingConfigurationWatcher.Outcome.IGNORED;
         }
         LOG.debug("Recreating the security rules and filter: {}", reason);
-        boolean recreated = false;
         for (Object bean : beans) {
-            // false for a bean destroyed with one recreated before it, and for all of them in a context that does
-            // not track bean dependencies: they are kept, and read again after a restart
-            recreated |= context.recreate(bean);
+            // false for a bean destroyed with one recreated before it, which is replaced all the same, and for one
+            // the context refuses to recreate, which is kept: what is still active after the loop tells them apart
+            context.recreate(bean);
         }
-        return recreated ? ReloadingConfigurationWatcher.Outcome.APPLIED : ReloadingConfigurationWatcher.Outcome.REQUIRES_RESTART;
+        if (anyActive(beans, rules, fetchers)) {
+            LOG.debug("A security bean that could not be recreated is still active: a restart applies the change");
+            return ReloadingConfigurationWatcher.Outcome.REQUIRES_RESTART;
+        }
+        return ReloadingConfigurationWatcher.Outcome.APPLIED;
+    }
+
+    /**
+     * @param originals The beans that were to be replaced
+     * @param rules Whether the rules were among them
+     * @param fetchers Whether the authentication fetchers were among them
+     * @return Whether any of them is still active, kept rather than replaced
+     */
+    private boolean anyActive(List<Object> originals, boolean rules, boolean fetchers) {
+        if (rules && anyActive(originals, beanContext.getActiveBeanRegistrations(SecurityRule.class))) {
+            return true;
+        }
+        if (fetchers && anyActive(originals, beanContext.getActiveBeanRegistrations(AuthenticationFetcher.class))) {
+            return true;
+        }
+        return anyActive(originals, beanContext.getActiveBeanRegistrations(SecurityFilter.class));
+    }
+
+    private static boolean anyActive(List<Object> originals, Iterable<? extends BeanRegistration<?>> active) {
+        for (BeanRegistration<?> registration : active) {
+            Object bean = registration.bean();
+            for (Object original : originals) {
+                if (original == bean) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void add(List<Object> beans, Object bean) {
