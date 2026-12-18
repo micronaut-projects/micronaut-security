@@ -56,9 +56,9 @@ Every `&` is treated as text, never as the start of an entity.
 
 Because the check compares the sanitizer output with the value, some values without markup are refused as well:
 
-* A `<` directly followed by a letter, such as `A<B` or `Elo<Rating`, is read by the sanitizer as the start of a tag. Add a space (`A < B`) to have it accepted.
-* The sanitizer removes ASCII control characters other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused.
-* The sanitizer breaks up two consecutive opening braces, `{{`, so that template engines do not read them as an expression. Values that contain `{{` are refused.
+* A `<` directly followed by a letter, `!`, `?` or `%`, such as `A<B`, `Elo<Rating` or `a <% b`, is read by the sanitizer as the start of a tag or another markup construct. Add a space (`A < B`) to have it accepted.
+* The sanitizer removes the control characters `U+0000` to `U+001F` other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused. Other control characters, such as DEL (`U+007F`), are accepted.
+* The sanitizer breaks up two consecutive opening braces, `{{`, and an opening brace at the end of the value, so that template engines do not read them as an expression. Values that contain `{{` or end with `{`, such as `if (x) {`, are refused. A single brace elsewhere, as in `{ }`, is accepted.
 
 == Configured policies are not used
 

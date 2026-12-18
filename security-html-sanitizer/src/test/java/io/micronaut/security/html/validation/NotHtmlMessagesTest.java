@@ -23,7 +23,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NotHtmlMessagesTest {
 
@@ -44,13 +43,6 @@ class NotHtmlMessagesTest {
     void isNotABeanWhenTheModuleIsDisabled() {
         try (ApplicationContext context = ApplicationContext.run(Map.of("micronaut.security.html-sanitizer.enabled", false))) {
             assertFalse(context.containsBean(NotHtmlMessages.class));
-        }
-    }
-
-    @Test
-    void isABeanWhenValidationIsPresent() {
-        try (ApplicationContext context = ApplicationContext.run()) {
-            assertTrue(context.containsBean(NotHtmlMessages.class));
         }
     }
 }

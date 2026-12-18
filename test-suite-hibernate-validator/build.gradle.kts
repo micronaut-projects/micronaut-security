@@ -5,6 +5,7 @@ plugins {
 dependencies {
     testAnnotationProcessor(mn.micronaut.inject.java)
     testAnnotationProcessor(mnValidation.micronaut.validation.processor)
+    // Without micronaut-validation on the compile classpath, the validation processor does not intercept the @Valid controller body.
     testCompileOnly(mnValidation.micronaut.validation)
     testImplementation(mnTest.junit.jupiter.api)
     testImplementation(mnTest.micronaut.test.junit5)

@@ -61,7 +61,12 @@ class NotHtmlValidatorTest {
         "next\u0085line",
         "del\u007f",
         "bom\ufeff",
-        "single { brace }"
+        "single { brace }",
+        "{ }",
+        "x{y",
+        "{ {x",
+        "50 % off",
+        "a < % b"
     })
     void plainTextIsValid(String value) {
         assertTrue(validator.isValid(value, null), value);
@@ -86,15 +91,15 @@ class NotHtmlValidatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"A<B", "Elo<Rating"})
-    void lessThanFollowedByALetterIsInvalid(String value) {
+    @ValueSource(strings = {"A<B", "Elo<Rating", "a <! b", "a <? b", "a <% b"})
+    void lessThanFollowedByALetterOrMarkupPunctuationIsInvalid(String value) {
         assertFalse(validator.isValid(value, null), value);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"\u0000", "a\u0007b", "a\u000bb", "a\u000cb", "a\u001bb", "a\ud800b", "a\udc00b", "a\ufffeb", "a\uffffb"})
     void controlCharactersUnpairedSurrogatesAndNonCharactersAreInvalid(String value) {
-        assertFalse(validator.isValid(value, null));
+        assertFalse(validator.isValid(value, null), () -> value.codePoints().mapToObj(cp -> "U+%04X".formatted(cp)).toList().toString());
     }
 
     @Test
@@ -103,8 +108,8 @@ class NotHtmlValidatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{{x}}", "Hello {{name}}"})
-    void doubleOpeningBracesAreInvalid(String value) {
+    @ValueSource(strings = {"{{x}}", "Hello {{name}}", "{", "a {", "if (x) {", "{ {"})
+    void doubleOpeningBracesOrATrailingOpeningBraceAreInvalid(String value) {
         assertFalse(validator.isValid(value, null), value);
     }
 

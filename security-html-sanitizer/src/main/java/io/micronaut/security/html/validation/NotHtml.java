@@ -45,12 +45,13 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * {@code </p>} or {@code <!-- x -->}, are invalid. Because the check compares the sanitizer output with the value,
  * a few values without markup are invalid as well:</p>
  * <ul>
- *     <li>a {@code <} directly followed by a letter, such as {@code A<B} or {@code Elo<Rating}, which the
- *     sanitizer reads as the start of a tag;</li>
- *     <li>ASCII control characters other than tab, LF and CR, unpaired surrogates, {@code U+FFFE} and
- *     {@code U+FFFF}, which the sanitizer removes;</li>
- *     <li>two consecutive opening braces, <code>&#123;&#123;</code>, which the sanitizer breaks up so that template engines do
- *     not read them as an expression.</li>
+ *     <li>a {@code <} directly followed by a letter, {@code !}, {@code ?} or {@code %}, such as {@code A<B},
+ *     {@code Elo<Rating} or {@code a <% b}, which the sanitizer reads as the start of a tag or another markup
+ *     construct;</li>
+ *     <li>control characters {@code U+0000} to {@code U+001F} other than tab, LF and CR, unpaired surrogates,
+ *     {@code U+FFFE} and {@code U+FFFF}, which the sanitizer removes;</li>
+ *     <li>two consecutive opening braces, <code>&#123;&#123;</code>, or an opening brace at the end of the value,
+ *     which the sanitizer breaks up so that template engines do not read them as an expression.</li>
  * </ul>
  *
  * <p>The validator uses its own policy, not the {@code HtmlSanitizer} bean or the policies configured with
