@@ -56,13 +56,16 @@ public final class NotHtmlValidator implements ConstraintValidator<NotHtml, Char
     }
 
     /**
-     * Whether sanitizing and decoding the text gives back the text.
+     * Whether sanitizing and decoding the text gives back the text. The sanitizer output must not contain markup
+     * either: with no element allowed, a {@code <} in the output is the comment that the sanitizer writes between two
+     * opening braces, so a value that already contains that comment would otherwise compare equal.
      *
      * @param text The text
      * @return {@code true} if the sanitizer keeps the text
      */
     static boolean sanitizingKeepsText(String text) {
-        return text.equals(Encoding.decodeHtml(NO_ELEMENTS.sanitize(text.replace("&", "&amp;")), false));
+        String sanitized = NO_ELEMENTS.sanitize(text.replace("&", "&amp;"));
+        return sanitized.indexOf('<') < 0 && text.equals(Encoding.decodeHtml(sanitized, false));
     }
 
     /**

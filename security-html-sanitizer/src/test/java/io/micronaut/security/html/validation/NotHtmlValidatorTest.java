@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,7 +127,7 @@ class NotHtmlValidatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{{x}}", "Hello {{name}}", "{", "a {", "if (x) {", "{ {"})
+    @ValueSource(strings = {"{{x}}", "Hello {{name}}", "{", "a {", "if (x) {", "{ {", "x{<!-- -->{y", "{<!-- -->{x}}", "{<!-- -->{constructor.constructor('alert(1)')()}}"})
     void doubleOpeningBracesOrATrailingOpeningBraceAreInvalid(String value) {
         assertFalse(validator.isValid(value, null), value);
     }
@@ -218,6 +219,33 @@ class NotHtmlValidatorTest {
         if (NotHtmlValidator.hasNoSanitizerSensitiveCharacter(value)) {
             assertTrue(NotHtmlValidator.sanitizingKeepsText(value), value);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"</ x>", "</1>", "<//x>", "a</ hidden text>b", "a<", "a</", "<!", "a<!-"})
+    void lessThanNotReadAsMarkupByTheSanitizerIsValid(String value) {
+        assertTrue(validator.isValid(value, null), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${7*7}", "#{7*7}", "[[${7*7}]]", "{% if x %}"})
+    void templateExpressionsOtherThanDoubleBracesAreValid(String value) {
+        assertTrue(validator.isValid(value, null), value);
+    }
+
+    @Test
+    void valuesValidSeparatelyCanFormATagTogether() {
+        assertTrue(validator.isValid("<", null));
+        assertTrue(validator.isValid("img src=x onerror=alert(1)>", null));
+        assertFalse(validator.isValid("<" + "img src=x onerror=alert(1)>", null));
+    }
+
+    @Test
+    void lookAlikesAreValidUntilNormalized() {
+        String fullwidth = "\uff1cscript\uff1e";
+
+        assertTrue(validator.isValid(fullwidth, null));
+        assertFalse(validator.isValid(Normalizer.normalize(fullwidth, Normalizer.Form.NFKC), null));
     }
 
     @Test

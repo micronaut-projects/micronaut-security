@@ -86,6 +86,11 @@ Because the check compares the sanitizer output with the value, some values with
 * The sanitizer removes the control characters `U+0000` to `U+001F` other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused. Other control characters, such as DEL (`U+007F`), are accepted.
 * The sanitizer breaks up two consecutive opening braces, `{{`, and an opening brace at the end of the value, so that template engines do not read them as an expression. Values that contain `{{` or end with `{`, such as `if (x) {`, are refused. A single brace elsewhere, as in `{ }`, is accepted.
 
+Conversely, a `<` that the sanitizer does not read as markup is accepted, even where a browser would read it as markup when the value is rendered without escaping:
+
+* A `</` followed by a character other than an ASCII letter, such as `</ x>`, `</1>` or `a</ hidden text>b`. A browser reads `</ hidden text>` as a comment and hides it.
+* A `<`, `</`, `<!` or `<!-` at the end of the value. A browser may combine it with the markup that follows the value.
+
 == Configured policies are not used
 
 The validator uses its own empty OWASP policy, not the `HtmlSanitizer` bean or the policies configured with `micronaut.security.html-sanitizer.policies`. Under the default policies (`BLOCKS`, `FORMATTING` and `LINKS`) `<b>x</b>` survives sanitizing, so a comparison against the configured sanitizer would accept it.
@@ -106,3 +111,7 @@ Values without `<`, `{` or the characters listed in <<notHtmlSpecialScenarios,Sp
 == Output escaping
 
 `@NotHtml` does not replace contextual output escaping. Keep template escaping enabled when you render the values, because plain text can still contain characters, such as `<` or `&`, that are significant in HTML.
+
+* `@NotHtml` is not a defence against template injection. Expressions such as `+${7*7}+`, `+#{7*7}+`, `+[[${7*7}]]+` or `+{% if x %}+` are accepted.
+* A valid value is not safe to concatenate into HTML. Two values that are each valid, such as `<` and `+img src=x onerror=alert(1)>+`, form a tag when rendered next to each other without escaping.
+* Validate the value in the form you store it. Look-alike characters, such as the fullwidth `＜script＞`, are accepted and become markup if the application normalizes the value (for example with NFKC) after validating it.

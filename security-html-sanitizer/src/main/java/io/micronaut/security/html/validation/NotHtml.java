@@ -54,11 +54,19 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  *     which the sanitizer breaks up so that template engines do not read them as an expression.</li>
  * </ul>
  *
+ * <p>Conversely, a {@code <} that the sanitizer does not read as markup is valid, even where a browser would: a
+ * {@code </} followed by a character other than an ASCII letter, such as {@code </ x>} or {@code </1>}, and a
+ * {@code <}, {@code </}, {@code <!} or {@code <!-} at the end of the value.</p>
+ *
  * <p>The validator uses its own policy, not the {@code HtmlSanitizer} bean or the policies configured with
  * {@code micronaut.security.html-sanitizer.policies}, and it keeps validating when the module or Micronaut Security
  * is disabled; the default message then resolves to its raw key unless the application sets {@code message} or
- * supplies the key with its own message source. This constraint does not replace contextual output escaping when the
- * value is rendered.</p>
+ * supplies the key with its own message source.</p>
+ *
+ * <p>This constraint does not replace contextual output escaping when the value is rendered. It is not a defence
+ * against template injection: expressions such as <code>$&#123;7*7&#125;</code> or {@code #{7*7}} are valid. Valid
+ * values are not safe to concatenate into HTML either, and values that are normalized or transformed after
+ * validation must be validated again.</p>
  *
  * <p>This constraint is experimental in 5.6.0; its behaviour may change in a later minor release.</p>
  *
