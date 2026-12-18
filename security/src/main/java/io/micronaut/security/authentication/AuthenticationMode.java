@@ -17,6 +17,8 @@ package io.micronaut.security.authentication;
 
 import io.micronaut.core.annotation.Internal;
 
+import java.util.Locale;
+
 /**
  * Different authentication strategies shipped with Micronaut Security.
  *
@@ -40,6 +42,6 @@ public enum AuthenticationMode {
 
     @Override
     public String toString() {
-        return this.name().toLowerCase();
+        return this.name().toLowerCase(Locale.ROOT);
     }
 }
