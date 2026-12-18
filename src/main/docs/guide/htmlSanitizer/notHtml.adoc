@@ -1,6 +1,6 @@
 Many fields hold plain text only: names, titles, descriptions. The HTML sanitizer module provides an experimental Jakarta Validation constraint, api:security.html.validation.NotHtml[], that refuses markup in those fields, so that the application keeps storing what the user typed.
 
-NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behaviour may change in a later minor release.
+NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behaviour may change in a later minor release. The accepted and refused values described on this page are those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; if your application uses another version, the constraint may accept or refuse other values.
 
 `@NotHtml` is part of the HTML sanitizer module (see <<htmlSanitizer,HTML Sanitizer>>):
 
@@ -102,7 +102,7 @@ The constraint keeps validating when Micronaut Security (`micronaut.security.ena
 
 Set the message on the annotation, for example `@NotHtml(message = "must be plain text")`, or provide an `io.micronaut.context.MessageSource` bean with the key `io.micronaut.security.html.validation.NotHtml.message`. The module bundle has the lowest precedence, so your message source wins.
 
-When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`. This happens, for example, in tests that set `micronaut.security.enabled: false`. To avoid it, set `message` on the annotation or provide your own message source with that key; both keep working when the module is disabled.
+When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`. This happens, for example, in tests that set `micronaut.security.enabled: false`. The raw key also reaches the body of HTTP 400 responses, where it reveals the library in use to clients. To avoid it, set `message` on the annotation or provide your own message source with that key; both keep working when the module is disabled.
 
 == Large values
 

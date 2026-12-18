@@ -68,7 +68,9 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * values are not safe to concatenate into HTML either, and values that are normalized or transformed after
  * validation must be validated again.</p>
  *
- * <p>This constraint is experimental in 5.6.0; its behaviour may change in a later minor release.</p>
+ * <p>This constraint is experimental in 5.6.0; its behaviour may change in a later minor release. The rules above are
+ * those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; another version may accept or refuse
+ * other values.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0
