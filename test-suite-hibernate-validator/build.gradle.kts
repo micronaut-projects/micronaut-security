@@ -4,12 +4,15 @@ plugins {
 }
 dependencies {
     testAnnotationProcessor(mn.micronaut.inject.java)
+    testAnnotationProcessor(mnValidation.micronaut.validation.processor)
+    testCompileOnly(mnValidation.micronaut.validation)
     testImplementation(mnTest.junit.jupiter.api)
     testImplementation(mnTest.micronaut.test.junit5)
     testRuntimeOnly(mnTest.junit.jupiter.engine)
 
     testRuntimeOnly(mnLogging.logback.classic)
     testImplementation(projects.micronautSecurity)
+    testImplementation(projects.micronautSecurityHtmlSanitizer)
     testImplementation(mn.micronaut.http.client)
     testImplementation(mn.micronaut.http.server.netty)
     testImplementation(mn.micronaut.jackson.databind)

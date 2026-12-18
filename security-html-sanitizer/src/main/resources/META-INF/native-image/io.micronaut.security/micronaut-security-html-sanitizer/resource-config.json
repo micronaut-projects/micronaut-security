@@ -1,0 +1,7 @@
+{
+  "bundles": [
+    {
+      "name": "io.micronaut.security.html.validation.NotHtmlMessages"
+    }
+  ]
+}

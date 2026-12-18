@@ -1,0 +1,11 @@
+[
+  {
+    "name": "org.owasp.shim.ForJava9AndLater",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": []
+      }
+    ]
+  }
+]

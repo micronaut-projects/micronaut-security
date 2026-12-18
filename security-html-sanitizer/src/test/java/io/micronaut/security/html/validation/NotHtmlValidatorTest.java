@@ -1,0 +1,116 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.security.html.validation;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class NotHtmlValidatorTest {
+
+    private final NotHtmlValidator validator = new NotHtmlValidator();
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {
+        " ",
+        "\t\r\n",
+        "O'Brien",
+        "AT&T",
+        "AT&amp;T",
+        "Torre & Alfil",
+        "a < b",
+        "Sub-14 (<1800)",
+        "x = y + z",
+        "a@b.com",
+        "&lt;b&gt;",
+        "&#60;script&#62;",
+        "Club&region",
+        "&copy",
+        "5 > 3",
+        "a<=b",
+        "1<2",
+        "<3",
+        "<>",
+        "</>",
+        "Torneo de Alcalá, Peón y Señor",
+        "国际象棋",
+        "شطرنج",
+        "Family 👨‍👩‍👧 ♟️",
+        "line1\r\nline2\ttab\nline3",
+        "lone\rcarriage return",
+        "non\u00a0breaking",
+        "line\u2028separator",
+        "next\u0085line",
+        "del\u007f",
+        "bom\ufeff",
+        "single { brace }"
+    })
+    void plainTextIsValid(String value) {
+        assertTrue(validator.isValid(value, null), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "<b>x</b>",
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "<a href=\"javascript:alert(1)\">x</a>",
+        "</p>",
+        "<!-- x -->",
+        "<!DOCTYPE html>",
+        "<?xml version=\"1.0\"?>",
+        "<![CDATA[x]]>",
+        "<b",
+        "Hello <br> world"
+    })
+    void htmlIsInvalid(String value) {
+        assertFalse(validator.isValid(value, null), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"A<B", "Elo<Rating"})
+    void lessThanFollowedByALetterIsInvalid(String value) {
+        assertFalse(validator.isValid(value, null), value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0000", "a\u0007b", "a\u000bb", "a\u000cb", "a\u001bb", "a\ud800b", "a\udc00b", "a\ufffeb", "a\uffffb"})
+    void controlCharactersUnpairedSurrogatesAndNonCharactersAreInvalid(String value) {
+        assertFalse(validator.isValid(value, null));
+    }
+
+    @Test
+    void tabLineFeedAndCarriageReturnAreValid() {
+        assertTrue(validator.isValid("a\tb\nc\rd", null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{{x}}", "Hello {{name}}"})
+    void doubleOpeningBracesAreInvalid(String value) {
+        assertFalse(validator.isValid(value, null), value);
+    }
+
+    @Test
+    void validatesAnyCharSequence() {
+        assertTrue(validator.isValid(new StringBuilder("Torre & Alfil"), null));
+        assertFalse(validator.isValid(new StringBuilder("<b>x</b>"), null));
+    }
+}

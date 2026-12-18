@@ -1,0 +1,75 @@
+Many fields hold plain text only: names, titles, descriptions. The HTML sanitizer module provides an experimental Jakarta Validation constraint, api:security.html.validation.NotHtml[], that refuses markup in those fields, so that the application keeps storing what the user typed.
+
+NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behaviour may change in a later minor release.
+
+`@NotHtml` needs a Jakarta Validation implementation. It works with https://micronaut-projects.github.io/micronaut-validation/latest/guide/[Micronaut Validation]:
+
+dependency:micronaut-validation-processor[groupId=io.micronaut.validation,scope=annotationProcessor]
+
+dependency:micronaut-validation[groupId=io.micronaut.validation]
+
+It works with https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/[Micronaut Hibernate Validator] as well.
+
+Annotate the fields, parameters, record components or type arguments that must not contain HTML:
+
+[source,java]
+----
+include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=imports,indent=0]
+
+include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=clazz,indent=0]
+----
+
+A value that contains HTML produces a constraint violation with the message `must not contain HTML`. `null` and empty values are valid; combine `@NotHtml` with `@NotBlank` or `@Size` when the field is required or limited in length.
+
+== Why not store the sanitized value
+
+The output of `HtmlSanitizer.sanitize` is HTML: `+O'Brien+` becomes `+O&#39;Brien+` and `Torre & Alfil` becomes `+Torre &amp; Alfil+`. Templates that escape on output then show the entities literally, and non-HTML outputs, such as CSV, JSON or email subjects, carry them too. `@NotHtml` uses the sanitizer as a detector instead: a value is valid when sanitizing it with an OWASP policy that allows no element, and decoding the result, gives back the value.
+
+== Accepted and refused values
+
+Every `&` is treated as text, never as the start of an entity.
+
+[cols="1,1"]
+|===
+|Accepted |Refused
+
+|`+O'Brien+`, `AT&T`, `Torre & Alfil`
+|`<b>x</b>`, `</p>`
+
+|`a < b`, `Sub-14 (<1800)`, `5 > 3`, `1<2`
+|`<script>alert(1)</script>`
+
+|`x = y + z`, `a@b.com`
+|`<img src=x onerror=alert(1)>`
+
+|the literal text `+&lt;b&gt;+`, `Club&region`
+|`<a href="javascript:alert(1)">x</a>`
+
+|accented, non-Latin and emoji text
+|`+<!-- x -->+`, `<!DOCTYPE html>`
+
+|multi-line text with CRLF and tabs, as a `<textarea>` submits it
+|an unclosed tag such as `<b`
+|===
+
+== Special scenarios
+
+Because the check compares the sanitizer output with the value, some values without markup are refused as well:
+
+* A `<` directly followed by a letter, such as `A<B` or `Elo<Rating`, is read by the sanitizer as the start of a tag. Add a space (`A < B`) to have it accepted.
+* The sanitizer removes ASCII control characters other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused.
+* The sanitizer breaks up two consecutive opening braces, `{{`, so that template engines do not read them as an expression. Values that contain `{{` are refused.
+
+== Configured policies are not used
+
+The validator uses its own empty OWASP policy, not the `HtmlSanitizer` bean or the policies configured with `micronaut.security.html-sanitizer.policies`. Under the default policies (`BLOCKS`, `FORMATTING` and `LINKS`) `<b>x</b>` survives sanitizing, so a comparison against the configured sanitizer would accept it.
+
+The constraint keeps validating when Micronaut Security (`micronaut.security.enabled=false`) or the module (`micronaut.security.html-sanitizer.enabled=false`) is disabled. The default message, however, comes from a message bundle of the module; when either is disabled, the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`.
+
+== Overriding the message
+
+Set the message on the annotation, for example `@NotHtml(message = "must be plain text")`, or provide an `io.micronaut.context.MessageSource` bean with the key `io.micronaut.security.html.validation.NotHtml.message`. The module bundle has the lowest precedence, so your message source wins.
+
+== Output escaping
+
+`@NotHtml` does not replace contextual output escaping. Keep template escaping enabled when you render the values, because plain text can still contain characters, such as `<` or `&`, that are significant in HTML.
