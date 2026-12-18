@@ -15,15 +15,24 @@
  */
 package io.micronaut.security.html.validation;
 
+import jakarta.validation.ConstraintValidatorContext;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.lang.reflect.Proxy;
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NotHtmlValidatorTest {
+
+    private static final String ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    private static final String SAFE_CHARACTERS = ASCII_LETTERS + "0123456789 .,-'&;";
 
     private final NotHtmlValidator validator = new NotHtmlValidator();
 
@@ -116,6 +125,51 @@ class NotHtmlValidatorTest {
     @ValueSource(strings = {"{{x}}", "Hello {{name}}", "{", "a {", "if (x) {", "{ {"})
     void doubleOpeningBracesOrATrailingOpeningBraceAreInvalid(String value) {
         assertFalse(validator.isValid(value, null), value);
+    }
+
+    @RepeatedTest(200)
+    void textOfLettersDigitsAndPunctuationIsValid(RepetitionInfo repetition) {
+        Random random = new Random(repetition.getCurrentRepetition());
+        String value = randomText(random, SAFE_CHARACTERS, 1 + random.nextInt(40));
+
+        assertTrue(validator.isValid(value, null), value);
+    }
+
+    @RepeatedTest(200)
+    void lessThanFollowedByAnAsciiLetterAnywhereIsInvalid(RepetitionInfo repetition) {
+        Random random = new Random(repetition.getCurrentRepetition());
+        String letter = String.valueOf(ASCII_LETTERS.charAt(random.nextInt(ASCII_LETTERS.length())));
+        String value = randomText(random, SAFE_CHARACTERS, random.nextInt(20)) + "<" + letter + randomText(random, SAFE_CHARACTERS, random.nextInt(20));
+
+        assertFalse(validator.isValid(value, null), value);
+    }
+
+    @Test
+    void largeValuesAreValidated() {
+        String plain = "Torre & Alfil < 1800. ".repeat(50_000);
+        String html = plain + "<b>x</b>";
+
+        assertTrue(validator.isValid(plain, null));
+        assertFalse(validator.isValid(html, null));
+    }
+
+    @Test
+    void doesNotUseTheContext() {
+        ConstraintValidatorContext context = (ConstraintValidatorContext) Proxy.newProxyInstance(
+            getClass().getClassLoader(), new Class<?>[] {ConstraintValidatorContext.class}, (proxy, method, args) -> {
+                throw new AssertionError("unexpected call to " + method.getName());
+            });
+
+        assertTrue(validator.isValid("Torre & Alfil", context));
+        assertFalse(validator.isValid("<b>x</b>", context));
+    }
+
+    private static String randomText(Random random, String alphabet, int length) {
+        StringBuilder builder = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            builder.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        return builder.toString();
     }
 
     @Test

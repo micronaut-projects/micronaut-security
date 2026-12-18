@@ -33,6 +33,23 @@ class NotHtmlTest {
         violations.forEach(violation -> assertEquals("must not contain HTML", violation.getMessage()));
     }
 
+    @Test
+    void doubleOpeningBracesAreInvalid() {
+        assertEquals(1, validator.validate(new Tournament("Hello {{name}}", List.of())).size());
+    }
+
+    @Test
+    void messageAttributeOverridesTheMessage() {
+        Set<ConstraintViolation<Player>> violations = validator.validate(new Player("<b>Magnus</b>"));
+
+        assertEquals(1, violations.size());
+        assertEquals("must be plain text", violations.iterator().next().getMessage());
+    }
+
+    @Introspected
+    record Player(@NotHtml(message = "must be plain text") String name) {
+    }
+
     @Introspected
     record Tournament(@NotHtml String name, List<@NotHtml String> tags) {
     }

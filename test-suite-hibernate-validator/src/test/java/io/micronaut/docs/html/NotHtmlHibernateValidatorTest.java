@@ -91,7 +91,7 @@ class NotHtmlHibernateValidatorTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
         String body = e.getResponse().getBody(String.class).orElseThrow();
-        assertTrue(body.contains("must not contain HTML"), body);
+        assertTrue(body.contains("tournament.name: must not contain HTML"), body);
     }
 
     @Introspected

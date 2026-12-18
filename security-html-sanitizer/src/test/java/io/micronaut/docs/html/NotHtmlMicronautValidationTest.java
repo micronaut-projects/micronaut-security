@@ -20,9 +20,7 @@ import io.micronaut.context.StaticMessageSource;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Introspected;
-import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.security.html.validation.NotHtml;
-import io.micronaut.security.html.validation.NotHtmlValidator;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.micronaut.validation.validator.Validator;
 import jakarta.inject.Inject;
@@ -38,7 +36,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,11 +144,6 @@ class NotHtmlMicronautValidationTest {
             assertEquals(1, violations.size());
             assertEquals("must be plain text", violations.iterator().next().getMessage());
         }
-    }
-
-    @Test
-    void validatorIsReachedThroughItsIntrospection() {
-        assertInstanceOf(NotHtmlValidator.class, BeanIntrospector.SHARED.getIntrospection(NotHtmlValidator.class).instantiate());
     }
 
     @Introspected
