@@ -3,10 +3,6 @@ plugins {
     id "com.gradleup.shadow" version "9.6.1"
 }
 
-repositories {
-    mavenCentral()
-}
-
 application {
     mainClass = 'io.micronaut.security.test.aot.authserver.Application'
 }
