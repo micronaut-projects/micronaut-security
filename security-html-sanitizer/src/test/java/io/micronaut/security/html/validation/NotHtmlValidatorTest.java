@@ -24,8 +24,12 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -170,6 +174,50 @@ class NotHtmlValidatorTest {
             builder.append(alphabet.charAt(random.nextInt(alphabet.length())));
         }
         return builder.toString();
+    }
+
+    @Test
+    void fastPathHasTheSameOutcomeAsSanitizingForEveryCodeUnit() {
+        List<String> mismatches = new ArrayList<>();
+        for (int c = 0; c <= Character.MAX_VALUE; c++) {
+            String unit = String.valueOf((char) c);
+            Map<String, String> positions = Map.of("alone", unit, "middle", "a" + unit + "b", "end", "a" + unit, "start", unit + "b");
+            for (Map.Entry<String, String> position : positions.entrySet()) {
+                String value = position.getValue();
+                if (NotHtmlValidator.hasNoSanitizerSensitiveCharacter(value) && !NotHtmlValidator.sanitizingKeepsText(value)) {
+                    mismatches.add("U+%04X %s accepted by the fast path but refused by the sanitizer".formatted(c, position.getKey()));
+                }
+            }
+            if (!NotHtmlValidator.hasNoSanitizerSensitiveCharacter(unit) && validator.isValid("a" + unit + "b", null)
+                && c != '<' && c != '{') {
+                mismatches.add("U+%04X refused by the fast path but accepted by the sanitizer".formatted(c));
+            }
+        }
+        assertEquals(List.of(), mismatches);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\ud83d\ude00", "a\ud83d\ude00b", "\ud83f\udffe", "\udbff\udfff"})
+    void surrogatePairsTakeTheFastPath(String value) {
+        assertTrue(NotHtmlValidator.hasNoSanitizerSensitiveCharacter(value));
+        assertTrue(NotHtmlValidator.sanitizingKeepsText(value));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a\ud83d", "\ud83db", "\ude00\ud83d", "a\ude00"})
+    void unpairedSurrogatesAreRefusedByBothPaths(String value) {
+        assertFalse(NotHtmlValidator.hasNoSanitizerSensitiveCharacter(value));
+        assertFalse(NotHtmlValidator.sanitizingKeepsText(value));
+    }
+
+    @RepeatedTest(200)
+    void fastPathAgreesWithSanitizingOnRandomText(RepetitionInfo repetition) {
+        Random random = new Random(repetition.getCurrentRepetition());
+        String value = randomText(random, SAFE_CHARACTERS + "<>{}/!?%\t\r\n\u0007\u00e9\u4e2d\ud83d\ude00", 1 + random.nextInt(30));
+
+        if (NotHtmlValidator.hasNoSanitizerSensitiveCharacter(value)) {
+            assertTrue(NotHtmlValidator.sanitizingKeepsText(value), value);
+        }
     }
 
     @Test

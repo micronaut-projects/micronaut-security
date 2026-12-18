@@ -26,6 +26,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.constraints.Size;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -82,6 +83,18 @@ class NotHtmlTargetsTest {
 
         assertTrue(validator.validate(team).isEmpty());
         assertEquals(1, validator.validate(team, Strict.class).size());
+    }
+
+    @Test
+    void sizeDoesNotPreventNotHtmlFromRunning() {
+        Set<ConstraintViolation<Bio>> violations = validator.validate(new Bio("<b>" + "x".repeat(20) + "</b>"));
+
+        assertEquals(2, violations.size());
+        assertTrue(violations.stream().anyMatch(violation -> violation.getMessage().equals("must not contain HTML")));
+    }
+
+    @Introspected
+    record Bio(@Size(max = 10) @NotHtml String text) {
     }
 
     @Introspected

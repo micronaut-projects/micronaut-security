@@ -25,7 +25,7 @@ include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=imports,indent=0
 include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=clazz,indent=0]
 ----
 
-A value that contains HTML produces a constraint violation with the message `must not contain HTML`. `null` and empty values are valid; combine `@NotHtml` with `@NotBlank` or `@Size` when the field is required or limited in length.
+A value that contains HTML produces a constraint violation with the message `must not contain HTML`. `null` and empty values are valid; combine `@NotHtml` with `@NotBlank` when the field is required, and with `@Size` when it is limited in length.
 
 The record is annotated with `@Serdeable` so that it can be the body of a request. Validate the body in a controller with `@Valid`:
 
@@ -77,6 +77,7 @@ Every `&` is treated as text, never as the start of an entity.
 |an unclosed tag such as `<b`
 |===
 
+[[notHtmlSpecialScenarios]]
 == Special scenarios
 
 Because the check compares the sanitizer output with the value, some values without markup are refused as well:
@@ -97,6 +98,10 @@ The constraint keeps validating when Micronaut Security (`micronaut.security.ena
 Set the message on the annotation, for example `@NotHtml(message = "must be plain text")`, or provide an `io.micronaut.context.MessageSource` bean with the key `io.micronaut.security.html.validation.NotHtml.message`. The module bundle has the lowest precedence, so your message source wins.
 
 When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`. This happens, for example, in tests that set `micronaut.security.enabled: false`. To avoid it, set `message` on the annotation or provide your own message source with that key; both keep working when the module is disabled.
+
+== Large values
+
+Values without `<`, `{` or the characters listed in <<notHtmlSpecialScenarios,Special scenarios>> are accepted after a single scan, without sanitizing them. Other values are sanitized, which takes time and memory proportional to their length. Jakarta Validation runs every constraint of a field, so `@Size` does not prevent `@NotHtml` from processing a long value. Limit the size of request bodies with `micronaut.server.max-request-size`, and consider validating large text fields on another thread with `@ExecuteOn(TaskExecutors.BLOCKING)` so that a long value does not hold the event loop.
 
 == Output escaping
 

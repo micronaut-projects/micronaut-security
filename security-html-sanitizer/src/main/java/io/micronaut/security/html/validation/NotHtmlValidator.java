@@ -52,6 +52,43 @@ public final class NotHtmlValidator implements ConstraintValidator<NotHtml, Char
             return true;
         }
         String text = value.toString();
+        return hasNoSanitizerSensitiveCharacter(text) || sanitizingKeepsText(text);
+    }
+
+    /**
+     * Whether sanitizing and decoding the text gives back the text.
+     *
+     * @param text The text
+     * @return {@code true} if the sanitizer keeps the text
+     */
+    static boolean sanitizingKeepsText(String text) {
         return text.equals(Encoding.decodeHtml(NO_ELEMENTS.sanitize(text.replace("&", "&amp;")), false));
+    }
+
+    /**
+     * Fast path with the same outcome as {@link #sanitizingKeepsText(String)}: the comparison can only fail for a
+     * {@code <}, a <code>&#123;</code>, a control character U+0000 to U+001F other than tab, LF and CR, an unpaired
+     * surrogate, U+FFFE or U+FFFF. Text without any of them is valid without sanitizing it.
+     *
+     * @param text The text
+     * @return {@code true} if the text has none of the characters for which the sanitizer may change it
+     */
+    static boolean hasNoSanitizerSensitiveCharacter(String text) {
+        int length = text.length();
+        for (int i = 0; i < length; i++) {
+            char c = text.charAt(i);
+            if (c < ' ') {
+                if (c != '\t' && c != '\n' && c != '\r') {
+                    return false;
+                }
+            } else if (c == '<' || c == '{' || c == '\uFFFE' || c == '\uFFFF') {
+                return false;
+            } else if (Character.isHighSurrogate(c) && i + 1 < length && Character.isLowSurrogate(text.charAt(i + 1))) {
+                i++;
+            } else if (Character.isSurrogate(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 }
