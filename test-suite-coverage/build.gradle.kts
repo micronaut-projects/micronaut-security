@@ -6,10 +6,6 @@ plugins {
     `jacoco-report-aggregation`
 }
 
-repositories {
-    mavenCentral()
-}
-
 val testProjects = rootProject.subprojects.filter { it != project && !it.name.endsWith("-bom") }
 // The modules applying the security-module convention plugin, without the TCKs.
 val coveredProjects = testProjects.filter { it.name.startsWith("micronaut-security") && !it.name.endsWith("-tck") }
