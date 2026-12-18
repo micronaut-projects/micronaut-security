@@ -2,13 +2,19 @@ Many fields hold plain text only: names, titles, descriptions. The HTML sanitize
 
 NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behaviour may change in a later minor release.
 
-`@NotHtml` needs a Jakarta Validation implementation. It works with https://micronaut-projects.github.io/micronaut-validation/latest/guide/[Micronaut Validation]:
+`@NotHtml` is part of the HTML sanitizer module (see <<htmlSanitizer,HTML Sanitizer>>):
+
+dependency:micronaut-security-html-sanitizer[groupId=io.micronaut.security]
+
+It needs a Jakarta Validation implementation. It works with https://micronaut-projects.github.io/micronaut-validation/latest/guide/[Micronaut Validation]:
 
 dependency:micronaut-validation-processor[groupId=io.micronaut.validation,scope=annotationProcessor]
 
 dependency:micronaut-validation[groupId=io.micronaut.validation]
 
-It works with https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/[Micronaut Hibernate Validator] as well.
+It works with https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/[Micronaut Hibernate Validator] as well:
+
+dependency:micronaut-hibernate-validator[groupId=io.micronaut.beanvalidation]
 
 Annotate the fields, parameters, record components or type arguments that must not contain HTML:
 
@@ -20,6 +26,25 @@ include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=clazz,indent=0]
 ----
 
 A value that contains HTML produces a constraint violation with the message `must not contain HTML`. `null` and empty values are valid; combine `@NotHtml` with `@NotBlank` or `@Size` when the field is required or limited in length.
+
+The record is annotated with `@Serdeable` so that it can be the body of a request. Validate the body in a controller with `@Valid`:
+
+[source,java]
+----
+include::{testssecurityhtmlsanitizer}/TournamentController.java[tag=create,indent=0]
+----
+
+With Micronaut Validation, a body with HTML in the name and in the second tag is answered with HTTP 400 and a body whose errors include:
+
+[source,json]
+----
+"_embedded": {
+  "errors": [
+    { "message": "tournament.name: must not contain HTML" },
+    { "message": "tournament.tags[1]: must not contain HTML" }
+  ]
+}
+----
 
 == Why not store the sanitized value
 
@@ -56,7 +81,7 @@ Every `&` is treated as text, never as the start of an entity.
 
 Because the check compares the sanitizer output with the value, some values without markup are refused as well:
 
-* A `<` directly followed by a letter, `!`, `?` or `%`, such as `A<B`, `Elo<Rating` or `a <% b`, is read by the sanitizer as the start of a tag or another markup construct. Add a space (`A < B`) to have it accepted.
+* A `<` directly followed by an ASCII letter (`a` to `z`, `A` to `Z`), `!`, `?` or `%`, such as `A<B`, `Elo<Rating` or `a <% b`, is read by the sanitizer as the start of a tag or another markup construct. Add a space (`A < B`) to have it accepted.
 * The sanitizer removes the control characters `U+0000` to `U+001F` other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused. Other control characters, such as DEL (`U+007F`), are accepted.
 * The sanitizer breaks up two consecutive opening braces, `{{`, and an opening brace at the end of the value, so that template engines do not read them as an expression. Values that contain `{{` or end with `{`, such as `if (x) {`, are refused. A single brace elsewhere, as in `{ }`, is accepted.
 
@@ -64,11 +89,14 @@ Because the check compares the sanitizer output with the value, some values with
 
 The validator uses its own empty OWASP policy, not the `HtmlSanitizer` bean or the policies configured with `micronaut.security.html-sanitizer.policies`. Under the default policies (`BLOCKS`, `FORMATTING` and `LINKS`) `<b>x</b>` survives sanitizing, so a comparison against the configured sanitizer would accept it.
 
-The constraint keeps validating when Micronaut Security (`micronaut.security.enabled=false`) or the module (`micronaut.security.html-sanitizer.enabled=false`) is disabled. The default message, however, comes from a message bundle of the module; when either is disabled, the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`.
+The constraint keeps validating when Micronaut Security (`micronaut.security.enabled=false`) or the module (`micronaut.security.html-sanitizer.enabled=false`) is disabled. The default message, however, comes from a message bundle of the module; see <<notHtmlOverridingTheMessage,Overriding the message>>.
 
+[[notHtmlOverridingTheMessage]]
 == Overriding the message
 
 Set the message on the annotation, for example `@NotHtml(message = "must be plain text")`, or provide an `io.micronaut.context.MessageSource` bean with the key `io.micronaut.security.html.validation.NotHtml.message`. The module bundle has the lowest precedence, so your message source wins.
+
+When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`. This happens, for example, in tests that set `micronaut.security.enabled: false`. To avoid it, set `message` on the annotation or provide your own message source with that key; both keep working when the module is disabled.
 
 == Output escaping
 

@@ -66,7 +66,12 @@ class NotHtmlValidatorTest {
         "x{y",
         "{ {x",
         "50 % off",
-        "a < % b"
+        "a < % b",
+        "a<\u00c9",
+        "a<\u00f1",
+        "a<_",
+        "a<1b",
+        "a</ b"
     })
     void plainTextIsValid(String value) {
         assertTrue(validator.isValid(value, null), value);

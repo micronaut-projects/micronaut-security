@@ -16,8 +16,8 @@
 package io.micronaut.docs.html;
 
 //tag::imports[]
-import io.micronaut.core.annotation.Introspected;
 import io.micronaut.security.html.validation.NotHtml;
+import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotBlank;
 import org.jspecify.annotations.Nullable;
 
@@ -25,7 +25,7 @@ import java.util.List;
 //end::imports[]
 
 //tag::clazz[]
-@Introspected
+@Serdeable
 public record TournamentCreate(
         @NotBlank @NotHtml String name,
         @Nullable @NotHtml String description,

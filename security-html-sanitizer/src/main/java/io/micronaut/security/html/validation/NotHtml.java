@@ -45,7 +45,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * {@code </p>} or {@code <!-- x -->}, are invalid. Because the check compares the sanitizer output with the value,
  * a few values without markup are invalid as well:</p>
  * <ul>
- *     <li>a {@code <} directly followed by a letter, {@code !}, {@code ?} or {@code %}, such as {@code A<B},
+ *     <li>a {@code <} directly followed by an ASCII letter, {@code !}, {@code ?} or {@code %}, such as {@code A<B},
  *     {@code Elo<Rating} or {@code a <% b}, which the sanitizer reads as the start of a tag or another markup
  *     construct;</li>
  *     <li>control characters {@code U+0000} to {@code U+001F} other than tab, LF and CR, unpaired surrogates,
@@ -56,7 +56,11 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  *
  * <p>The validator uses its own policy, not the {@code HtmlSanitizer} bean or the policies configured with
  * {@code micronaut.security.html-sanitizer.policies}, and it keeps validating when the module or Micronaut Security
- * is disabled. This constraint does not replace contextual output escaping when the value is rendered.</p>
+ * is disabled; the default message then resolves to its raw key unless the application sets {@code message} or
+ * supplies the key with its own message source. This constraint does not replace contextual output escaping when the
+ * value is rendered.</p>
+ *
+ * <p>This constraint is experimental in 5.6.0; its behaviour may change in a later minor release.</p>
  *
  * @author Sergio del Amo
  * @since 5.6.0

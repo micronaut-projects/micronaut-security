@@ -19,6 +19,7 @@ import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.StaticMessageSource;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.Introspected;
 import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.security.html.validation.NotHtml;
 import io.micronaut.security.html.validation.NotHtmlValidator;
@@ -125,9 +126,36 @@ class NotHtmlMicronautValidationTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"micronaut.security.enabled", "micronaut.security.html-sanitizer.enabled"})
+    void applicationMessageSourceAppliesWhenSecurityOrTheModuleIsDisabled(String property) {
+        try (ApplicationContext context = ApplicationContext.run(Map.of(property, false, "spec.name", "NotHtmlMicronautValidationTestOverride"))) {
+            Set<ConstraintViolation<TournamentCreate>> violations = context.getBean(Validator.class)
+                .validate(new TournamentCreate("<b>Open</b>", null, List.of()));
+
+            assertEquals(1, violations.size());
+            assertEquals("must be plain text", violations.iterator().next().getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"micronaut.security.enabled", "micronaut.security.html-sanitizer.enabled"})
+    void messageAttributeAppliesWhenSecurityOrTheModuleIsDisabled(String property) {
+        try (ApplicationContext context = ApplicationContext.run(Map.of(property, false))) {
+            Set<ConstraintViolation<Player>> violations = context.getBean(Validator.class).validate(new Player("<b>Magnus</b>"));
+
+            assertEquals(1, violations.size());
+            assertEquals("must be plain text", violations.iterator().next().getMessage());
+        }
+    }
+
     @Test
     void validatorIsReachedThroughItsIntrospection() {
         assertInstanceOf(NotHtmlValidator.class, BeanIntrospector.SHARED.getIntrospection(NotHtmlValidator.class).instantiate());
+    }
+
+    @Introspected
+    record Player(@NotHtml(message = "must be plain text") String name) {
     }
 
     @Requires(property = "spec.name", value = "NotHtmlMicronautValidationTest")
