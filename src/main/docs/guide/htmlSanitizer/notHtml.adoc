@@ -1,0 +1,117 @@
+Many fields hold plain text only: names, titles, descriptions. The HTML sanitizer module provides an experimental Jakarta Validation constraint, api:security.html.validation.NotHtml[], that refuses markup in those fields, so that the application keeps storing what the user typed.
+
+NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behaviour may change in a later minor release. The accepted and refused values described on this page are those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; if your application uses another version, the constraint may accept or refuse other values.
+
+`@NotHtml` is part of the HTML sanitizer module (see <<htmlSanitizer,HTML Sanitizer>>):
+
+dependency:micronaut-security-html-sanitizer[groupId=io.micronaut.security]
+
+It needs a Jakarta Validation implementation. It works with https://micronaut-projects.github.io/micronaut-validation/latest/guide/[Micronaut Validation]:
+
+dependency:micronaut-validation-processor[groupId=io.micronaut.validation,scope=annotationProcessor]
+
+dependency:micronaut-validation[groupId=io.micronaut.validation]
+
+It works with https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/[Micronaut Hibernate Validator] as well:
+
+dependency:micronaut-hibernate-validator[groupId=io.micronaut.beanvalidation]
+
+Annotate the fields, parameters, record components or type arguments that must not contain HTML:
+
+[source,java]
+----
+include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=imports,indent=0]
+
+include::{testssecurityhtmlsanitizer}/TournamentCreate.java[tag=clazz,indent=0]
+----
+
+A value that contains HTML produces a constraint violation with the message `must not contain HTML`. `null` and empty values are valid; combine `@NotHtml` with `@NotBlank` when the field is required, and with `@Size` when it is limited in length.
+
+The record is annotated with `@Serdeable` so that it can be the body of a request. Validate the body in a controller with `@Valid`:
+
+[source,java]
+----
+include::{testssecurityhtmlsanitizer}/TournamentController.java[tag=create,indent=0]
+----
+
+With Micronaut Validation, a body with HTML in the name and in the second tag is answered with HTTP 400 and a body whose errors include:
+
+[source,json]
+----
+"_embedded": {
+  "errors": [
+    { "message": "tournament.name: must not contain HTML" },
+    { "message": "tournament.tags[1]: must not contain HTML" }
+  ]
+}
+----
+
+== Why not store the sanitized value
+
+The output of `HtmlSanitizer.sanitize` is HTML: `+O'Brien+` becomes `+O&#39;Brien+` and `Torre & Alfil` becomes `+Torre &amp; Alfil+`. Templates that escape on output then show the entities literally, and non-HTML outputs, such as CSV, JSON or email subjects, carry them too. `@NotHtml` uses the sanitizer as a detector instead: a value is valid when sanitizing it with an OWASP policy that allows no element, and decoding the result, gives back the value.
+
+== Accepted and refused values
+
+Every `&` is treated as text, never as the start of an entity.
+
+[cols="1,1"]
+|===
+|Accepted |Refused
+
+|`+O'Brien+`, `AT&T`, `Torre & Alfil`
+|`<b>x</b>`, `</p>`
+
+|`a < b`, `Sub-14 (<1800)`, `5 > 3`, `1<2`
+|`<script>alert(1)</script>`
+
+|`x = y + z`, `a@b.com`
+|`<img src=x onerror=alert(1)>`
+
+|the literal text `+&lt;b&gt;+`, `Club&region`
+|`<a href="javascript:alert(1)">x</a>`
+
+|accented, non-Latin and emoji text
+|`+<!-- x -->+`, `<!DOCTYPE html>`
+
+|multi-line text with CRLF and tabs, as a `<textarea>` submits it
+|an unclosed tag such as `<b`
+|===
+
+[[notHtmlSpecialScenarios]]
+== Special scenarios
+
+Because the check compares the sanitizer output with the value, some values without markup are refused as well:
+
+* A `<` directly followed by an ASCII letter (`a` to `z`, `A` to `Z`), `!`, `?` or `%`, such as `A<B`, `Elo<Rating` or `a <% b`, is read by the sanitizer as the start of a tag or another markup construct. Add a space (`A < B`) to have it accepted.
+* The sanitizer removes the control characters `U+0000` to `U+001F` other than tab, LF and CR, unpaired surrogates and the non-characters `U+FFFE` and `U+FFFF`, so values that contain them are refused. Other control characters, such as DEL (`U+007F`), are accepted.
+* The sanitizer breaks up two consecutive opening braces, `{{`, and an opening brace at the end of the value, so that template engines do not read them as an expression. Values that contain `{{` or end with `{`, such as `if (x) {`, are refused. A single brace elsewhere, as in `{ }`, is accepted.
+
+Conversely, a `<` that the sanitizer does not read as markup is accepted, even where a browser would read it as markup when the value is rendered without escaping:
+
+* A `</` followed by a character other than an ASCII letter, such as `</ x>`, `</1>` or `a</ hidden text>b`. A browser reads `</ hidden text>` as a comment and hides it.
+* A `<`, `</`, `<!` or `<!-` at the end of the value. A browser may combine it with the markup that follows the value.
+
+== Configured policies are not used
+
+The validator uses its own empty OWASP policy, not the `HtmlSanitizer` bean or the policies configured with `micronaut.security.html-sanitizer.policies`. Under the default policies (`BLOCKS`, `FORMATTING` and `LINKS`) `<b>x</b>` survives sanitizing, so a comparison against the configured sanitizer would accept it.
+
+The constraint keeps validating when Micronaut Security (`micronaut.security.enabled=false`) or the module (`micronaut.security.html-sanitizer.enabled=false`) is disabled. The default message, however, comes from a message bundle of the module; see <<notHtmlOverridingTheMessage,Overriding the message>>.
+
+[[notHtmlOverridingTheMessage]]
+== Overriding the message
+
+Set the message on the annotation, for example `@NotHtml(message = "must be plain text")`, or provide an `io.micronaut.context.MessageSource` bean with the key `io.micronaut.security.html.validation.NotHtml.message`. The module bundle has the lowest precedence, so your message source wins.
+
+When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key `{io.micronaut.security.html.validation.NotHtml.message}`. This happens, for example, in tests that set `micronaut.security.enabled: false`. The raw key also reaches the body of HTTP 400 responses, where it reveals the library in use to clients. To avoid it, set `message` on the annotation or provide your own message source with that key; both keep working when the module is disabled.
+
+== Large values
+
+Values without `<`, `{` or the characters listed in <<notHtmlSpecialScenarios,Special scenarios>> are accepted after a single scan, without sanitizing them. Other values are sanitized, which takes time and memory proportional to their length. Jakarta Validation runs every constraint of a field, so `@Size` does not prevent `@NotHtml` from processing a long value. Limit the size of request bodies with `micronaut.server.max-request-size`, and consider validating large text fields on another thread with `@ExecuteOn(TaskExecutors.BLOCKING)` so that a long value does not hold the event loop.
+
+== Output escaping
+
+`@NotHtml` does not replace contextual output escaping. Keep template escaping enabled when you render the values, because plain text can still contain characters, such as `<` or `&`, that are significant in HTML.
+
+* `@NotHtml` is not a defence against template injection. Expressions such as `+${7*7}+`, `+#{7*7}+`, `+[[${7*7}]]+` or `+{% if x %}+` are accepted.
+* A valid value is not safe to concatenate into HTML. Two values that are each valid, such as `<` and `+img src=x onerror=alert(1)>+`, form a tag when rendered next to each other without escaping.
+* Validate the value in the form you store it. Look-alike characters, such as the fullwidth `＜script＞`, are accepted and become markup if the application normalizes the value (for example with NFKC) after validating it.
