@@ -15,7 +15,9 @@ When the application runs in development mode, edits that change what the securi
 
 * Adding or removing a `SecurityRule` or `AuthenticationFetcher` bean recreates the filter, which collects them again.
 * Changing configuration under `micronaut.security` or `endpoints` (for example the intercept URL map, the IP patterns or the sensitivity of an endpoint) recreates the security rules that read it, and the filter that holds them.
-* A class reload applied in place recreates the rules, the authentication fetchers and the filter.
+* A class reload applied in place that retires a classloader recreates the rules, the authentication fetchers and the filter. A reload that retires no classloader leaves them as they are.
+
+Recreating these beans in place requires an application context that tracks bean dependencies. A context that does not track them keeps the existing rules and filter, and a configuration change then asks for a restart instead.
 
 These edits require a restart, which the development runtime performs:
 
