@@ -50,6 +50,8 @@ final class DevelopmentSecurityEnablementWatcher {
     /**
      * @param beanContext The context, watched when it can be
      */
+    // the watch lives as long as this bean: the context closes it when it destroys it
+    @SuppressWarnings("resource")
     DevelopmentSecurityEnablementWatcher(BeanContext beanContext) {
         if (beanContext instanceof WatchableBeanContext watchable && beanContext instanceof ApplicationContext context) {
             boolean enabled = enabled(context);

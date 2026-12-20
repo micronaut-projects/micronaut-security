@@ -95,6 +95,8 @@ final class DevelopmentSecurityReloader {
     /**
      * @param beanContext The context, watched when it can be
      */
+    // the watches live as long as this bean: the context closes them when it destroys it
+    @SuppressWarnings("resource")
     DevelopmentSecurityReloader(BeanContext beanContext) {
         this.beanContext = beanContext;
         this.filterEnabled = filterEnabled();
