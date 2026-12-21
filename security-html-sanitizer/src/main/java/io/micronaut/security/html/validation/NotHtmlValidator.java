@@ -40,12 +40,6 @@ public final class NotHtmlValidator implements ConstraintValidator<NotHtml, Char
 
     private static final PolicyFactory NO_ELEMENTS = new HtmlPolicyBuilder().toFactory();
 
-    /**
-     * Creates the validator. Validation implementations instantiate it through its introspection.
-     */
-    public NotHtmlValidator() {
-    }
-
     @Override
     public boolean isValid(@Nullable CharSequence value, ConstraintValidatorContext context) {
         if (StringUtils.isEmpty(value)) {
