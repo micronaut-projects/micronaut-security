@@ -16,7 +16,13 @@ It works with https://micronaut-projects.github.io/micronaut-hibernate-validator
 
 dependency:micronaut-hibernate-validator[groupId=io.micronaut.beanvalidation]
 
-NOTE: With Micronaut Hibernate Validator alone, the `Validator` bean validates `@NotHtml` programmatically, but Micronaut does not validate method parameters, return values or `@Valid` request bodies. For that, also add `micronaut-validation-processor` as an annotation processor and `micronaut-validation` as a `compileOnly` dependency. Without them the application compiles and starts, and HTML in those values is accepted without an error.
+With Micronaut Hibernate Validator, also add the Micronaut Validation processor and `micronaut-validation` as a compile-only dependency, so that Micronaut validates method parameters, return values and `@Valid` request bodies, such as the controller below:
+
+dependency:micronaut-validation-processor[groupId=io.micronaut.validation,scope=annotationProcessor]
+
+dependency:micronaut-validation[groupId=io.micronaut.validation,scope=compileOnly]
+
+WARNING: Without those two dependencies the `Validator` bean still validates `@NotHtml` programmatically, but the application compiles and starts without validating methods or request bodies, and HTML in those values is accepted without an error.
 
 Annotate the fields, parameters, record components or type arguments that must not contain HTML:
 
