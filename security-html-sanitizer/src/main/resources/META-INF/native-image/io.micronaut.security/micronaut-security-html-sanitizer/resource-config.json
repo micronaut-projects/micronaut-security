@@ -1,7 +1,8 @@
 {
   "bundles": [
     {
-      "name": "io.micronaut.security.html.validation.NotHtmlMessages"
+      "name": "io.micronaut.security.html.validation.messages",
+      "locales": ["", "en", "es"]
     }
   ]
 }

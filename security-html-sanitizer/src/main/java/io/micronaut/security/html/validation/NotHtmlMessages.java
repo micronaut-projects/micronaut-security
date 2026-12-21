@@ -34,7 +34,7 @@ import jakarta.inject.Singleton;
 @Requires(classes = Validator.class)
 final class NotHtmlMessages extends ResourceBundleMessageSource {
 
-    private static final String BUNDLE_NAME = "io.micronaut.security.html.validation.NotHtmlMessages";
+    private static final String BUNDLE_NAME = "io.micronaut.security.html.validation.messages";
 
     NotHtmlMessages() {
         super(BUNDLE_NAME);
