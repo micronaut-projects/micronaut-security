@@ -3,9 +3,6 @@ plugins {
     id 'java-library'
     id 'jacoco'
 }
-repositories {
-    mavenCentral()
-}
 dependencies {
     testImplementation(platform("io.micronaut.platform:micronaut-platform:${libs.versions.micronaut.platform.get()}"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

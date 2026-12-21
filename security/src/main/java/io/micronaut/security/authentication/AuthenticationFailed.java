@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.authentication;
 
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -58,7 +59,7 @@ public class AuthenticationFailed implements AuthenticationResponse {
      * @return the Title Case String
      */
     protected String createMessage(AuthenticationFailureReason authenticationFailure) {
-        StringBuilder sb = new StringBuilder(authenticationFailure.name().toLowerCase());
+        StringBuilder sb = new StringBuilder(authenticationFailure.name().toLowerCase(Locale.ROOT));
         for (int i = 0; i < sb.length(); i++) {
             int end = i + 1;
             if (i == 0) {
