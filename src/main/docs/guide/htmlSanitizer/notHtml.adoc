@@ -135,9 +135,7 @@ The module provides the default message in these languages:
 |`不能包含 HTML`
 |===
 
-See https://docs.micronaut.io/latest/http/#http-localeResolution[Locale Resolution] in the Micronaut documentation for how the locale of a request is resolved. 
-
-For any other language, the message is the one of the default locale of the JVM when the module has a translation for it, and the English message otherwise. To support another language, provide your own message source as described in <<notHtmlOverridingTheMessage,Overriding the message>>.
+See https://docs.micronaut.io/latest/http/#http-localeResolution[Locale Resolution] in the Micronaut documentation for how the locale of a request is resolved.
 
 [[notHtmlOverridingTheMessage]]
 == Overriding the message
