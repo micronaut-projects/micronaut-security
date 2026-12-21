@@ -36,6 +36,10 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
 /**
  * The annotated {@link CharSequence} must be plain text: it must not contain HTML.
  *
+ * <p>The constraint is a defense in depth against stored cross-site scripting (XSS): it stops markup such as
+ * {@code <script>alert(1)</script>} from being stored in values that are rendered later. It does not replace
+ * escaping on output.</p>
+ *
  * <p>{@code null} and empty values are valid. Any other value is valid when sanitizing it with an OWASP policy that
  * allows no element, and decoding the result, gives back the value. Every {@code &} is treated as text, so values
  * such as {@code AT&T}, {@code Club&region} or the literal text {@code &lt;b&gt;} are valid, and so are

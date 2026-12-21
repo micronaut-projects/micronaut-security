@@ -1,5 +1,7 @@
 Many fields hold plain text only: names, titles, descriptions. The HTML sanitizer module provides an experimental Jakarta Validation constraint, api:security.html.validation.NotHtml[], that refuses markup in those fields, so that the application keeps storing what the user typed.
 
+`@NotHtml` is a defense in depth against stored https://community.owasp.org/attacks/xss/[cross-site scripting (XSS)]: it stops markup such as `<script>alert(1)</script>` from being stored in fields that are rendered later. It does not replace escaping on output; see <<notHtmlOutputEscaping,Output escaping>>.
+
 NOTE: `@NotHtml` is experimental in Micronaut Security 5.6.0. Its behavior may change in a later minor release. The accepted and refused values described on this page are those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; if your application uses another version, the constraint may accept or refuse other values.
 
 `@NotHtml` is part of the HTML sanitizer module (see <<htmlSanitizer,HTML Sanitizer>>):
@@ -148,6 +150,7 @@ When Micronaut Security or the module is disabled, the module bundle is not load
 
 Values without `<`, `{` or the characters listed in <<notHtmlSpecialScenarios,Special scenarios>> are accepted after a single scan, without sanitizing them. Other values are sanitized, which takes time and memory proportional to their length. Jakarta Validation runs every constraint of a field, so `@Size` does not prevent `@NotHtml` from processing a long value. Limit the size of request bodies with `micronaut.server.max-request-size`, and consider validating large text fields on another thread with `@ExecuteOn(TaskExecutors.BLOCKING)` so that a long value does not hold the event loop.
 
+[[notHtmlOutputEscaping]]
 == Output escaping
 
 `@NotHtml` does not replace contextual output escaping. Keep template escaping enabled when you render the values, because plain text can still contain characters, such as `<` or `&`, that are significant in HTML.
