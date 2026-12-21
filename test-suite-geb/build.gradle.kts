@@ -4,10 +4,6 @@ plugins {
     `java-library`
 }
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     testImplementation(mn.snakeyaml)
     testImplementation(mn.reactor)

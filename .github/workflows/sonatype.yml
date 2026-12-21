@@ -33,7 +33,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   audit:
-    if: github.repository != 'micronaut-projects/micronaut-project-template' && github.event.pull_request.draft == false
+    # Like Java CI: not on drafts, and in a stack only on the lowest unmerged and the top pull request.
+    if: >-
+      github.repository != 'micronaut-projects/micronaut-project-template' && github.event.pull_request.draft == false &&
+      (github.event.pull_request.stack == null ||
+        github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref ||
+        github.event.pull_request.stack.position == github.event.pull_request.stack.size)
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -63,7 +68,7 @@ jobs:
           fetch-depth: 0
 
       - name: "🔧 Setup GraalVM CE"
-        uses: graalvm/setup-graalvm@60e76998d25690099182b796e99b8804da582d90 # v1
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
         with:
           distribution: 'graalvm'
           java-version: ${{ matrix.java }}
@@ -71,7 +76,7 @@ jobs:
           native-image-job-reports: true
 
       - name: "🔧 Setup Gradle"
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: "❓ Optional setup step"
         run: |
