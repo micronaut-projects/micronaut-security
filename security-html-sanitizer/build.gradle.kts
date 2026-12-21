@@ -6,7 +6,7 @@ dependencies {
     api(mn.micronaut.http)
     api(projects.micronautSecurity)
     api(libs.managed.owasp.java.html.sanitizer)
-    compileOnly(mnValidation.micronaut.validation)
+    annotationProcessor(mnValidation.micronaut.validation.processor)
     testAnnotationProcessor(mnValidation.micronaut.validation.processor)
     testAnnotationProcessor(mnSerde.micronaut.serde.processor)
     testImplementation(mnValidation.micronaut.validation)

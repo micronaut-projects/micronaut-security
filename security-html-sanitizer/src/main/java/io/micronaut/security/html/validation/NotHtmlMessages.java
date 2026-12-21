@@ -15,15 +15,13 @@
  */
 package io.micronaut.security.html.validation;
 
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.i18n.ResourceBundleMessageSource;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.order.Ordered;
-import io.micronaut.validation.validator.Validator;
 import jakarta.inject.Singleton;
 
 /**
- * Supplies the default message of {@link NotHtml} from the module bundle. It has the lowest precedence, so that an
+ * Supplies the default message of {@link NotHtml} from the module bundle, in English and Spanish. It has the lowest precedence, so that an
  * application message source with the same key overrides it.
  *
  * @author Sergio del Amo
@@ -31,7 +29,6 @@ import jakarta.inject.Singleton;
  */
 @Singleton
 @Internal
-@Requires(classes = Validator.class)
 final class NotHtmlMessages extends ResourceBundleMessageSource {
 
     private static final String BUNDLE_NAME = "io.micronaut.security.html.validation.messages";
