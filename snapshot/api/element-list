@@ -23,6 +23,7 @@ io.micronaut.security.fetchmetadata.rules
 io.micronaut.security.filters
 io.micronaut.security.handlers
 io.micronaut.security.html
+io.micronaut.security.html.validation
 io.micronaut.security.info
 io.micronaut.security.ldap
 io.micronaut.security.ldap.configuration

@@ -321,6 +321,8 @@
         
         <div class="toc-item" style="margin-left:0px" id="toc-item-htmlSanitizer"><a href="#htmlSanitizer"><strong>16</strong><span>HTML Sanitizer</span></a></div>
         
+        <div class="toc-item" style="margin-left:10px" id="toc-item-notHtml"><a href="#notHtml"><strong>16.1</strong><span>Refusing HTML in plain-text fields</span></a></div>
+        
         <div class="toc-item" style="margin-left:0px" id="toc-item-passwordEncoding"><a href="#passwordEncoding"><strong>17</strong><span>Password Encoding</span></a></div>
         
         <div class="toc-item" style="margin-left:10px" id="toc-item-passwordEncodingArgon2"><a href="#passwordEncodingArgon2"><strong>17.1</strong><span>Argon2id</span></a></div>
@@ -10780,6 +10782,463 @@ policies = ["BLOCKS", "FORMATTING", "LINKS", "IMAGES"]</code></pre>
 </div>
 <div class="paragraph">
 <p>When rendering untrusted HTML, discard the original input and render only the sanitized output returned by <a href="../api/io/micronaut/micronaut/http/util/HtmlSanitizer.html">HtmlSanitizer</a>. Keep contextual output encoding and template escaping enabled, and do not treat removed tags or attributes as proof that the original input was safe.</p>
+</div>
+<div class="paragraph">
+<p>To refuse HTML in fields that hold plain text, rather than sanitize it, use the <a href="../api/io/micronaut/security/html/validation/NotHtml.html">NotHtml</a> constraint described in <a href="#notHtml">Refusing HTML in plain-text fields</a>.</p>
+</div>
+
+<h2 id="notHtml"><a class="anchor" href="#notHtml"></a>16.1 Refusing HTML in plain-text fields</h2>
+
+<div class='contribute-btn'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-security/edit/5.6.x/src/main/docs/guide/htmlSanitizer/notHtml.adoc"'>
+        <i class='fa fa-pencil-square-o'></i> Improve this doc
+    </button>
+</div>
+
+
+<div class="paragraph">
+<p>Many fields hold plain text only: names, titles, descriptions. The HTML sanitizer module provides an experimental Jakarta Validation constraint, <a href="../api/io/micronaut/security/html/validation/NotHtml.html">NotHtml</a>, that refuses markup in those fields, so that the application keeps storing what the user typed.</p>
+</div>
+<div class="paragraph">
+<p><code>@NotHtml</code> is a defense in depth against stored <a href="https://community.owasp.org/attacks/xss/">cross-site scripting (XSS)</a>: it stops markup such as <code>&lt;script&gt;alert(1)&lt;/script&gt;</code> from being stored in fields that are rendered later. It does not replace escaping on output; see <a href="#notHtmlOutputEscaping">Output escaping</a>.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+<code>@NotHtml</code> is experimental in Micronaut Security 5.6.0. Its behavior may change in a later minor release. The accepted and refused values described on this page are those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; if your application uses another version, the constraint may accept or refuse other values.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p><code>@NotHtml</code> is part of the HTML sanitizer module (see <a href="#htmlSanitizer">HTML Sanitizer</a>):</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">implementation(<span class="hljs-string">"io.micronaut.security:micronaut-security-html-sanitizer")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.security&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-security-html-sanitizer&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"io.micronaut.security:micronaut-security-html-sanitizer"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>It needs a Jakarta Validation implementation. It works with <a href="https://micronaut-projects.github.io/micronaut-validation/latest/guide/">Micronaut Validation</a>:</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">annotationProcessor(<span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;annotationProcessorPaths&gt;
+    &lt;path&gt;
+        &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+        &lt;artifactId&gt;micronaut-validation-processor&lt;/artifactId&gt;
+    &lt;/path&gt;
+&lt;/annotationProcessorPaths&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+build = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">implementation(<span class="hljs-string">"io.micronaut.validation:micronaut-validation")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-validation&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>It works with <a href="https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/">Micronaut Hibernate Validator</a> as well:</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">implementation(<span class="hljs-string">"io.micronaut.beanvalidation:micronaut-hibernate-validator")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.beanvalidation&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-hibernate-validator&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+runtime = [
+    <span class="hljs-string">"io.micronaut.beanvalidation:micronaut-hibernate-validator"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>With Micronaut Hibernate Validator, also add the Micronaut Validation processor and <code>micronaut-validation</code> as a compile-only dependency, so that Micronaut validates method parameters, return values and <code>@Valid</code> request bodies, such as the controller below:</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">annotationProcessor(<span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;annotationProcessorPaths&gt;
+    &lt;path&gt;
+        &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+        &lt;artifactId&gt;micronaut-validation-processor&lt;/artifactId&gt;
+    &lt;/path&gt;
+&lt;/annotationProcessorPaths&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+build = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation-processor"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="paragraph">
+<p>        <div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="gradle">compileOnly(<span class="hljs-string">"io.micronaut.validation:micronaut-validation")</span></code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-xml hljs" data-lang="maven">&lt;dependency&gt;
+    &lt;groupId&gt;io.micronaut.validation&lt;/groupId&gt;
+    &lt;artifactId&gt;micronaut-validation&lt;/artifactId&gt;
+    &lt;scope&gt;provided&lt;/scope&gt;
+&lt;/dependency&gt;</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title"></div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="pyronaut">[tool.pyronaut.dependencies]
+build = [
+    <span class="hljs-string">"io.micronaut.validation:micronaut-validation"</span>,
+]</code></pre>
+</div>
+</div>
+</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+Without those two dependencies the <code>Validator</code> bean still validates <code>@NotHtml</code> programmatically, but the application compiles and starts without validating methods or request bodies, and HTML in those values is accepted without an error.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Annotate the fields, parameters, record components or type arguments that must not contain HTML:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">import io.micronaut.security.html.validation.NotHtml;
+import io.micronaut.serde.annotation.Serdeable;
+import jakarta.validation.constraints.NotBlank;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+@Serdeable
+public record TournamentCreate(
+        @NotBlank @NotHtml String name,
+        @Nullable @NotHtml String description,
+        List&lt;@NotHtml String&gt; tags) {
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>A value that contains HTML produces a constraint violation with the message <code>must not contain HTML</code>. <code>null</code> and empty values are valid; combine <code>@NotHtml</code> with <code>@NotBlank</code> when the field is required, and with <code>@Size</code> when it is limited in length.</p>
+</div>
+<div class="paragraph">
+<p>The record is annotated with <code>@Serdeable</code> so that it can be the body of a request. Validate the body in a controller with <code>@Valid</code>:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">@Post
+void create(@Body @Valid TournamentCreate tournament) {
+    // store the tournament as the user typed it
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>With Micronaut Validation, a body with HTML in the name and in the second tag is answered with HTTP 400 and a body whose errors include:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"_embedded": {
+  "errors": [
+    { "message": "tournament.name: must not contain HTML" },
+    { "message": "tournament.tags[1]: must not contain HTML" }
+  ]
+}</code></pre>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_why_not_store_the_sanitized_value">Why not store the sanitized value</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The output of <code>HtmlSanitizer.sanitize</code> is HTML: <code>O'Brien</code> becomes <code>O&amp;#39;Brien</code> and <code>Torre &amp; Alfil</code> becomes <code>Torre &amp;amp; Alfil</code>. Templates that escape on output then show the entities literally, and non-HTML outputs, such as CSV, JSON or email subjects, carry them too. <code>@NotHtml</code> uses the sanitizer as a detector instead: a value is valid when sanitizing it with an OWASP policy that allows no element, and decoding the result, gives back the value.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_accepted_and_refused_values">Accepted and refused values</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every <code>&amp;</code> is treated as text, never as the start of an entity.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Accepted</th>
+<th class="tableblock halign-left valign-top">Refused</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>O'Brien</code>, <code>AT&amp;T</code>, <code>Torre &amp; Alfil</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;b&gt;x&lt;/b&gt;</code>, <code>&lt;/p&gt;</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>a &lt; b</code>, <code>Sub-14 (&lt;1800)</code>, <code>5 &gt; 3</code>, <code>1&lt;2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;script&gt;alert(1)&lt;/script&gt;</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>x = y + z</code>, <code>a@b.com</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;img src=x onerror=alert(1)&gt;</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">the literal text <code>&amp;lt;b&amp;gt;</code>, <code>Club&amp;region</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;a href="javascript:alert(1)"&gt;x&lt;/a&gt;</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">accented, non-Latin and emoji text</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;!-- x --&gt;</code>, <code>&lt;!DOCTYPE html&gt;</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">multi-line text with CRLF and tabs, as a <code>&lt;textarea&gt;</code> submits it</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">an unclosed tag such as <code>&lt;b</code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="notHtmlSpecialScenarios">Special scenarios</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Because the check compares the sanitizer output with the value, some values without markup are refused as well:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>A <code>&lt;</code> directly followed by an ASCII letter (<code>a</code> to <code>z</code>, <code>A</code> to <code>Z</code>), <code>!</code>, <code>?</code> or <code>%</code>, such as <code>A&lt;B</code>, <code>Elo&lt;Rating</code> or <code>a &lt;% b</code>, is read by the sanitizer as the start of a tag or another markup construct. Add a space (<code>A &lt; B</code>) to have it accepted.</p>
+</li>
+<li>
+<p>The sanitizer removes the control characters <code>U+0000</code> to <code>U+001F</code> other than tab, LF and CR, unpaired surrogates and the non-characters <code>U+FFFE</code> and <code>U+FFFF</code>, so values that contain them are refused. Other control characters, such as DEL (<code>U+007F</code>), are accepted.</p>
+</li>
+<li>
+<p>The sanitizer breaks up two consecutive opening braces, <code>{{</code>, and an opening brace at the end of the value, so that template engines do not read them as an expression. Values that contain <code>{{</code> or end with <code>{</code>, such as <code>if (x) {</code>, are refused. A single brace elsewhere, as in <code>{ }</code>, is accepted.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Conversely, a <code>&lt;</code> that the sanitizer does not read as markup is accepted, even where a browser would read it as markup when the value is rendered without escaping:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>A <code>&lt;/</code> followed by a character other than an ASCII letter, such as <code>&lt;/ x&gt;</code>, <code>&lt;/1&gt;</code> or <code>a&lt;/ hidden text&gt;b</code>. A browser reads <code>&lt;/ hidden text&gt;</code> as a comment and hides it.</p>
+</li>
+<li>
+<p>A <code>&lt;</code>, <code>&lt;/</code>, <code>&lt;!</code> or <code>&lt;!-</code> at the end of the value. A browser may combine it with the markup that follows the value.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_configured_policies_are_not_used">Configured policies are not used</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The validator uses its own empty OWASP policy, not the <code>HtmlSanitizer</code> bean or the policies configured with <code>micronaut.security.html-sanitizer.policies</code>. Under the default policies (<code>BLOCKS</code>, <code>FORMATTING</code> and <code>LINKS</code>) <code>&lt;b&gt;x&lt;/b&gt;</code> survives sanitizing, so a comparison against the configured sanitizer would accept it.</p>
+</div>
+<div class="paragraph">
+<p>The constraint keeps validating when Micronaut Security (<code>micronaut.security.enabled=false</code>) or the module (<code>micronaut.security.html-sanitizer.enabled=false</code>) is disabled. The default message, however, comes from a message bundle of the module; see <a href="#notHtmlOverridingTheMessage">Overriding the message</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_localized_messages">Localized messages</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The module provides the default message in these languages:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Language</th>
+<th class="tableblock halign-left valign-top">Message</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">English</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>must not contain HTML</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Spanish</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>no debe contener HTML</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">German</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>darf kein HTML enthalten</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">French</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ne doit pas contenir de HTML</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Italian</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>non deve contenere HTML</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Portuguese</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>não deve conter HTML</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chinese</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>不能包含 HTML</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>See <a href="https://docs.micronaut.io/latest/http/#http-localeResolution">Locale Resolution</a> in the Micronaut documentation for how the locale of a request is resolved.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="notHtmlOverridingTheMessage">Overriding the message</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Set the message on the annotation, for example <code>@NotHtml(message = "must be plain text")</code>, or provide an <code>io.micronaut.context.MessageSource</code> bean with the key <code>io.micronaut.security.html.validation.NotHtml.message</code>. The module bundle has the lowest precedence, so your message source wins.</p>
+</div>
+<div class="paragraph">
+<p>When Micronaut Security or the module is disabled, the module bundle is not loaded and the violation message is the raw key <code>{io.micronaut.security.html.validation.NotHtml.message}</code>. This happens, for example, in tests that set <code>micronaut.security.enabled: false</code>. The raw key also reaches the body of HTTP 400 responses, where it reveals the library in use to clients. To avoid it, set <code>message</code> on the annotation or provide your own message source with that key; both keep working when the module is disabled.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_large_values">Large values</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Values without <code>&lt;</code>, <code>{</code> or the characters listed in <a href="#notHtmlSpecialScenarios">Special scenarios</a> are accepted after a single scan, without sanitizing them. Other values are sanitized, which takes time and memory proportional to their length. Jakarta Validation runs every constraint of a field, so <code>@Size</code> does not prevent <code>@NotHtml</code> from processing a long value. Limit the size of request bodies with <code>micronaut.server.max-request-size</code>, and consider validating large text fields on another thread with <code>@ExecuteOn(TaskExecutors.BLOCKING)</code> so that a long value does not hold the event loop.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="notHtmlOutputEscaping">Output escaping</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>@NotHtml</code> does not replace contextual output escaping. Keep template escaping enabled when you render the values, because plain text can still contain characters, such as <code>&lt;</code> or <code>&amp;</code>, that are significant in HTML.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>@NotHtml</code> is not a defense against template injection. Expressions such as <code>${7*7}</code>, <code>#{7*7}</code>, <code>[[${7*7}]]</code> or <code>{% if x %}</code> are accepted.</p>
+</li>
+<li>
+<p>A valid value is not safe to concatenate into HTML. Two values that are each valid, such as <code>&lt;</code> and <code>img src=x onerror=alert(1)&gt;</code>, form a tag when rendered next to each other without escaping.</p>
+</li>
+<li>
+<p>Validate the value in the form you store it. Look-alike characters, such as the fullwidth <code>＜script＞</code>, are accepted and become markup if the application normalizes the value (for example with NFKC) after validating it.</p>
+</li>
+</ul>
+</div>
+</div>
 </div>
 
 <h1 id="passwordEncoding"><a class="anchor" href="#passwordEncoding"></a>17 Password Encoding</h1>

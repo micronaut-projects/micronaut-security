@@ -4913,6 +4913,10 @@ OPTIONAL.</div>
 <div class="block">Implementation of <a href="io/micronaut/security/ldap/context/SearchSettings.html" title="interface in io.micronaut.security.ldap.context"><code>SearchSettings</code></a> that derives values from an
 instance of <a href="io/micronaut/security/ldap/configuration/LdapConfiguration.GroupConfiguration.html" title="class in io.micronaut.security.ldap.configuration"><code>LdapConfiguration.GroupConfiguration</code></a>.</div>
 </dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.html#groups()" class="member-name-link">groups()</a> - Element in annotation interface io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtml.html" title="annotation interface in io.micronaut.security.html.validation">NotHtml</a></dt>
+<dd>
+<div class="block">The groups the constraint belongs to.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:H">H</h2>
 <dl class="index">
@@ -5394,6 +5398,10 @@ additional context that is known by the protected resource to aid the authorizat
 <dt><a href="io/micronaut/security/html/package-summary.html">io.micronaut.security.html</a> - package io.micronaut.security.html</dt>
 <dd>
 <div class="block">OWASP-backed HTML sanitization support.</div>
+</dd>
+<dt><a href="io/micronaut/security/html/validation/package-summary.html">io.micronaut.security.html.validation</a> - package io.micronaut.security.html.validation</dt>
+<dd>
+<div class="block">Jakarta Validation constraint that refuses HTML in plain-text values.</div>
 </dd>
 <dt><a href="io/micronaut/security/info/package-summary.html">io.micronaut.security.info</a> - package io.micronaut.security.info</dt>
 <dd>&nbsp;</dd>
@@ -6047,6 +6055,8 @@ should be to reject the request or allow the not found response to be returned.<
 </dd>
 <dt><a href="io/micronaut/security/token/jwt/signature/jwks/JwksClientReactorContext.html#isTokenVerified()" class="member-name-link">isTokenVerified()</a> - Method in class io.micronaut.security.token.jwt.signature.jwks.<a href="io/micronaut/security/token/jwt/signature/jwks/JwksClientReactorContext.html" title="class in io.micronaut.security.token.jwt.signature.jwks">JwksClientReactorContext</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtmlValidator.html#isValid(java.lang.CharSequence,jakarta.validation.ConstraintValidatorContext)" class="member-name-link">isValid(CharSequence, ConstraintValidatorContext)</a> - Method in class io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtmlValidator.html" title="class in io.micronaut.security.html.validation">NotHtmlValidator</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="io/micronaut/security/token/jwt/nimbus/NimbusJsonWebTokenValidatorConfiguration.html#isValidator()" class="member-name-link">isValidator()</a> - Method in interface io.micronaut.security.token.jwt.nimbus.<a href="io/micronaut/security/token/jwt/nimbus/NimbusJsonWebTokenValidatorConfiguration.html" title="interface in io.micronaut.security.token.jwt.nimbus">NimbusJsonWebTokenValidatorConfiguration</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/security/password/argon2/Argon2PhcString.html#iterations()" class="member-name-link">iterations()</a> - Method in record class io.micronaut.security.password.argon2.<a href="io/micronaut/security/password/argon2/Argon2PhcString.html" title="class in io.micronaut.security.password.argon2">Argon2PhcString</a></dt>
@@ -6671,6 +6681,10 @@ as OpenID Connect Core 1.0 section 3.1.3.7 requires.</div>
 <dd>
 <div class="block">Merges data role sets into a single set.</div>
 </dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.html#message()" class="member-name-link">message()</a> - Element in annotation interface io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtml.html" title="annotation interface in io.micronaut.security.html.validation">NotHtml</a></dt>
+<dd>
+<div class="block">The message of the violation.</div>
+</dd>
 <dt><a href="io/micronaut/security/token/jwt/encryption/AbstractEncryptionConfiguration.html#method" class="member-name-link">method</a> - Variable in class io.micronaut.security.token.jwt.encryption.<a href="io/micronaut/security/token/jwt/encryption/AbstractEncryptionConfiguration.html" title="class in io.micronaut.security.token.jwt.encryption">AbstractEncryptionConfiguration</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/security/ojdbc/extensions/MicronautEndUserSecurityContextProvider.html" class="type-name-link" title="class in io.micronaut.security.ojdbc.extensions">MicronautEndUserSecurityContextProvider</a> - Class in <a href="io/micronaut/security/ojdbc/extensions/package-summary.html">io.micronaut.security.ojdbc.extensions</a></dt>
@@ -6856,6 +6870,22 @@ as OpenID Connect Core 1.0 section 3.1.3.7 requires.</div>
 </dd>
 <dt><a href="io/micronaut/security/token/jwt/validator/NotBeforeJwtClaimsValidator.html#%3Cinit%3E()" class="member-name-link">NotBeforeJwtClaimsValidator()</a> - Constructor for class io.micronaut.security.token.jwt.validator.<a href="io/micronaut/security/token/jwt/validator/NotBeforeJwtClaimsValidator.html" title="class in io.micronaut.security.token.jwt.validator">NotBeforeJwtClaimsValidator</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.html" class="type-name-link" title="annotation interface in io.micronaut.security.html.validation">NotHtml</a> - Annotation Interface in <a href="io/micronaut/security/html/validation/package-summary.html">io.micronaut.security.html.validation</a></dt>
+<dd>
+<div class="block">The annotated <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/CharSequence.html" title="class or interface in java.lang" class="external-link"><code>CharSequence</code></a> must be plain text: it must not contain HTML.</div>
+</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.List.html" class="type-name-link" title="annotation interface in io.micronaut.security.html.validation">NotHtml.List</a> - Annotation Interface in <a href="io/micronaut/security/html/validation/package-summary.html">io.micronaut.security.html.validation</a></dt>
+<dd>
+<div class="block">Defines several <a href="io/micronaut/security/html/validation/NotHtml.html" title="annotation interface in io.micronaut.security.html.validation"><code>NotHtml</code></a> constraints on the same element.</div>
+</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtmlValidator.html" class="type-name-link" title="class in io.micronaut.security.html.validation">NotHtmlValidator</a> - Class in <a href="io/micronaut/security/html/validation/package-summary.html">io.micronaut.security.html.validation</a></dt>
+<dd>
+<div class="block">Validates <a href="io/micronaut/security/html/validation/NotHtml.html" title="annotation interface in io.micronaut.security.html.validation"><code>NotHtml</code></a>.</div>
+</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtmlValidator.html#%3Cinit%3E()" class="member-name-link">NotHtmlValidator()</a> - Constructor for class io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtmlValidator.html" title="class in io.micronaut.security.html.validation">NotHtmlValidator</a></dt>
+<dd>
+<div class="block">Creates the validator.</div>
+</dd>
 </dl>
 <h2 class="title" id="I:O">O</h2>
 <dl class="index">
@@ -7437,6 +7467,10 @@ request to an OpenID provider.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/security/oauth2/metadata/ProtectedResourceMetadataConfiguration.html#PATH" class="member-name-link">PATH</a> - Static variable in interface io.micronaut.security.oauth2.metadata.<a href="io/micronaut/security/oauth2/metadata/ProtectedResourceMetadataConfiguration.html" title="interface in io.micronaut.security.oauth2.metadata">ProtectedResourceMetadataConfiguration</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.html#payload()" class="member-name-link">payload()</a> - Element in annotation interface io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtml.html" title="annotation interface in io.micronaut.security.html.validation">NotHtml</a></dt>
+<dd>
+<div class="block">The payload associated with the constraint.</div>
+</dd>
 <dt><a href="io/micronaut/security/oauth2/endpoint/PersistableConfiguration.html" class="type-name-link" title="interface in io.micronaut.security.oauth2.endpoint">PersistableConfiguration</a> - Interface in <a href="io/micronaut/security/oauth2/endpoint/package-summary.html">io.micronaut.security.oauth2.endpoint</a></dt>
 <dd>
 <div class="block">Base configuration for persistable endpoints.</div>
@@ -10642,6 +10676,10 @@ grant.</div>
 <dt><a href="io/micronaut/security/annotation/Secured.html#value()" class="member-name-link">value()</a> - Element in annotation interface io.micronaut.security.annotation.<a href="io/micronaut/security/annotation/Secured.html" title="annotation interface in io.micronaut.security.annotation">Secured</a></dt>
 <dd>
 <div class="block">The values supplied will be used to secure the target.</div>
+</dd>
+<dt><a href="io/micronaut/security/html/validation/NotHtml.List.html#value()" class="member-name-link">value()</a> - Element in annotation interface io.micronaut.security.html.validation.<a href="io/micronaut/security/html/validation/NotHtml.List.html" title="annotation interface in io.micronaut.security.html.validation">NotHtml.List</a></dt>
+<dd>
+<div class="block">The constraints defined on the element.</div>
 </dd>
 <dt><a href="io/micronaut/security/authentication/AuthenticationFailureReason.html#valueOf(java.lang.String)" class="member-name-link">valueOf(String)</a> - Static method in enum class io.micronaut.security.authentication.<a href="io/micronaut/security/authentication/AuthenticationFailureReason.html" title="enum class in io.micronaut.security.authentication">AuthenticationFailureReason</a></dt>
 <dd>
