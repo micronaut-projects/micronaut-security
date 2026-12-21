@@ -17,12 +17,6 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-}
-
-micronautBuild {
-    binaryCompatibility {
-        enabledAfter("5.1.0")
-    }
     // The tests assert the English messages
     systemProperty("user.language", "en")
 }
