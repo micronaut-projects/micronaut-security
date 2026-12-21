@@ -212,7 +212,10 @@ public class IndieAuthClient implements OauthClient {
             LOG.error("IndieAuth login refused: the state or the S256 PKCE challenge could not be created");
             return loginFailed(request);
         }
-        requestPersistence.persist(request, response, new IndieAuthRequest(me, server.authorizationEndpoint(), server.issuer()));
+        if (!requestPersistence.persist(request, response, new IndieAuthRequest(me, server.authorizationEndpoint(), server.issuer()))) {
+            LOG.debug("IndieAuth login refused: the profile URL and the authorization server URLs are too long to keep");
+            return loginFailed(request);
+        }
         UriBuilder location = UriBuilder.of(server.authorizationEndpoint())
             .queryParam("response_type", AuthorizationResponse.KEY_CODE)
             .queryParam("client_id", clientId)

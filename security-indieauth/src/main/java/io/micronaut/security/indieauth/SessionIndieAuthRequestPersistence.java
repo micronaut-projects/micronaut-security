@@ -44,10 +44,11 @@ final class SessionIndieAuthRequestPersistence implements IndieAuthRequestPersis
     }
 
     @Override
-    public void persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest) {
+    public boolean persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest) {
         Session session = SessionForRequest.find(request)
             .orElseGet(() -> SessionForRequest.create(sessionStore, request));
         session.put(SESSION_KEY, indieAuthRequest.encode());
+        return true;
     }
 
     @Override

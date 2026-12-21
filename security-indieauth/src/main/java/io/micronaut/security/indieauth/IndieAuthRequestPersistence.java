@@ -31,8 +31,9 @@ interface IndieAuthRequestPersistence {
      * @param request The login request
      * @param response The redirect to the authorization endpoint
      * @param indieAuthRequest The IndieAuth request
+     * @return {@code false} if the request cannot be kept, in which case nothing is written to the response
      */
-    void persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest);
+    boolean persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest);
 
     /**
      * @param request The callback request

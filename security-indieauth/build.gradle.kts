@@ -13,6 +13,7 @@ dependencies {
     compileOnly(mnSession.micronaut.session)
 
     testImplementation(mn.micronaut.http.server.netty)
+    testImplementation(libs.awaitility)
     testImplementation(mnSerde.micronaut.serde.jackson)
     testImplementation(projects.micronautSecurityJwt)
     testImplementation(projects.micronautSecuritySession)

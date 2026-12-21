@@ -18,9 +18,13 @@ package io.micronaut.security.indieauth;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MutableHttpResponse;
+import io.micronaut.http.cookie.Cookie;
+import io.micronaut.http.cookie.ServerCookieEncoder;
 import io.micronaut.security.oauth2.endpoint.authorization.CookiePersistence;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * Keeps the {@link IndieAuthRequest} in a cookie.
@@ -32,13 +36,37 @@ import org.jspecify.annotations.Nullable;
 @Requires(beans = CookieIndieAuthRequestPersistenceConfiguration.class)
 final class CookieIndieAuthRequestPersistence extends CookiePersistence implements IndieAuthRequestPersistence {
 
+    /**
+     * The size of a cookie, name, value and attributes, that browsers must at least support (RFC 6265, section 6.1).
+     */
+    static final int MAX_COOKIE_BYTES = 4096;
+
     CookieIndieAuthRequestPersistence(CookieIndieAuthRequestPersistenceConfiguration configuration) {
         super(configuration);
     }
 
+    /**
+     * Keeps the request unless the {@code Set-Cookie} header would be longer than {@value #MAX_COOKIE_BYTES} bytes.
+     * Browsers discard a larger cookie, and the callback would then fail after the user has authorized the
+     * application.
+     */
     @Override
-    public void persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest) {
-        save(request, response, indieAuthRequest.encode());
+    public boolean persist(HttpRequest<?> request, MutableHttpResponse<?> response, IndieAuthRequest indieAuthRequest) {
+        Cookie cookie = Cookie.of(cookieConfiguration.getCookieName(), indieAuthRequest.encode());
+        cookie.configure(cookieConfiguration, request.isSecure());
+        if (size(cookie) > MAX_COOKIE_BYTES) {
+            return false;
+        }
+        response.cookie(cookie);
+        return true;
+    }
+
+    /**
+     * @param cookie A cookie
+     * @return The size in bytes of the {@code Set-Cookie} header value: name, value and attributes
+     */
+    static int size(Cookie cookie) {
+        return ServerCookieEncoder.INSTANCE.encode(cookie).getFirst().getBytes(StandardCharsets.UTF_8).length;
     }
 
     @Override

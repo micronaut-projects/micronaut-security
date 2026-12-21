@@ -188,12 +188,15 @@ class IndieAuthAddressResolverGroupTest {
 
     @Test
     void staleQueuedLookupIsDropped() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         java.util.concurrent.atomic.AtomicInteger lookupsRun = new java.util.concurrent.atomic.AtomicInteger();
         ExecutorService lookups = IndieAuthAddressResolverGroup.newLookupExecutor(1, 1);
         DefaultEventExecutor eventLoop = new DefaultEventExecutor();
-        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(false, java.time.Duration.ofMillis(200), lookups, host -> {
+        java.time.Duration maxQueueTime = java.time.Duration.ofSeconds(1);
+        try (IndieAuthAddressResolverGroup group = new IndieAuthAddressResolverGroup(false, maxQueueTime, lookups, host -> {
             lookupsRun.incrementAndGet();
+            started.countDown();
             try {
                 release.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -203,8 +206,11 @@ class IndieAuthAddressResolverGroupTest {
         }, false)) {
             AddressResolver<InetSocketAddress> resolver = eventLoop.submit(() -> group.getResolver(eventLoop)).get(5, TimeUnit.SECONDS);
             Future<InetSocketAddress> running = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
+            // the first lookup holds the only thread before the second one is queued
+            assertTrue(started.await(5, TimeUnit.SECONDS), "the first lookup started");
             Future<InetSocketAddress> stale = eventLoop.submit(() -> resolver.resolve(InetSocketAddress.createUnresolved("public.example", 443))).get(5, TimeUnit.SECONDS);
-            Thread.sleep(400);
+            // a lower bound: the queued lookup is older than the maximum queue time when the thread frees up
+            Thread.sleep(maxQueueTime.plusMillis(200));
             release.countDown();
             assertTrue(running.await(5, TimeUnit.SECONDS) && running.isSuccess(), "a lookup that started in time completes");
             assertTrue(stale.await(5, TimeUnit.SECONDS));
