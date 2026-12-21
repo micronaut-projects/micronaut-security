@@ -63,12 +63,12 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * is disabled; the default message then resolves to its raw key unless the application sets {@code message} or
  * supplies the key with its own message source.</p>
  *
- * <p>This constraint does not replace contextual output escaping when the value is rendered. It is not a defence
+ * <p>This constraint does not replace contextual output escaping when the value is rendered. It is not a defense
  * against template injection: expressions such as <code>$&#123;7*7&#125;</code> or {@code #{7*7}} are valid. Valid
  * values are not safe to concatenate into HTML either, and values that are normalized or transformed after
  * validation must be validated again.</p>
  *
- * <p>This constraint is experimental in 5.6.0; its behaviour may change in a later minor release. The rules above are
+ * <p>This constraint is experimental in 5.6.0; its behavior may change in a later minor release. The rules above are
  * those of the OWASP Java HTML Sanitizer version managed by Micronaut Security; another version may accept or refuse
  * other values.</p>
  *
