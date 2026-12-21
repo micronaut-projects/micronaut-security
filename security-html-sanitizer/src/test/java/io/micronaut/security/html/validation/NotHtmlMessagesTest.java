@@ -17,6 +17,8 @@ package io.micronaut.security.html.validation;
 
 import io.micronaut.context.ApplicationContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +41,25 @@ class NotHtmlMessagesTest {
             assertEquals("no debe contener HTML", messages.getMessage(KEY, Locale.forLanguageTag("es-ES")).orElseThrow());
             assertEquals(Integer.MAX_VALUE, messages.getOrder());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "es, no debe contener HTML",
+        "de, darf kein HTML enthalten",
+        "de-AT, darf kein HTML enthalten",
+        "fr, ne doit pas contenir de HTML",
+        "fr-CA, ne doit pas contenir de HTML",
+        "it, non deve contenere HTML",
+        "pt, não deve conter HTML",
+        "pt-BR, não deve conter HTML",
+        "zh, 不能包含 HTML",
+        "zh-CN, 不能包含 HTML"
+    })
+    void resolvesTheTranslations(String languageTag, String expected) {
+        NotHtmlMessages messages = new NotHtmlMessages();
+
+        assertEquals(expected, messages.getMessage(KEY, Locale.forLanguageTag(languageTag)).orElseThrow());
     }
 
     @Test

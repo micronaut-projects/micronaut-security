@@ -21,8 +21,9 @@ import io.micronaut.core.order.Ordered;
 import jakarta.inject.Singleton;
 
 /**
- * Supplies the default message of {@link NotHtml} from the module bundle, in English and Spanish. It has the lowest precedence, so that an
- * application message source with the same key overrides it.
+ * Supplies the default message of {@link NotHtml} from the module bundle, in English, Spanish, German, French,
+ * Italian, Portuguese and Chinese. It has the lowest precedence, so that an application message source with the same
+ * key overrides it.
  *
  * @author Sergio del Amo
  * @since 5.6.0

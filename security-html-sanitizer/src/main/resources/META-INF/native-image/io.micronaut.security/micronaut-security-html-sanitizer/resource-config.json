@@ -2,7 +2,7 @@
   "bundles": [
     {
       "name": "io.micronaut.security.html.validation.messages",
-      "locales": ["", "en", "es"]
+      "locales": ["", "en", "es", "de", "fr", "it", "pt", "zh"]
     }
   ]
 }

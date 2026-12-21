@@ -107,7 +107,37 @@ The constraint keeps validating when Micronaut Security (`micronaut.security.ena
 
 == Localized messages
 
-The module provides the default message in English, `must not contain HTML`, and in Spanish, `no debe contener HTML`. See https://docs.micronaut.io/latest/http/#http-localeResolution[Locale Resolution] in the Micronaut documentation for how the locale of a request is resolved. For any other language, provide your own message source as described in <<notHtmlOverridingTheMessage,Overriding the message>>.
+The module provides the default message in these languages:
+
+[cols="1,2"]
+|===
+|Language |Message
+
+|English
+|`must not contain HTML`
+
+|Spanish
+|`no debe contener HTML`
+
+|German
+|`darf kein HTML enthalten`
+
+|French
+|`ne doit pas contenir de HTML`
+
+|Italian
+|`non deve contenere HTML`
+
+|Portuguese
+|`não deve conter HTML`
+
+|Chinese
+|`不能包含 HTML`
+|===
+
+See https://docs.micronaut.io/latest/http/#http-localeResolution[Locale Resolution] in the Micronaut documentation for how the locale of a request is resolved. 
+
+For any other language, the message is the one of the default locale of the JVM when the module has a translation for it, and the English message otherwise. To support another language, provide your own message source as described in <<notHtmlOverridingTheMessage,Overriding the message>>.
 
 [[notHtmlOverridingTheMessage]]
 == Overriding the message

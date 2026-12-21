@@ -59,6 +59,11 @@ class NotHtmlTest {
 
         assertEquals("must not contain HTML", messageSource.getMessage(key, Locale.ENGLISH).orElseThrow());
         assertEquals("no debe contener HTML", messageSource.getMessage(key, Locale.forLanguageTag("es")).orElseThrow());
+        assertEquals("darf kein HTML enthalten", messageSource.getMessage(key, Locale.forLanguageTag("de")).orElseThrow());
+        assertEquals("ne doit pas contenir de HTML", messageSource.getMessage(key, Locale.forLanguageTag("fr")).orElseThrow());
+        assertEquals("non deve contenere HTML", messageSource.getMessage(key, Locale.forLanguageTag("it")).orElseThrow());
+        assertEquals("não deve conter HTML", messageSource.getMessage(key, Locale.forLanguageTag("pt")).orElseThrow());
+        assertEquals("不能包含 HTML", messageSource.getMessage(key, Locale.forLanguageTag("zh")).orElseThrow());
     }
 
     @Test
