@@ -123,7 +123,9 @@ reporting:
   title: Reporting API
   reportingEndpoints: Configuration Reporting Endpoints
   reportingEndpointProviders: Dynamic Reporting Endpoints
-htmlSanitizer: HTML Sanitizer
+htmlSanitizer:
+  title: HTML Sanitizer
+  notHtml: Refusing HTML in plain-text fields
 passwordEncoding:
   title: Password Encoding
   passwordEncodingArgon2: Argon2id
