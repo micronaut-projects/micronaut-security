@@ -97,6 +97,10 @@ The validator uses its own empty OWASP policy, not the `HtmlSanitizer` bean or t
 
 The constraint keeps validating when Micronaut Security (`micronaut.security.enabled=false`) or the module (`micronaut.security.html-sanitizer.enabled=false`) is disabled. The default message, however, comes from a message bundle of the module; see <<notHtmlOverridingTheMessage,Overriding the message>>.
 
+== Localized messages
+
+The module provides the default message in English, `must not contain HTML`, and in Spanish, `no debe contener HTML`. See https://docs.micronaut.io/latest/http/#http-localeResolution[Locale Resolution] in the Micronaut documentation for how the locale of a request is resolved. For any other language, provide your own message source as described in <<notHtmlOverridingTheMessage,Overriding the message>>.
+
 [[notHtmlOverridingTheMessage]]
 == Overriding the message
 

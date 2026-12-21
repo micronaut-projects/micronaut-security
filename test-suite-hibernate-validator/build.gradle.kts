@@ -23,4 +23,6 @@ dependencies {
 }
 tasks.withType<Test> {
     useJUnitPlatform()
+    // The tests assert the English messages
+    systemProperty("user.language", "en")
 }

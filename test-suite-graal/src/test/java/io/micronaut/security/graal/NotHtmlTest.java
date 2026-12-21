@@ -1,14 +1,18 @@
 package io.micronaut.security.graal;
 
+import io.micronaut.context.MessageSource;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.security.html.validation.NotHtml;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.micronaut.validation.validator.Validator;
 import jakarta.inject.Inject;
 import jakarta.validation.ConstraintViolation;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,6 +23,22 @@ class NotHtmlTest {
 
     @Inject
     Validator validator;
+
+    @Inject
+    MessageSource messageSource;
+
+    private Locale defaultLocale;
+
+    @BeforeEach
+    void useEnglishMessages() {
+        defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.ENGLISH);
+    }
+
+    @AfterEach
+    void restoreDefaultLocale() {
+        Locale.setDefault(defaultLocale);
+    }
 
     @Test
     void plainTextIsValid() {
@@ -31,6 +51,14 @@ class NotHtmlTest {
 
         assertEquals(2, violations.size());
         violations.forEach(violation -> assertEquals("must not contain HTML", violation.getMessage()));
+    }
+
+    @Test
+    void bundleMessageIsLocalized() {
+        String key = "io.micronaut.security.html.validation.NotHtml.message";
+
+        assertEquals("must not contain HTML", messageSource.getMessage(key, Locale.ENGLISH).orElseThrow());
+        assertEquals("no debe contener HTML", messageSource.getMessage(key, Locale.forLanguageTag("es")).orElseThrow());
     }
 
     @Test

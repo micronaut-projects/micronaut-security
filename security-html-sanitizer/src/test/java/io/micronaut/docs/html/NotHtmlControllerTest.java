@@ -17,6 +17,7 @@ package io.micronaut.docs.html;
 
 import io.micronaut.context.annotation.Property;
 import io.micronaut.core.type.Argument;
+import io.micronaut.http.HttpHeaders;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.client.BlockingHttpClient;
@@ -62,5 +63,19 @@ class NotHtmlControllerTest {
         String body = e.getResponse().getBody(String.class).orElseThrow();
         assertTrue(body.contains("tournament.name: must not contain HTML"), body);
         assertTrue(body.contains("tournament.tags[1]: must not contain HTML"), body);
+    }
+
+    @Test
+    void messageFollowsTheLocaleOfTheRequest() {
+        BlockingHttpClient client = httpClient.toBlocking();
+        HttpRequest<TournamentCreate> request = HttpRequest.POST("/tournaments",
+            new TournamentCreate("<b>Open</b>", null, List.of())).header(HttpHeaders.ACCEPT_LANGUAGE, "es-ES");
+
+        HttpClientResponseException e = assertThrows(HttpClientResponseException.class,
+            () -> client.exchange(request, Argument.STRING, Argument.STRING));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        String body = e.getResponse().getBody(String.class).orElseThrow();
+        assertTrue(body.contains("tournament.name: no debe contener HTML"), body);
     }
 }

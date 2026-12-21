@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,8 +35,25 @@ class NotHtmlMessagesTest {
             NotHtmlMessages messages = context.getBean(NotHtmlMessages.class);
 
             assertEquals("must not contain HTML", messages.getMessage(KEY, Locale.ENGLISH).orElseThrow());
-            assertEquals("must not contain HTML", messages.getMessage(KEY, Locale.forLanguageTag("es")).orElseThrow());
+            assertEquals("no debe contener HTML", messages.getMessage(KEY, Locale.forLanguageTag("es")).orElseThrow());
+            assertEquals("no debe contener HTML", messages.getMessage(KEY, Locale.forLanguageTag("es-ES")).orElseThrow());
             assertEquals(Integer.MAX_VALUE, messages.getOrder());
+        }
+    }
+
+    @Test
+    void englishDoesNotFallBackToASpanishDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("es-ES"));
+        try {
+            ResourceBundle.clearCache();
+            NotHtmlMessages messages = new NotHtmlMessages();
+
+            assertEquals("must not contain HTML", messages.getMessage(KEY, Locale.ENGLISH).orElseThrow());
+            assertEquals("must not contain HTML", messages.getMessage(KEY, Locale.US).orElseThrow());
+        } finally {
+            Locale.setDefault(defaultLocale);
+            ResourceBundle.clearCache();
         }
     }
 
