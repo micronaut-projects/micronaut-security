@@ -8,10 +8,7 @@ The default mapper accepts every user. The authentication:
 
 Replace the mapper to grant roles, or to refuse users. The mapper runs on the blocking executor, so it may query a database; it is not bounded by the deadline of the IndieAuth requests:
 
-[source,java]
-----
-include::{testssecurityindieauth}/IndieAuthAuthenticationMapperTest.java[tag=clazz,indent=0]
-----
+snippet::io.micronaut.security.docs.indieauth.AllowListMapper[tags="clazz"]
 
 <1> Replace the default mapper.
 <2> The canonical profile URLs of the administrators, from the configuration, for example `app.admins: https://alice.example/`.

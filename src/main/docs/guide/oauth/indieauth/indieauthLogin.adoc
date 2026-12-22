@@ -50,10 +50,7 @@ A rejected callback publishes a `LoginFailedEvent` and redirects to the login fa
 
 Authorization servers fetch the client identifier URL to show the name of your application and to check the `redirect_uri`. The module does not serve this document. Serve it with a controller at the path of your client identifier:
 
-[source,java]
-----
-include::{testssecurityindieauth}/ClientMetadataController.java[tag=clazz]
-----
+snippet::io.micronaut.security.docs.indieauth.ClientMetadataController[tags="clazz"]
 
 <1> The path of the client identifier, `https://app.example/indieauth/client`.
 <2> The configured client identifier, `micronaut.security.indieauth.client-id`.

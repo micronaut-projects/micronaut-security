@@ -117,25 +117,23 @@ class IndieAuthAuthenticationMapperTest {
     }
 
     @Requires(property = MAPPER, value = "allow-list")
-    //tag::clazz[]
-    @Replaces(IndieAuthAuthenticationMapper.class) // <1>
+    @Replaces(IndieAuthAuthenticationMapper.class)
     @Singleton
     static class AllowListMapper implements IndieAuthAuthenticationMapper {
 
         private final Set<String> admins;
 
-        AllowListMapper(@Property(name = "app.admins") Set<String> admins) { // <2>
+        AllowListMapper(@Property(name = "app.admins") Set<String> admins) {
             this.admins = admins;
         }
 
         @Override
         public Publisher<AuthenticationResponse> createAuthenticationResponse(IndieAuthProfile profile, @Nullable State state) {
-            if (admins.contains(profile.me())) { // <3>
+            if (admins.contains(profile.me())) {
                 return Mono.just(AuthenticationResponse.success(profile.me(), List.of("ADMIN"),
-                    Map.of("oauth2Provider", "indieauth", "me", profile.me()))); // <4>
+                    Map.of("oauth2Provider", "indieauth", "me", profile.me())));
             }
-            return Mono.just(AuthenticationResponse.failure("unknown user")); // <5>
+            return Mono.just(AuthenticationResponse.failure("unknown user"));
         }
     }
-    //end::clazz[]
 }
