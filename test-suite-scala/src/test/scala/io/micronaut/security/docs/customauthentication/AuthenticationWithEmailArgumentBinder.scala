@@ -1,6 +1,5 @@
 package io.micronaut.security.docs.customauthentication
 
-import io.micronaut.context.annotation.Requires
 import io.micronaut.core.`type`.Argument
 import io.micronaut.core.bind.ArgumentBinder.BindingResult
 import io.micronaut.core.convert.ArgumentConversionContext
@@ -10,7 +9,6 @@ import io.micronaut.security.authentication.Authentication
 import io.micronaut.security.filters.SecurityFilter
 import jakarta.inject.Singleton
 
-@Requires(property = "spec.name", value = "CustomAuthenticationTest")
 @Singleton
 class AuthenticationWithEmailArgumentBinder extends TypedRequestArgumentBinder[AuthenticationWithEmail]:
 

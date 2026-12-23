@@ -1,6 +1,7 @@
 package io.micronaut.security.docs.jwtencryption
 
 // tag::clazz[]
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.{PEMKeyPair, PEMParser}
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
@@ -8,7 +9,9 @@ import org.slf4j.LoggerFactory
 
 import java.io.IOException
 import java.nio.file.{Files, NoSuchFileException, Paths}
-import java.security.{KeyPair, Security}
+import java.security.{KeyFactory, KeyPair, PrivateKey, Security}
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.spec.RSAPublicKeySpec
 import scala.util.Using
 
 object KeyPairProvider:
@@ -25,9 +28,15 @@ object KeyPairProvider:
 
     try
       Using.resource(PEMParser(Files.newBufferedReader(Paths.get(pemPath)))) { pemParser =>
-        // Parse the key pair and convert it to Java (JCA) format
-        val pemKeyPair = pemParser.readObject().asInstanceOf[PEMKeyPair]
-        Some(JcaPEMKeyConverter().getKeyPair(pemKeyPair))
+        val converter = JcaPEMKeyConverter()
+        pemParser.readObject() match
+          // BEGIN RSA PRIVATE KEY (PKCS#1)
+          case pemKeyPair: PEMKeyPair => Some(converter.getKeyPair(pemKeyPair))
+          // BEGIN PRIVATE KEY (PKCS#8), which OpenSSL 3 and later write
+          case privateKeyInfo: PrivateKeyInfo => rsaKeyPair(converter.getPrivateKey(privateKeyInfo))
+          case _ =>
+            LOG.warn("no private key found: {}", pemPath)
+            None
       }
     catch
       case _: NoSuchFileException =>
@@ -35,5 +44,15 @@ object KeyPairProvider:
         None
       case e: IOException =>
         LOG.warn("cannot read the key pair: {}", e.getMessage)
+        None
+
+  // A PKCS#8 file holds only the private key, but the public key can be derived from it
+  private def rsaKeyPair(privateKey: PrivateKey): Option[KeyPair] =
+    privateKey match
+      case key: RSAPrivateCrtKey =>
+        val publicKeySpec = RSAPublicKeySpec(key.getModulus, key.getPublicExponent)
+        Some(KeyPair(KeyFactory.getInstance("RSA").generatePublic(publicKeySpec), key))
+      case _ =>
+        LOG.warn("not an RSA key: {}", privateKey.getAlgorithm)
         None
 // end::clazz[]
