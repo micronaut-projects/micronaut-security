@@ -27,6 +27,9 @@ graalvm-native-buildtools = "1.1.21"
 micronaut-errorprone-no-reflection = "1.0.3" # https://github.com/micronaut-projects/errorprone-no-reflection/releases
 jsonassert = "1.5.3"
 commons-codec = "1.23.0"
+micronaut-scala = "1.0.0-M3"
+# The compiler plugin of Micronaut Scala is published once per Scala version, so this must be a version it supports
+scala = "3.9.0"
 
 [libraries]
 # Core
@@ -69,6 +72,8 @@ testcontainers = { module = "org.testcontainers:testcontainers" }
 awaitility = { module = 'org.awaitility:awaitility', version.ref = 'awaitility' }
 graalvm-native-buildtools = { module = "org.graalvm.buildtools.native:org.graalvm.buildtools.native.gradle.plugin", version.ref = "graalvm-native-buildtools" }
 micronaut-errorprone-no-reflection-gradle-plugin = { module = "io.micronaut.errorprone.no-reflection:io.micronaut.errorprone.no-reflection.gradle.plugin", version.ref = "micronaut-errorprone-no-reflection" }
+micronaut-runtime-scala = { module = "io.micronaut.scala:micronaut-runtime-scala", version.ref = "micronaut-scala" }
+scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala" }
 
 [plugins]
 micronaut-errorprone-no-reflection = { id = "io.micronaut.errorprone.no-reflection", version.ref = "micronaut-errorprone-no-reflection" }

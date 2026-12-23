@@ -8,3 +8,8 @@ If you need more detail, you can bind api:security.authentication.Authentication
 
 snippet::io.micronaut.security.docs.authenticationparam.UserController[tags="imports,clazz"]
 
+
+[.lang-scala]
+--
+NOTE: In Scala, annotate the parameter with `@Nullable`, as the examples do, if anonymous users can access the route. A parameter of type `Option[Authentication]` or `Option[Principal]` is not bound, and the request is answered with `400 Bad Request`.
+--
