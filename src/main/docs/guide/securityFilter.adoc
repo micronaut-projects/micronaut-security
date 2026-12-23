@@ -8,3 +8,20 @@ NOTE: A custom `AuthenticationFetcher` must return a publisher that either emits
 
 Then, the optional authentication is evaluated against every bean of type api:security.rules.SecurityRule[] to determine if the request is authorized. If not authorized, an api:security.authentication.AuthorizationException[] is thrown.
 
+
+=== Development Mode Reloading
+
+When the application runs in development mode, edits that change what the security filter was built from take effect on the next request, without a restart:
+
+* Adding or removing a `SecurityRule` or `AuthenticationFetcher` bean recreates the filter, which collects them again.
+* Changing configuration under `micronaut.security` or `endpoints` (for example the intercept URL map, the IP patterns or the sensitivity of an endpoint) recreates the security rules that read it, and the filter that holds them.
+* A class reload applied in place that retires a classloader recreates the rules, the authentication fetchers and the filter. A reload that retires no classloader leaves them as they are.
+
+Recreating these beans in place requires an application context that tracks bean dependencies. A context that does not track them keeps the existing rules and filter, and a configuration change then asks for a restart instead.
+
+These edits require a restart, which the development runtime performs:
+
+* Enabling or disabling security (`micronaut.security.enabled`) or the security filter (`micronaut.security.filter.enabled`), since that adds or removes the filter route.
+* A configuration change that a security bean the application cannot recreate, such as a singleton registered at runtime, would need to read.
+
+Outside development mode, the filter and the rules are built once, as before.
