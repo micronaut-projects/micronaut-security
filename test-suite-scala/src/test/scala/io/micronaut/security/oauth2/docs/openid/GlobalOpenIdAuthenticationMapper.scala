@@ -20,5 +20,9 @@ class GlobalOpenIdAuthenticationMapper extends OpenIdAuthenticationMapper:
     openIdClaims: OpenIdClaims,
     @Nullable state: State
   ): Publisher[AuthenticationResponse] =
-    Flux.just(AuthenticationResponse.success(providerName + ":" + openIdClaims.getSubject))
+    val subject = openIdClaims.getSubject
+    if subject == null then
+      Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+    else
+      Flux.just(AuthenticationResponse.success(providerName + ":" + subject))
 // end::clazz[]

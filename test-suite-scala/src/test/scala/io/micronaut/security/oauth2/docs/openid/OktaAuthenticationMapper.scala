@@ -19,5 +19,9 @@ class OktaAuthenticationMapper extends OpenIdAuthenticationMapper:
     openIdClaims: OpenIdClaims, // <4>
     @Nullable state: State // <5>
   ): Publisher[AuthenticationResponse] =
-    Flux.just(AuthenticationResponse.success("okta:" + openIdClaims.getSubject)) // <6>
+    val subject = openIdClaims.getSubject
+    if subject == null then
+      Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+    else
+      Flux.just(AuthenticationResponse.success(providerName + ":" + subject)) // <6>
 // end::clazz[]
