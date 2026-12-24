@@ -46,10 +46,12 @@ export class OpenIdAuthenticationMapperTest {
     async aTokenWithoutASubjectIsAFailure(): Promise<void> {
         const claims = new JWTOpenIdClaims(new JWTClaimsSet.Builder().build());
 
-        const { value: global } = await this.globalMapper.createAuthenticationResponse("google", new OpenIdTokenResponse(), claims, null).next();
-        Assertions.assertFalse(global.isAuthenticated());
+        const globalResponses = this.globalMapper.createAuthenticationResponse("google", new OpenIdTokenResponse(), claims, null);
+        Assertions.assertFalse((await globalResponses.next()).value.isAuthenticated());
+        Assertions.assertEquals(true, (await globalResponses.next()).done);
 
-        const { value: okta } = await this.oktaMapper.createAuthenticationResponse("okta", new OpenIdTokenResponse(), claims, null).next();
-        Assertions.assertFalse(okta.isAuthenticated());
+        const oktaResponses = this.oktaMapper.createAuthenticationResponse("okta", new OpenIdTokenResponse(), claims, null);
+        Assertions.assertFalse((await oktaResponses.next()).value.isAuthenticated());
+        Assertions.assertEquals(true, (await oktaResponses.next()).done);
     }
 }
