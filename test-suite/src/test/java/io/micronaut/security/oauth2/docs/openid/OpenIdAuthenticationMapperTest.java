@@ -9,18 +9,22 @@ import io.micronaut.security.oauth2.endpoint.token.response.OpenIdTokenResponse;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class OpenIdAuthenticationMapperTest {
 
     @Test
     void theUsernameIdentifiesTheUserOfTheProvider() {
-        assertEquals("google:123", username(new GlobalOpenIdAuthenticationMapper(), "google"));
-        assertEquals("okta:123", username(new OktaAuthenticationMapper(), "okta"));
+        for (String subject : List.of("123", "456")) {
+            assertEquals("google:" + subject, username(new GlobalOpenIdAuthenticationMapper(), "google", subject));
+            assertEquals("okta:" + subject, username(new OktaAuthenticationMapper(), "okta", subject));
+        }
     }
 
-    private static String username(OpenIdAuthenticationMapper mapper, String provider) {
-        OpenIdClaims claims = new JWTOpenIdClaims(new JWTClaimsSet.Builder().subject("123").build());
+    private static String username(OpenIdAuthenticationMapper mapper, String provider, String subject) {
+        OpenIdClaims claims = new JWTOpenIdClaims(new JWTClaimsSet.Builder().subject(subject).build());
         AuthenticationResponse response = Mono.from(
             mapper.createAuthenticationResponse(provider, new OpenIdTokenResponse(), claims, null)).block();
         return response.getAuthentication().orElseThrow().getName();
