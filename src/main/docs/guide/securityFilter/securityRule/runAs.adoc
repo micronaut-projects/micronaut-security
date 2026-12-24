@@ -23,6 +23,9 @@ Methods without their own annotation use the class's annotation.
 
 NOTE: The use of `jakarta.annotation.security.RunAs` requires `io.micronaut.security:micronaut-security-processor` to be in the annotation processor classpath (`annotationProcessor`, `kapt`, `compileOnly`) respectively for Java, Kotlin, Groovy.
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-security-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 One good use case is a bean with api:scheduling.annotation.Scheduled[] methods. Because https://docs.micronaut.io/latest/guide/#scheduling[scheduled tasks] do not run as part of an incoming authenticated request, ann:security.annotation.RunAs[] lets the scheduled job delegate to services that expect an authenticated user.
 
 If a scheduled method without ann:security.annotation.RunAs[] calls an asynchronous ann:security.annotation.RunAs[] method and chains work after the call, for example operators on a returned `Mono` or a `thenApply` on a returned `CompletionStage`, that work runs without an authentication, because the scheduled task has none. Move that work inside the annotated method.

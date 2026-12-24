@@ -14,6 +14,9 @@ dependency:micronaut-validation-processor[groupId=io.micronaut.validation,scope=
 
 dependency:micronaut-validation[groupId=io.micronaut.validation]
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-validation-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 It works with https://micronaut-projects.github.io/micronaut-hibernate-validator/latest/guide/[Micronaut Hibernate Validator] as well:
 
 dependency:micronaut-hibernate-validator[groupId=io.micronaut.beanvalidation]

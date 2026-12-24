@@ -14,6 +14,9 @@ dependency:io.micronaut.security:micronaut-security[]
 
 NOTE: The `micronaut-security-processor` dependency is only required to use JSR 250 annotations
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-security-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 By default Micronaut returns HTTP Status Unauthorized (401) for any endpoint invocation. Routes must be explicitly allowed through the provided mechanisms.
 
 image::secured_by_default.svg[]
