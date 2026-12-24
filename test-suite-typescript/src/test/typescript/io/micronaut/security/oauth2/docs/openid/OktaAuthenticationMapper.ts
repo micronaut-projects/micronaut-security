@@ -12,7 +12,7 @@ export class OktaAuthenticationMapper implements OpenIdAuthenticationMapper {
                                         tokenResponse: OpenIdTokenResponse, // <3>
                                         openIdClaims: OpenIdClaims, // <4>
                                         state: State | null): AsyncGenerator<AuthenticationResponse> { // <5>
-        yield AuthenticationResponse.success("name"); // <6>
+        yield AuthenticationResponse.success(`${providerName}:${openIdClaims.getSubject()}`); // <6>
     }
 }
 //end::clazz[]

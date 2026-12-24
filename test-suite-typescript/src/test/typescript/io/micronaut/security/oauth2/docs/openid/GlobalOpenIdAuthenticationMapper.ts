@@ -13,7 +13,7 @@ export class GlobalOpenIdAuthenticationMapper implements OpenIdAuthenticationMap
 
     async *createAuthenticationResponse(providerName: string, tokenResponse: OpenIdTokenResponse,
                                         openIdClaims: OpenIdClaims, state: State | null): AsyncGenerator<AuthenticationResponse> {
-        yield AuthenticationResponse.success("name");
+        yield AuthenticationResponse.success(`${providerName}:${openIdClaims.getSubject()}`);
     }
 }
 //end::clazz[]

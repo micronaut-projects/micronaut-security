@@ -27,7 +27,7 @@ class GlobalOpenIdAuthenticationMapper implements OpenIdAuthenticationMapper {
     @Override
     @NonNull
     Publisher<AuthenticationResponse> createAuthenticationResponse(String providerName, OpenIdTokenResponse tokenResponse, OpenIdClaims openIdClaims, @Nullable State state) {
-        return Flux.just(AuthenticationResponse.success("name"));
+        return Flux.just(AuthenticationResponse.success(providerName + ":" + openIdClaims.subject));
     }
 }
 //end::clazz[]

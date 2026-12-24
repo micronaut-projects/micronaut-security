@@ -21,7 +21,7 @@ class OktaAuthenticationMapper : OpenIdAuthenticationMapper {
                                               openIdClaims: OpenIdClaims, // <4>
                                               state: State?) // <5>
             : Publisher<AuthenticationResponse> {
-        return Flux.just(AuthenticationResponse.success("name")) // <6>
+        return Flux.just(AuthenticationResponse.success("$providerName:${openIdClaims.subject}")) // <6>
     }
 }
 //end::clazz[]
