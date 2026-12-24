@@ -29,7 +29,7 @@ class OktaAuthenticationMapper implements OpenIdAuthenticationMapper {
                                                                    OpenIdTokenResponse tokenResponse, // <3>
                                                                    OpenIdClaims openIdClaims, // <4>
                                                                    @Nullable State state) { // <5>
-        Flux.just(AuthenticationResponse.success("name")); // <6>
+        Flux.just(AuthenticationResponse.success("okta:" + openIdClaims.getSubject())); // <6>
     }
 }
 //end::clazz[]

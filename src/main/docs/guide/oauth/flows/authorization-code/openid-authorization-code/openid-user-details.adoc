@@ -31,6 +31,8 @@ To override the global default mapper, register a bean that replaces api:securit
 
 snippet::io.micronaut.security.oauth2.docs.openid.GlobalOpenIdAuthenticationMapper[tags="clazz"]
 
+IMPORTANT: The username must identify the user. The `sub` claim is only unique within the provider which issued it, so the example qualifies it with the provider name, as the default mapper does when several clients are configured.
+
 To override the user detail mapping behavior for a specific provider, register a bean with a named qualifier with a value equal to the name specified in the client configuration.
 
 snippet::io.micronaut.security.oauth2.docs.openid.OktaAuthenticationMapper[tags="clazz"]
@@ -40,6 +42,6 @@ snippet::io.micronaut.security.oauth2.docs.openid.OktaAuthenticationMapper[tags=
 <3> The full token response is available
 <4> The JWT claims are available
 <5> The state object used during OAuth authentication
-<6> An instance of api:security.authentication.AuthenticationResponse[] is returned
+<6> An instance of api:security.authentication.AuthenticationResponse[] is returned, with a username that is unique to the user
 
 NOTE: A provider-specific mapper is only used for the client of that name, never as the global mapper of the other clients. If the only mapper of the application is registered with a `@Named` qualifier, for example because it replaces the default mapper, the clients without a mapper of their own cannot authenticate anyone: in the authorization code flow the api:security.oauth2.client.OpenIdClient[] is not created (unless a custom api:security.oauth2.endpoint.authorization.response.OpenIdAuthorizationResponseHandler[] is registered), and in the <<password, password grant>> no authentication provider is created for the client. Register an unqualified (or `@Primary`) global mapper for them, or a named mapper for every client.

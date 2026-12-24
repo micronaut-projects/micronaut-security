@@ -20,5 +20,5 @@ class OktaAuthenticationMapper(OpenIdAuthenticationMapper):
                                      tokenResponse: OpenIdTokenResponse,  # <3>
                                      openIdClaims: OpenIdClaims,  # <4>
                                      state: State | None) -> Publisher[AuthenticationResponse]:  # <5>
-        return Flux.just(AuthenticationResponse.success("name"))  # <6>
+        return Flux.just(AuthenticationResponse.success("okta:" + openIdClaims.getSubject()))  # <6>
 # end::clazz[]
