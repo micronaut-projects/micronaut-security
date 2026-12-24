@@ -20,5 +20,5 @@ class GlobalOpenIdAuthenticationMapper extends OpenIdAuthenticationMapper:
     openIdClaims: OpenIdClaims,
     @Nullable state: State
   ): Publisher[AuthenticationResponse] =
-    Flux.just(AuthenticationResponse.success("name"))
+    Flux.just(AuthenticationResponse.success(providerName + ":" + openIdClaims.getSubject))
 // end::clazz[]

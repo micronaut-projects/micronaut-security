@@ -19,5 +19,5 @@ class OktaAuthenticationMapper extends OpenIdAuthenticationMapper:
     openIdClaims: OpenIdClaims, // <4>
     @Nullable state: State // <5>
   ): Publisher[AuthenticationResponse] =
-    Flux.just(AuthenticationResponse.success("name")) // <6>
+    Flux.just(AuthenticationResponse.success("okta:" + openIdClaims.getSubject)) // <6>
 // end::clazz[]
