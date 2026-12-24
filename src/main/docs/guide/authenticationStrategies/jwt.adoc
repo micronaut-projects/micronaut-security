@@ -22,7 +22,7 @@ dependency:io.micronaut.security:micronaut-security-jwt[]
 
 NOTE: The `micronaut-security-processor` dependency is only required to use JSR 250 annotations
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 NOTE: In Scala, add `micronaut-security-processor` with the `compileOnly` scope. The Micronaut compiler plugin finds it on the compile classpath, not on an annotation processor path. Without it, `@RolesAllowed`, `@PermitAll` and `@DenyAll` have no effect.
 --
