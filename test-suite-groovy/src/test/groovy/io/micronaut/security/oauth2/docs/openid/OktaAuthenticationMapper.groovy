@@ -29,7 +29,11 @@ class OktaAuthenticationMapper implements OpenIdAuthenticationMapper {
                                                                    OpenIdTokenResponse tokenResponse, // <3>
                                                                    OpenIdClaims openIdClaims, // <4>
                                                                    @Nullable State state) { // <5>
-        Flux.just(AuthenticationResponse.success(providerName + ":" + openIdClaims.subject)); // <6>
+        String subject = openIdClaims.subject
+        if (subject == null) {
+            return Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+        }
+        Flux.just(AuthenticationResponse.success(providerName + ":" + subject)) // <6>
     }
 }
 //end::clazz[]

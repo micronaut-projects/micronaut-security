@@ -23,4 +23,18 @@ class OpenIdAuthenticationMapperSpec extends Specification {
         new GlobalOpenIdAuthenticationMapper() | "google"     || "google:248289761001"
         new OktaAuthenticationMapper()         | "okta"       || "okta:248289761001"
     }
+
+    void "#mapper.class.simpleName answers a token without a subject with a failure"() {
+        given:
+        def claims = new JWTOpenIdClaims(new JWTClaimsSet.Builder().build())
+
+        when:
+        def response = Flux.from(mapper.createAuthenticationResponse("provider", new OpenIdTokenResponse(), claims, null)).blockFirst()
+
+        then:
+        !response.authenticated
+
+        where:
+        mapper << [new GlobalOpenIdAuthenticationMapper(), new OktaAuthenticationMapper()]
+    }
 }

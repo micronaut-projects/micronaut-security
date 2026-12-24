@@ -21,7 +21,9 @@ class OktaAuthenticationMapper : OpenIdAuthenticationMapper {
                                               openIdClaims: OpenIdClaims, // <4>
                                               state: State?) // <5>
             : Publisher<AuthenticationResponse> {
-        return Flux.just(AuthenticationResponse.success("$providerName:${openIdClaims.subject}")) // <6>
+        val subject: String = openIdClaims.subject
+            ?: return Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+        return Flux.just(AuthenticationResponse.success("$providerName:$subject")) // <6>
     }
 }
 //end::clazz[]

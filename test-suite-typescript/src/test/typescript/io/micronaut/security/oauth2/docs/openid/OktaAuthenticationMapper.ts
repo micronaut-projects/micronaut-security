@@ -12,7 +12,12 @@ export class OktaAuthenticationMapper implements OpenIdAuthenticationMapper {
                                         tokenResponse: OpenIdTokenResponse, // <3>
                                         openIdClaims: OpenIdClaims, // <4>
                                         state: State | null): AsyncGenerator<AuthenticationResponse> { // <5>
-        yield AuthenticationResponse.success(`${providerName}:${openIdClaims.getSubject()}`); // <6>
+        const subject = openIdClaims.getSubject();
+        if (subject === null) {
+            yield AuthenticationResponse.failure("The ID token has no subject");
+            return;
+        }
+        yield AuthenticationResponse.success(`${providerName}:${subject}`); // <6>
     }
 }
 //end::clazz[]

@@ -40,7 +40,7 @@ snippet::io.micronaut.security.oauth2.docs.openid.OktaAuthenticationMapper[tags=
 <3> The full token response is available
 <4> The JWT claims are available
 <5> The state object used during OAuth authentication
-<6> An instance of api:security.authentication.AuthenticationResponse[] is returned, with the provider name, `:` and the `sub` claim as the username
+<6> An instance of api:security.authentication.AuthenticationResponse[] is returned, with the provider name, `:` and the `sub` claim as the username. A token without a subject is answered with a failure.
 
 Both mappers name the user in the form `okta:248289761001`, which the default mapper uses when several clients are configured. The ID token is validated before the mapper is called, and a token without a `sub` claim is rejected unless `micronaut.security.token.jwt.claims-validators.subject-not-null` is `false`. The property `micronaut.security.oauth2.openid.qualify-username-with-provider` does not change what your own mapper returns. Set it to `true` if you also validate tokens through the <<user-info, UserInfo endpoint>>, so that a user has the same name there.
 

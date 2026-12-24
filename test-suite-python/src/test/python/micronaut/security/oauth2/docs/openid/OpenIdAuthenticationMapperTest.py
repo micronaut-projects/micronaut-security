@@ -24,3 +24,10 @@ class OpenIdAuthenticationMapperTest:
         for mapper, provider in ((self.globalMapper, "google"), (self.oktaMapper, "okta")):
             response = Flux.from_(mapper.createAuthenticationResponse(provider, OpenIdTokenResponse(), claims, None)).blockFirst()
             assert response.getAuthentication().get().getName() == f"{provider}:248289761001"
+
+    @Test
+    def test_a_token_without_a_subject_is_a_failure(self):
+        claims = JWTOpenIdClaims(JWTClaimsSet.Builder().build())
+        for mapper, provider in ((self.globalMapper, "google"), (self.oktaMapper, "okta")):
+            response = Flux.from_(mapper.createAuthenticationResponse(provider, OpenIdTokenResponse(), claims, None)).blockFirst()
+            assert not response.isAuthenticated()
