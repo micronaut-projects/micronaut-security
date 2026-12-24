@@ -1,0 +1,76 @@
+Micronaut Security can expose the https://www.rfc-editor.org/rfc/rfc6749#section-3.1[authorization endpoint] of an OAuth 2.0 authorization server. It implements the https://www.rfc-editor.org/rfc/rfc6749#section-4.1[authorization code grant] with https://www.rfc-editor.org/rfc/rfc7636[Proof Key for Code Exchange (PKCE)] and https://www.rfc-editor.org/rfc/rfc8707[resource indicators].
+
+NOTE: This is the authorization server side. To log users in to your application with another authorization server see the <<authorization-code, authorization code flow>>.
+
+The endpoint is enabled by default, but it is only exposed if your application provides the <<authorizationEndpointBeans, beans it requires>>. To never expose it, set `micronaut.security.endpoints.oauth.authorization.enabled` to `false`. You can configure it with:
+
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.endpoint.authorization.AuthorizationControllerConfigurationProperties.adoc[]
+
+The issuer, the supported scopes and the supported PKCE code challenge methods are those of the authorization server:
+
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.metadata.OauthAuthorizationServerControllerConfigurationProperties.adoc[]
+
+PKCE is required by default and only the `S256` code challenge method is accepted. To accept authorization requests without a code challenge, set `micronaut.security.endpoints.oauth.authorization.pkce-required` to `false`. Requiring PKCE while `code-challenge-methods-supported` is empty is a configuration error. To support another code challenge method, provide a bean of type api:security.oauth2.endpoint.authorization.pkce.CodeChallengeMethod[] and add its name to `code-challenge-methods-supported`.
+
+When your token endpoint redeems an authorization code, verify the `code_verifier` of the token request with api:security.oauth2.endpoint.authorization.pkce.CodeChallengeVerifier[], passing the code challenge and the code challenge method stored with the code.
+
+[[authorizationEndpointBeans]]
+== Beans your application provides
+
+The endpoint is only exposed if your application provides beans of these types:
+
+|===
+|API |Responsibility
+
+|api:security.oauth2.client.OauthApplicationProvider[]
+|Looks up a registered application, an OAuth 2.0 client, by its client identifier.
+
+|api:security.oauth2.endpoint.authorization.server.AuthorizationCodeStore[]
+|Keeps the authorization codes issued until the token endpoint redeems them. Store a hash of the code, and use a store shared by every instance of your application.
+|===
+
+You can replace the following beans:
+
+|===
+|API |Default
+
+|api:security.oauth2.endpoint.authorization.server.AuthorizationConsentHandler[]
+|Denies every authorization request.
+
+|api:security.oauth2.endpoint.authorization.server.RedirectUriValidator[]
+|Accepts a `redirect_uri` only if it is identical to one of the redirect URLs of the application. A request without `redirect_uri` is accepted only if the application has exactly one redirect URL.
+
+|api:security.oauth2.endpoint.authorization.server.AuthorizationCodeGenerator[]
+|Generates a 256-bit random value with a cryptographically secure random number generator.
+|===
+
+== Authentication of the resource owner
+
+The endpoint requires an authenticated user. It is secured with `isAuthenticated()`, like any other route of your application, so a user who is not logged in is handled by the <<redirection, redirection configuration>>:
+
+[configuration]
+----
+micronaut:
+  security:
+    authentication: cookie
+    redirect:
+      prior-to-login: true
+      unauthorized:
+        url: /login
+----
+
+With `prior-to-login` enabled the user returns to the authorization request after logging in.
+
+== Consent
+
+Micronaut Security does not ship a consent page. The default api:security.oauth2.endpoint.authorization.server.AuthorizationConsentHandler[] denies every request, so no application gets access until you decide how users give their consent. Provide a bean of type api:security.oauth2.endpoint.authorization.server.AuthorizationConsentHandler[] which returns one of:
+
+* `AuthorizationConsent.approved(scopes)`, for example for your first-party applications or when the user already granted the scopes.
+* `AuthorizationConsent.denied()`. The client receives the `access_denied` error.
+* `AuthorizationConsent.redirect(location)` to send the user to your consent page. Once the user decides, your page stores the decision and sends the user back to the authorization endpoint with the parameters of the original request, and the handler returns `approved` or `denied`.
+
+== Responses
+
+If the client or its redirect URI cannot be verified, the endpoint responds 400 and does not redirect. Any other error is reported to the client's redirect URI with the `error`, `error_description` and `state` parameters, as described in https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1[RFC 6749 Section 4.1.2.1].
+
+If the request is valid and the user consents, the endpoint redirects to the client's redirect URI with the `code` and `state` parameters. If an issuer is configured, the `iss` parameter of https://www.rfc-editor.org/rfc/rfc9207[RFC 9207] is added to every redirect to the client.

@@ -43,6 +43,8 @@ public enum AuthorizationErrorCode implements ErrorCode {
     INVALID_SCOPE("invalid_scope", "The requested scope is invalid, unknown, or malformed."),
     SERVER_ERROR("server_error", "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. (This error code is needed because a 500 Internal Server Error HTTP status code cannot be returned to the client via an HTTP redirect.)"),
     TEMPORARILY_UNAVAILABLE("temporarily_unavailable", "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. (This error code is needed because a 503 Service Unavailable HTTP status code cannot be returned to the client via an HTTP redirect.)"),
+    // Section 2 of RFC 8707 Resource Indicators for OAuth 2.0
+    INVALID_TARGET("invalid_target", "The requested resource is invalid, missing, unknown, or malformed."),
     // Sign in with LinkedIn
     UNAUTHORIZED_SCOPE_ERROR("unauthorized_scope_error", "Scope is not authorized for your application"),
     // Sign in with LinkedIn & Apple
