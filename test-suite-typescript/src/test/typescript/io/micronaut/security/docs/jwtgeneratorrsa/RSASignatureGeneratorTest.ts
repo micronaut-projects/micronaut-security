@@ -1,4 +1,5 @@
 import { JWSAlgorithm } from "java:com.nimbusds.jose";
+import { RSASSAVerifier } from "java:com.nimbusds.jose.crypto";
 import { SignedJWT } from "java:com.nimbusds.jwt";
 import { Property, Requires } from "java:io.micronaut.context.annotation";
 import { OneObject } from "java:io.micronaut.context.typescript";
@@ -48,6 +49,9 @@ export class RSASignatureGeneratorTest {
     private signatureGeneratorConfiguration!: SignatureGeneratorConfiguration;
 
     @Inject
+    private rsaConfiguration!: RSASignatureGeneratorConfiguration;
+
+    @Inject
     private tokenGenerator!: TokenGenerator;
 
     @Test
@@ -59,5 +63,9 @@ export class RSASignatureGeneratorTest {
         const jwt = SignedJWT.parse(token.get());
         Assertions.assertEquals(JWSAlgorithm.RS256, jwt.getHeader().getAlgorithm());
         Assertions.assertEquals("sherlock", jwt.getJWTClaimsSet().getSubject());
+
+        Assertions.assertTrue(jwt.verify(new RSASSAVerifier(this.rsaConfiguration.getPublicKey())));
+        const otherKey = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic() as RSAPublicKey;
+        Assertions.assertFalse(jwt.verify(new RSASSAVerifier(otherKey)));
     }
 }
