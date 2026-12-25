@@ -1,0 +1,7 @@
+https://indieauth.spec.indieweb.org[IndieAuth] lets people sign in with their own website. The user enters the URL of their website, their _profile URL_, and the application discovers the authorization server that the website declares, sends the user there, and receives the confirmed profile URL back. IndieAuth is built on OAuth 2.0: it uses the authorization code flow with PKCE, but needs no client registration, because the client identifier is the URL of the application.
+
+The Micronaut Security IndieAuth module is an IndieAuth client. It signs users in: it redeems the authorization code at the authorization endpoint for the profile URL of the user, and requests no access token.
+
+WARNING: Anyone who owns a website can sign in with IndieAuth. An authenticated user is only someone who controls the profile URL in their authentication name. Grant roles, or refuse users, in an <<indieauthAuthenticationMapper,authentication mapper>>.
+
+The module is experimental: its API may change in a minor release.
