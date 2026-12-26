@@ -52,6 +52,7 @@ include "test-suite-utils-security"
 include "test-suite-kotlin"
 include "test-suite-python"
 include "test-suite-scala"
+include "test-suite-typescript"
 include "test-suite-aot"
 include "test-suite-aot-authserver"
 include "test-suite-serde"
@@ -76,4 +77,6 @@ micronautBuild {
     importMicronautCatalog("micronaut-views")
     importMicronautCatalog("micronaut-validation")
     importMicronautCatalog("micronaut-hibernate-validator")
+    // until Micronaut Core 5.4.0 is released
+    requiresDevelopmentVersion("micronaut-core", "claude/typescript-spike-tsc-api")
 }

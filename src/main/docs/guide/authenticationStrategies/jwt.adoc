@@ -27,6 +27,9 @@ NOTE: The `micronaut-security-processor` dependency is only required to use JSR 
 NOTE: In Scala, add `micronaut-security-processor` with the `compileOnly` scope. The Micronaut compiler plugin finds it on the compile classpath, not on an annotation processor path. Without it, `@RolesAllowed`, `@PermitAll` and `@DenyAll` have no effect.
 --
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-security-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 The following configuration properties are available to customize JWT based authentication behaviour:
 
 include::{includedir}configurationProperties/io.micronaut.security.token.jwt.config.JwtConfigurationProperties.adoc[]
