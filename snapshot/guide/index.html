@@ -1435,6 +1435,32 @@ class SensitiveEndpointRuleReplacement extends SensitiveEndpointRule {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.{Replaces, Requires}
+import io.micronaut.http.HttpRequest
+import io.micronaut.inject.ExecutableMethod
+import io.micronaut.management.endpoint.EndpointSensitivityProcessor
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.rules.{SecurityRuleResult, SensitiveEndpointRule}
+import jakarta.inject.Singleton
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Mono
+
+
+@Singleton
+@Replaces(classOf[SensitiveEndpointRule])
+class SensitiveEndpointRuleReplacement(endpointSensitivityProcessor: EndpointSensitivityProcessor)
+  extends SensitiveEndpointRule(endpointSensitivityProcessor):
+
+  override protected def checkSensitiveAuthenticated(
+    request: HttpRequest[?],
+    authentication: Authentication,
+    method: ExecutableMethod[?, ?]
+  ): Publisher[SecurityRuleResult] =
+    Mono.just(SecurityRuleResult.ALLOWED)</code></pre>
+</div>
+</div>
 </div>
 </div>
 <div class="sect1">
@@ -1741,6 +1767,22 @@ The <code>micronaut-security-processor</code> dependency is only required to use
 </td>
 </tr>
 </table>
+</div>
+<div class="openblock multi-language-text lang-scala">
+<div class="content">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+In Scala, add <code>micronaut-security-processor</code> with the <code>compileOnly</code> scope. The Micronaut compiler plugin finds it on the compile classpath, not on an annotation processor path. Without it, <code>@RolesAllowed</code>, <code>@PermitAll</code> and <code>@DenyAll</code> have no effect.
+</td>
+</tr>
+</table>
+</div>
+</div>
 </div>
 <div class="paragraph">
 <p>By default Micronaut returns HTTP Status Unauthorized (401) for any endpoint invocation. Routes must be explicitly allowed through the provided mechanisms.</p>
@@ -2461,6 +2503,34 @@ class ExampleController {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.http.MediaType
+import io.micronaut.http.annotation.{Controller, Get, Produces}
+import io.micronaut.security.annotation.Secured
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.rules.SecurityRule
+
+@Controller("/example")
+@Secured(Array(SecurityRule.IS_AUTHENTICATED)) // <b class="conum">(1)</b>
+class ExampleController:
+
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/admin")
+  @Secured(Array("ROLE_ADMIN", "ROLE_X")) // <b class="conum">(2)</b>
+  def withroles(): String = "You have ROLE_ADMIN or ROLE_X roles"
+
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/anonymous")
+  @Secured(Array(SecurityRule.IS_ANONYMOUS)) // <b class="conum">(3)</b>
+  def anonymous(): String = "You are anonymous"
+
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/authenticated") // <b class="conum">(1)</b>
+  def authenticated(authentication: Authentication): String =
+    s"${authentication.getName} is authenticated"</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -2605,6 +2675,26 @@ class ExampleController {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.http.MediaType
+import io.micronaut.http.annotation.{Controller, Get, Produces}
+import jakarta.annotation.security.{PermitAll, RolesAllowed}
+
+@Controller("/example")
+class ExampleController:
+
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/admin")
+  @RolesAllowed(Array("ROLE_ADMIN", "ROLE_X")) // <b class="conum">(1)</b>
+  def withroles(): String = "You have ROLE_ADMIN or ROLE_X roles"
+
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/anonymous")
+  @PermitAll // <b class="conum">(2)</b>
+  def anonymous(): String = "You are anonymous"</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -2715,6 +2805,18 @@ class ExampleController {
         "${principal.name} is authenticated"
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Controller("/authenticated")
+class ExampleController:
+
+  @Secured(Array("#{ user?.attributes?.get('email') == 'sherlock@micronaut.example' }"))
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/email")
+  def authenticationByEmail(principal: Principal): String =
+    s"${principal.getName} is authenticated"</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -3276,6 +3378,38 @@ class SensitiveEndpointRuleReplacement extends SensitiveEndpointRule {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.{Replaces, Requires}
+import io.micronaut.http.HttpRequest
+import io.micronaut.inject.ExecutableMethod
+import io.micronaut.management.endpoint.EndpointSensitivityProcessor
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.rules.{SecurityRuleResult, SensitiveEndpointRule}
+import io.micronaut.security.token.RolesFinder
+import jakarta.inject.Singleton
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Mono
+
+
+@Replaces(classOf[SensitiveEndpointRule])
+@Singleton
+class SensitiveEndpointRuleReplacement(
+  endpointSensitivityProcessor: EndpointSensitivityProcessor,
+  rolesFinder: RolesFinder
+) extends SensitiveEndpointRule(endpointSensitivityProcessor):
+
+  override protected def checkSensitiveAuthenticated(
+    request: HttpRequest[?],
+    authentication: Authentication,
+    method: ExecutableMethod[?, ?]
+  ): Publisher[SecurityRuleResult] =
+    if rolesFinder.hasAnyRequiredRoles(java.util.List.of("ROLE_SYSTEM"), authentication.getRoles) then
+      Mono.just(SecurityRuleResult.ALLOWED)
+    else
+      Mono.just(SecurityRuleResult.REJECTED)</code></pre>
+</div>
+</div>
 
 <h2 id="runAs"><a class="anchor" href="#runAs"></a>6.2.5 Run As Annotation</h2>
 
@@ -3355,6 +3489,23 @@ class RunAsService {
         SecurityContextHolder.securityContext.authentication
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@RunAs(
+  name = "aegon",
+  roles = Array("TARGARYEN"),
+  attributes = Array(
+    new Attribute(key = "family_name", value = "Targaryen"),
+    new Attribute(key = "given_name", value = "Aegon")
+  )
+)
+@Singleton
+class RunAsService:
+
+  def changeAuth(): Authentication =
+    SecurityContextHolder.getSecurityContext.getAuthentication</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -4321,6 +4472,24 @@ class CustomAuthenticationProvider&lt;B&gt; implements HttpRequestReactiveAuthen
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Singleton
+class CustomAuthenticationProvider[B] extends HttpRequestReactiveAuthenticationProvider[B]:
+
+  @SingleResult
+  override def authenticate(
+    requestContext: HttpRequest[B],
+    authRequest: AuthenticationRequest[String, String]
+  ): Publisher[AuthenticationResponse] =
+    val rsp =
+      if authRequest.getIdentity == "user" &amp;&amp; authRequest.getSecret == "password" then
+        AuthenticationResponse.success("user")
+      else
+        AuthenticationResponse.failure(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH)
+    Mono.create(emitter =&gt; emitter.success(rsp))</code></pre>
+</div>
+</div>
 
 <h2 id="imperativeAuthenticationProviders"><a class="anchor" href="#imperativeAuthenticationProviders"></a>10.1 Authentication Provider</h2>
 
@@ -4387,6 +4556,21 @@ class CustomAuthenticationProviderCustomAuthenticationProvider&lt;B&gt; implemen
                 : AuthenticationResponse.failure(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Singleton
+class CustomAuthenticationProvider[B] extends HttpRequestAuthenticationProvider[B]:
+
+  override def authenticate(
+    requestContext: HttpRequest[B],
+    authRequest: AuthenticationRequest[String, String]
+  ): AuthenticationResponse =
+    if authRequest.getIdentity == "user" &amp;&amp; authRequest.getSecret == "password" then
+      AuthenticationResponse.success("user")
+    else
+      AuthenticationResponse.failure(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH)</code></pre>
 </div>
 </div>
 <div class="admonitionblock important">
@@ -4512,6 +4696,12 @@ which attempts to validate them.</p>
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">HttpRequest request = HttpRequest.GET("/home").basicAuth('sherlock', 'password')</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="title">Accessing a protected resource using an Authorization request header</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">val request = HttpRequest.GET[Any]("/home").basicAuth("sherlock", "password")</code></pre>
+</div>
+</div>
 <div class="admonitionblock tip">
 <table>
 <tr>
@@ -4626,6 +4816,22 @@ The <code>micronaut-security-processor</code> dependency is only required to use
 </td>
 </tr>
 </table>
+</div>
+<div class="openblock multi-language-text lang-scala">
+<div class="content">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+In Scala, add <code>micronaut-security-processor</code> with the <code>compileOnly</code> scope. The Micronaut compiler plugin finds it on the compile classpath, not on an annotation processor path. Without it, <code>@RolesAllowed</code>, <code>@PermitAll</code> and <code>@DenyAll</code> have no effect.
+</td>
+</tr>
+</table>
+</div>
+</div>
 </div>
 <div class="paragraph">
 <p>The following sequence illustrates the authentication flow:</p>
@@ -4891,6 +5097,22 @@ The <code>micronaut-security-processor</code> dependency is only required to use
 </tr>
 </table>
 </div>
+<div class="openblock multi-language-text lang-scala">
+<div class="content">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+In Scala, add <code>micronaut-security-processor</code> with the <code>compileOnly</code> scope. The Micronaut compiler plugin finds it on the compile classpath, not on an annotation processor path. Without it, <code>@RolesAllowed</code>, <code>@PermitAll</code> and <code>@DenyAll</code> have no effect.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
 <div class="paragraph">
 <p>The following configuration properties are available to customize JWT based authentication behaviour:</p>
 </div>
@@ -5074,6 +5296,16 @@ val books: List&lt;Book&gt; = client.retrieve(HttpRequest.GET&lt;Any&gt;("/api/g
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">String accessToken = rsp.body().accessToken
 List&lt;Book&gt; books = client.retrieve(HttpRequest.GET("/api/gateway")
         .bearerAuth(accessToken), Argument.listOf(Book))</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title">Accessing a protected resource using an Authorization request header</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">val accessToken = rsp.body().getAccessToken
+val books = client.retrieve(
+  HttpRequest.GET[Any]("/api/gateway").bearerAuth(accessToken),
+  Argument.listOf(classOf[Book])
+)</code></pre>
 </div>
 </div>
 <div class="listingblock">
@@ -6644,6 +6876,22 @@ class MySignatureGeneratorConfigurationFactory {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.{Bean, Factory, Requires}
+import io.micronaut.security.token.jwt.signature.SignatureGeneratorConfiguration
+import io.micronaut.security.token.jwt.signature.rsa.{RSASignatureGenerator, RSASignatureGeneratorConfiguration}
+import jakarta.inject.Named
+
+@Factory
+class MySignatureGeneratorConfigurationFactory:
+
+  @Bean
+  @Named("generator") // <b class="conum">(1)</b>
+  def signatureGeneratorConfiguration(configuration: RSASignatureGeneratorConfiguration): SignatureGeneratorConfiguration = // <b class="conum">(2)</b>
+    RSASignatureGenerator(configuration)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -7261,6 +7509,32 @@ class RSAOAEPEncryptionConfiguration implements RSAEncryptionConfiguration {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import com.nimbusds.jose.{EncryptionMethod, JWEAlgorithm}
+import io.micronaut.context.annotation.{Requires, Value}
+import io.micronaut.security.token.jwt.encryption.rsa.RSAEncryptionConfiguration
+import jakarta.inject.{Named, Singleton}
+
+import java.security.interfaces.{RSAPrivateKey, RSAPublicKey}
+
+@Named("generator") // <b class="conum">(1)</b>
+@Singleton
+class RSAOAEPEncryptionConfiguration(@Value("${pem.path}") pemPath: String) extends RSAEncryptionConfiguration:
+
+  private val keyPair = KeyPairProvider.keyPair(pemPath)
+
+  override def getPublicKey: RSAPublicKey =
+    keyPair.map(_.getPublic.asInstanceOf[RSAPublicKey]).orNull
+
+  override def getPrivateKey: RSAPrivateKey =
+    keyPair.map(_.getPrivate.asInstanceOf[RSAPrivateKey]).orNull
+
+  override def getJweAlgorithm: JWEAlgorithm = JWEAlgorithm.RSA_OAEP_256
+
+  override def getEncryptionMethod: EncryptionMethod = EncryptionMethod.A128GCM</code></pre>
+</div>
+</div>
 <div class="ulist">
 <ul>
 <li>
@@ -7477,6 +7751,64 @@ class KeyPairProvider {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.openssl.{PEMKeyPair, PEMParser}
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
+import org.slf4j.LoggerFactory
+
+import java.io.IOException
+import java.nio.file.{Files, NoSuchFileException, Paths}
+import java.security.{KeyFactory, KeyPair, PrivateKey, Security}
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.spec.RSAPublicKeySpec
+import scala.util.Using
+
+object KeyPairProvider:
+
+  private val LOG = LoggerFactory.getLogger(KeyPairProvider.getClass)
+
+  /**
+   * @param pemPath Full path to PEM file.
+   * @return the key pair, or `None` if the PEM file cannot be read.
+   */
+  def keyPair(pemPath: String): Option[KeyPair] =
+    // Load BouncyCastle as JCA provider
+    Security.addProvider(BouncyCastleProvider())
+
+    try
+      Using.resource(PEMParser(Files.newBufferedReader(Paths.get(pemPath)))) { pemParser =&gt;
+        val converter = JcaPEMKeyConverter()
+        pemParser.readObject() match
+          // BEGIN RSA PRIVATE KEY (PKCS#1)
+          case pemKeyPair: PEMKeyPair =&gt; Some(converter.getKeyPair(pemKeyPair))
+          // BEGIN PRIVATE KEY (PKCS#8), which OpenSSL 3 and later write
+          case privateKeyInfo: PrivateKeyInfo =&gt; rsaKeyPair(converter.getPrivateKey(privateKeyInfo))
+          case _ =&gt;
+            LOG.warn("no private key found: {}", pemPath)
+            None
+      }
+    catch
+      case _: NoSuchFileException =&gt;
+        LOG.warn("file not found: {}", pemPath)
+        None
+      case e: IOException =&gt;
+        LOG.warn("cannot read the key pair: {}", e.getMessage)
+        None
+
+  // A PKCS#8 file holds only the private key, but the public key can be derived from it
+  private def rsaKeyPair(privateKey: PrivateKey): Option[KeyPair] =
+    privateKey match
+      case key: RSAPrivateCrtKey =&gt;
+        val publicKeySpec = RSAPublicKeySpec(key.getModulus, key.getPublicExponent)
+        Some(KeyPair(KeyFactory.getInstance("RSA").generatePublic(publicKeySpec), key))
+      case _ =&gt;
+        LOG.warn("not an RSA key: {}", privateKey.getAlgorithm)
+        None</code></pre>
+</div>
+</div>
 
 <h2 id="claimsGeneration"><a class="anchor" href="#claimsGeneration"></a>11.3.9 Claims Generation</h2>
 
@@ -7537,6 +7869,14 @@ class CustomClaimsAudienceProvider implements ClaimsAudienceProvider {
         AUDIENCE
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Singleton
+class CustomClaimsAudienceProvider extends ClaimsAudienceProvider:
+
+  override val audience: java.util.List[String] = java.util.List.of("https://api.example.com")</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -8910,6 +9250,31 @@ class SiteminderAuthenticationFetcher implements AuthenticationFetcher&lt;HttpRe
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="title">SiteMinder Authentication Fetcher</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.Requires
+import io.micronaut.http.HttpRequest
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.filters.AuthenticationFetcher
+import jakarta.inject.Singleton
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Mono
+
+@Singleton
+class SiteminderAuthenticationFetcher extends AuthenticationFetcher[HttpRequest[?]]:
+
+  override def fetchAuthentication(request: HttpRequest[?]): Publisher[Authentication] =
+    Mono.create { emitter =&gt;
+      Option(request.getHeaders.get(SiteminderAuthenticationFetcher.SiteminderUserHeader)).filter(_.nonEmpty) match
+        case Some(user) =&gt; emitter.success(Authentication.build(user, java.util.Set.of("ROLE_USER")))
+        case None =&gt; emitter.success()
+    }
+
+object SiteminderAuthenticationFetcher:
+  val SiteminderUserHeader = "SM_USER"</code></pre>
+</div>
+</div>
 
 <h1 id="rejection"><a class="anchor" href="#rejection"></a>12 Rejection Handling</h1>
 
@@ -9118,6 +9483,39 @@ class MyRejectionHandler extends DefaultAuthorizationExceptionHandler {
         super.handle(request, exception).header("X-Reason", "Example Header")
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.{Replaces, Requires}
+import io.micronaut.http.{HttpRequest, MutableHttpResponse}
+import io.micronaut.http.server.exceptions.response.ErrorResponseProcessor
+import io.micronaut.security.authentication.{AuthorizationException, DefaultAuthorizationExceptionHandler, WwwAuthenticateChallengeProvider}
+import io.micronaut.security.config.{RedirectConfiguration, RedirectService}
+import io.micronaut.security.errors.PriorToLoginPersistence
+import jakarta.inject.Singleton
+import org.jspecify.annotations.Nullable
+
+@Singleton
+@Replaces(classOf[DefaultAuthorizationExceptionHandler])
+class MyRejectionHandler(
+  errorResponseProcessor: ErrorResponseProcessor[?],
+  redirectConfiguration: RedirectConfiguration,
+  redirectService: RedirectService,
+  wwwAuthenticateChallengeProviders: java.util.List[WwwAuthenticateChallengeProvider[HttpRequest[?]]],
+  @Nullable priorToLoginPersistence: PriorToLoginPersistence[?, ?]
+) extends DefaultAuthorizationExceptionHandler(
+  errorResponseProcessor,
+  redirectConfiguration,
+  redirectService,
+  wwwAuthenticateChallengeProviders,
+  priorToLoginPersistence
+):
+
+  override def handle(request: HttpRequest[?], exception: AuthorizationException): MutableHttpResponse[?] =
+    // Let the DefaultAuthorizationExceptionHandler create the initial response
+    // then add a header
+    super.handle(request, exception).header("X-Reason", "Example Header")</code></pre>
 </div>
 </div>
 
@@ -10435,6 +10833,25 @@ class PublicResourceFetchMetadataRule implements HttpRequestFetchMetadataRule {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.core.order.Ordered
+import io.micronaut.http.{HttpRequest, SecFetch}
+import io.micronaut.security.fetchmetadata.{FetchMetadataRuleResult, HttpRequestFetchMetadataRule}
+import jakarta.inject.Singleton
+import org.jspecify.annotations.Nullable
+
+
+@Singleton
+class PublicResourceFetchMetadataRule extends HttpRequestFetchMetadataRule:
+
+  override def check(request: HttpRequest[?], @Nullable secFetch: SecFetch): FetchMetadataRuleResult =
+    if request.getPath == "/favicon.ico" then FetchMetadataRuleResult.ALLOWED
+    else FetchMetadataRuleResult.UNKNOWN
+
+  override def getOrder: Int = Ordered.HIGHEST_PRECEDENCE</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>A custom rule should return <a href="../api/io/micronaut/security/fetchmetadata/FetchMetadataRuleResult.html#UNKNOWN">UNKNOWN</a> when it does not apply. Rules run on the request thread, usually a Netty event loop, for every request the filter evaluates: keep them fast and never perform blocking I/O, such as a database or HTTP call, in a rule. Returning <code>ALLOWED</code> or <code>REJECTED</code> stops rule evaluation. Because <a href="../api/io/micronaut/security/fetchmetadata/FetchMetadataRule.html">FetchMetadataRule</a> implements <code>Ordered</code>, override <code>getOrder()</code> when the rule must run at a particular stage. Lower order values execute first. If you do not override <code>getOrder()</code>, the rule has order <code>0</code> and runs before every built-in rule. A rule that returns <code>REJECTED</code> at that position also applies to requests without Fetch Metadata, such as API clients. The built-in rules use the order values listed in the <a href="#fetchMetadataResourceIsolationPolicy">resource isolation policy</a> table, spaced so that a custom rule can run between two of them; the example deliberately runs before every built-in rule.</p>
 </div>
@@ -11442,6 +11859,20 @@ class UserStore {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Singleton
+class UserStore(passwordEncoder: PasswordEncoder):
+
+  private val encodedPasswords = TrieMap.empty[String, String]
+
+  def register(username: String, rawPassword: String): Unit =
+    encodedPasswords.put(username, passwordEncoder.encode(rawPassword)) // <b class="conum">(1)</b>
+
+  def findEncodedPassword(username: String): Option[String] =
+    encodedPasswords.get(username)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -11545,6 +11976,29 @@ class PasswordAuthenticationProvider&lt;B&gt; implements HttpRequestExecutorAuth
                 : AuthenticationResponse.failure(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH) // <b class="conum">(3)</b>
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Singleton
+class PasswordAuthenticationProvider[B](userStore: UserStore, passwordEncoder: PasswordEncoder)
+  extends HttpRequestExecutorAuthenticationProvider[B]:
+
+  private val unknownUserPassword = passwordEncoder.encode(UUID.randomUUID().toString) // <b class="conum">(1)</b>
+
+  override def authenticate(
+    requestContext: HttpRequest[B],
+    authRequest: AuthenticationRequest[String, String]
+  ): AuthenticationResponse =
+    val encodedPassword = userStore.findEncodedPassword(authRequest.getIdentity)
+    val matches = passwordEncoder.matches(
+      authRequest.getSecret,
+      encodedPassword.getOrElse(unknownUserPassword) // <b class="conum">(2)</b>
+    )
+    if encodedPassword.isDefined &amp;&amp; matches then
+      AuthenticationResponse.success(authRequest.getIdentity)
+    else
+      AuthenticationResponse.failure(AuthenticationFailureReason.CREDENTIALS_DO_NOT_MATCH) // <b class="conum">(3)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -12807,6 +13261,26 @@ class UserController {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.http.annotation.{Controller, Get}
+import io.micronaut.security.annotation.Secured
+import org.jspecify.annotations.Nullable
+
+import java.security.Principal
+
+
+@Controller("/user")
+class UserController:
+
+  @Secured(Array("isAnonymous()"))
+  @Get("/myinfo")
+  def myinfo(@Nullable principal: Principal): Map[String, Any] =
+    Option(principal) match
+      case Some(user) =&gt; Map("isLoggedIn" -&gt; true, "username" -&gt; user.getName)
+      case None =&gt; Map("isLoggedIn" -&gt; false)</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>If you need more detail, you can bind <a href="../api/io/micronaut/security/authentication/Authentication.html">Authentication</a> as a method parameter in a controller.</p>
 </div>
@@ -12908,6 +13382,41 @@ class UserController {
          roles: authentication.roles]
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.http.annotation.{Controller, Get}
+import io.micronaut.security.annotation.Secured
+import io.micronaut.security.authentication.Authentication
+import org.jspecify.annotations.Nullable
+
+
+@Controller("/user")
+class UserController:
+
+  @Secured(Array("isAnonymous()"))
+  @Get("/myinfo")
+  def myinfo(@Nullable authentication: Authentication): Map[String, Any] =
+    Option(authentication) match
+      case Some(user) =&gt; Map("isLoggedIn" -&gt; true, "username" -&gt; user.getName, "roles" -&gt; user.getRoles)
+      case None =&gt; Map("isLoggedIn" -&gt; false)</code></pre>
+</div>
+</div>
+<div class="openblock multi-language-text lang-scala">
+<div class="content">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+In Scala, annotate the parameter with <code>@Nullable</code>, as the examples do, if anonymous users can access the route. A parameter of type <code>Option[Authentication]</code> or <code>Option[Principal]</code> is not bound, and the request is answered with <code>400 Bad Request</code>.
+</td>
+</tr>
+</table>
+</div>
 </div>
 </div>
 
@@ -13046,6 +13555,23 @@ class AuthenticationWithEmail {
         new AuthenticationWithEmail(authentication.getName(), authentication.getAttributes().get("email")?.toString())
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">package io.micronaut.security.docs.customauthentication
+
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.serde.annotation.Serdeable
+
+@Serdeable
+case class AuthenticationWithEmail(username: String, email: Option[String])
+
+object AuthenticationWithEmail:
+
+  def of(authentication: Authentication): AuthenticationWithEmail =
+    val email = Option(authentication.getAttributes.get("email")).map(_.toString)
+    AuthenticationWithEmail(authentication.getName, email)</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -13192,6 +13718,35 @@ class AuthenticationWithEmailArgumentBinder implements TypedRequestArgumentBinde
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">package io.micronaut.security.docs.customauthentication
+
+import io.micronaut.core.`type`.Argument
+import io.micronaut.core.bind.ArgumentBinder.BindingResult
+import io.micronaut.core.convert.ArgumentConversionContext
+import io.micronaut.http.HttpRequest
+import io.micronaut.http.bind.binders.TypedRequestArgumentBinder
+import io.micronaut.security.authentication.Authentication
+import io.micronaut.security.filters.SecurityFilter
+import jakarta.inject.Singleton
+
+@Singleton
+class AuthenticationWithEmailArgumentBinder extends TypedRequestArgumentBinder[AuthenticationWithEmail]:
+
+  override val argumentType: Argument[AuthenticationWithEmail] = Argument.of(classOf[AuthenticationWithEmail])
+
+  override def bind(
+    context: ArgumentConversionContext[AuthenticationWithEmail],
+    source: HttpRequest[?]
+  ): BindingResult[AuthenticationWithEmail] =
+    if !source.getAttributes.contains(SecurityFilter.KEY) then BindingResult.unsatisfied()
+    else
+      val existing = source.getUserPrincipal(classOf[Authentication])
+      if existing.isPresent then () =&gt; existing.map(AuthenticationWithEmail.of(_))
+      else BindingResult.empty()</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>Then you can bind it in a controller method parameter:</p>
 </div>
@@ -13230,6 +13785,15 @@ class AuthenticationWithEmailArgumentBinder implements TypedRequestArgumentBinde
         String index(AuthenticationWithEmail authentication) {
             authentication.email
         }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Secured(Array(SecurityRule.IS_AUTHENTICATED))
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  @Get("/custom-authentication")
+  def index(authentication: AuthenticationWithEmail): String =
+    authentication.email.getOrElse("unknown")</code></pre>
 </div>
 </div>
 
@@ -13416,6 +13980,23 @@ class Book {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.data.annotation.{GeneratedValue, Id, MappedEntity}
+import io.micronaut.security.annotation.{CreatedBy, UpdatedBy}
+import jakarta.validation.constraints.NotBlank
+import org.jspecify.annotations.Nullable
+
+@MappedEntity // <b class="conum">(1)</b>
+case class Book(
+  @Id @GeneratedValue id: Long,
+  @NotBlank title: String,
+  @NotBlank author: String,
+  @Nullable @CreatedBy creator: String, // <b class="conum">(2)</b>
+  @Nullable @UpdatedBy editor: String   // <b class="conum">(3)</b>
+)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -13514,6 +14095,22 @@ class AuthenticationToStringConverter implements TypeConverter&lt;Authentication
         Optional.ofNullable(authentication.attributes.get("CUSTOM_ID_ATTR")).map(Object::toString) // <b class="conum">(2)</b>
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.Requires
+import io.micronaut.core.convert.{ConversionContext, TypeConverter}
+import io.micronaut.security.authentication.Authentication
+import jakarta.inject.Singleton
+
+import java.util.Optional
+
+@Singleton
+class AuthenticationToStringConverter extends TypeConverter[Authentication, String]: // <b class="conum">(1)</b>
+
+  override def convert(authentication: Authentication, targetType: Class[String], context: ConversionContext): Optional[String] =
+    Optional.ofNullable(authentication.getAttributes.get("CUSTOM_ID_ATTR")).map(_.toString) // <b class="conum">(2)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -14076,6 +14673,29 @@ class OAuthCsrfFilter implements HttpServerFilter {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.Requires
+import io.micronaut.core.async.publisher.Publishers
+import io.micronaut.http.{HttpRequest, HttpResponse, HttpStatus, MutableHttpResponse}
+import io.micronaut.http.annotation.Filter
+import io.micronaut.http.filter.{HttpServerFilter, ServerFilterChain}
+import org.reactivestreams.Publisher
+
+import scala.jdk.OptionConverters.*
+
+
+@Filter(Array("/oauth/login", "/oauth/login/*"))
+class OAuthCsrfFilter extends HttpServerFilter:
+
+  override def doFilter(request: HttpRequest[?], chain: ServerFilterChain): Publisher[MutableHttpResponse[?]] =
+    val requestParameter = request.getParameters.get("_csrf")
+    val cookieValue = request.getCookies.findCookie("_csrf").toScala.map(_.getValue)
+
+    if cookieValue.exists(_ == requestParameter) then chain.proceed(request)
+    else Publishers.just(HttpResponse.status(HttpStatus.FORBIDDEN))</code></pre>
+</div>
+</div>
 </div>
 
 <h2 id="oauth2-authorization-code"><a class="anchor" href="#oauth2-authorization-code"></a>23.3.1.1 OAuth 2.0</h2>
@@ -14385,6 +15005,17 @@ class GithubUser {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.serde.annotation.Serdeable
+import tools.jackson.databind.PropertyNamingStrategies
+import tools.jackson.databind.annotation.JsonNaming
+
+@Serdeable
+@JsonNaming(classOf[PropertyNamingStrategies.SnakeCaseStrategy])
+case class GithubUser(login: String, name: Option[String], email: Option[String])</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>Create an HTTP client to make the request:</p>
 </div>
@@ -14455,6 +15086,20 @@ interface GithubApiClient {
     @Get("/user")
     Publisher&lt;GithubUser&gt; getUser(@Header("Authorization") String authorization)
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.http.annotation.{Get, Header}
+import io.micronaut.http.client.annotation.Client
+import org.reactivestreams.Publisher
+
+@Header(name = "User-Agent", value = "Micronaut")
+@Client("https://api.github.com")
+trait GithubApiClient:
+
+  @Get("/user")
+  def getUser(@Header("Authorization") authorization: String): Publisher[GithubUser]</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -14578,6 +15223,29 @@ class GithubAuthenticationMapper implements OauthAuthenticationMapper {
             })
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.Requires
+import io.micronaut.security.authentication.AuthenticationResponse
+import io.micronaut.security.oauth2.endpoint.authorization.state.State
+import io.micronaut.security.oauth2.endpoint.token.response.{OauthAuthenticationMapper, TokenResponse}
+import jakarta.inject.{Named, Singleton}
+import org.jspecify.annotations.Nullable
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Flux
+
+@Named("github") // <b class="conum">(1)</b>
+@Singleton
+class GithubAuthenticationMapper(apiClient: GithubApiClient) extends OauthAuthenticationMapper: // <b class="conum">(2)</b>
+
+  override def createAuthenticationResponse(
+    tokenResponse: TokenResponse,
+    @Nullable state: State
+  ): Publisher[AuthenticationResponse] = // <b class="conum">(3)</b>
+    Flux.from(apiClient.getUser(s"token ${tokenResponse.getAccessToken}"))
+      .map(user =&gt; AuthenticationResponse.success(user.login, java.util.List.of("ROLE_GITHUB"))) // <b class="conum">(4)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -15268,6 +15936,34 @@ class GlobalOpenIdAuthenticationMapper implements OpenIdAuthenticationMapper {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.annotation.Replaces
+import io.micronaut.security.authentication.AuthenticationResponse
+import io.micronaut.security.oauth2.endpoint.authorization.state.State
+import io.micronaut.security.oauth2.endpoint.token.response.{DefaultOpenIdAuthenticationMapper, OpenIdAuthenticationMapper, OpenIdClaims, OpenIdTokenResponse}
+import jakarta.inject.Singleton
+import org.jspecify.annotations.Nullable
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Flux
+
+@Singleton
+@Replaces(classOf[DefaultOpenIdAuthenticationMapper])
+class GlobalOpenIdAuthenticationMapper extends OpenIdAuthenticationMapper:
+
+  override def createAuthenticationResponse(
+    providerName: String,
+    tokenResponse: OpenIdTokenResponse,
+    openIdClaims: OpenIdClaims,
+    @Nullable state: State
+  ): Publisher[AuthenticationResponse] =
+    val subject = openIdClaims.getSubject
+    if subject == null then
+      Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+    else
+      Flux.just(AuthenticationResponse.success(providerName + ":" + subject))</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>To override the user detail mapping behavior for a specific provider, register a bean with a named qualifier with a value equal to the name specified in the client configuration.</p>
 </div>
@@ -15372,6 +16068,33 @@ class OktaAuthenticationMapper implements OpenIdAuthenticationMapper {
         Flux.just(AuthenticationResponse.success("name")); // <b class="conum">(6)</b>
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.security.authentication.AuthenticationResponse
+import io.micronaut.security.oauth2.endpoint.authorization.state.State
+import io.micronaut.security.oauth2.endpoint.token.response.{OpenIdAuthenticationMapper, OpenIdClaims, OpenIdTokenResponse}
+import jakarta.inject.{Named, Singleton}
+import org.jspecify.annotations.Nullable
+import org.reactivestreams.Publisher
+import reactor.core.publisher.Flux
+
+@Singleton
+@Named("okta") // <b class="conum">(1)</b>
+class OktaAuthenticationMapper extends OpenIdAuthenticationMapper:
+
+  override def createAuthenticationResponse(
+    providerName: String, // <b class="conum">(2)</b>
+    tokenResponse: OpenIdTokenResponse, // <b class="conum">(3)</b>
+    openIdClaims: OpenIdClaims, // <b class="conum">(4)</b>
+    @Nullable state: State // <b class="conum">(5)</b>
+  ): Publisher[AuthenticationResponse] =
+    val subject = openIdClaims.getSubject
+    if subject == null then
+      Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+    else
+      Flux.just(AuthenticationResponse.success(providerName + ":" + subject)) // <b class="conum">(6)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -16348,6 +17071,11 @@ issuer = "https://accounts.google.com"</code></pre>
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">class MyClass(@Named("google") val googleClientCredentialsClient: ClientCredentialsClient)</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>or</p>
 </div>
@@ -16369,6 +17097,11 @@ issuer = "https://accounts.google.com"</code></pre>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">ClientCredentialsClient client = beanContext.getBean(ClientCredentialsClient, Qualifiers.byName("companyauthserver"))</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">val client = beanContext.getBean(classOf[ClientCredentialsClient], Qualifiers.byName("companyauthserver"))</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -16630,6 +17363,18 @@ auth-method = "client_secret_basic"</code></pre>
                 .clientSecret(clientSecret)
                 .token(tokenUrl)
                 .build())</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">val clientCredentialsClient = ClientCredentialsClient.of(
+  httpClient,
+  OauthClientConfiguration.builder().name("test")
+    .clientId(clientId)
+    .clientSecret(clientSecret)
+    .token(tokenUrl)
+    .build()
+)</code></pre>
 </div>
 </div>
 
