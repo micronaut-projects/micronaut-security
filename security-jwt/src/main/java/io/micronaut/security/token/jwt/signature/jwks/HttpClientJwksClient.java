@@ -32,6 +32,8 @@ import io.micronaut.http.client.exceptions.HttpClientException;
 import io.micronaut.http.client.exceptions.ReadTimeoutException;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.token.jwt.config.JwtConfigurationProperties;
+import io.micronaut.security.utils.EndpointUrlFailures;
+import io.micronaut.security.utils.EndpointUrlUtils;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
@@ -89,16 +91,102 @@ public class HttpClientJwksClient implements JwksClient {
     @SingleResult
     public Publisher<String> load(@Nullable String providerName, @NonNull String url) throws HttpClientException {
         return Mono.deferContextual(ctx -> Mono.from(getClient(providerName).retrieve(url))
+            // a failure which is not an HttpClientException is signalled to the caller unchanged: log what to fix when the url causes it
+            .doOnError(throwable -> !(throwable instanceof HttpClientException), throwable -> logInvalidUrlHint(throwable, providerName, url))
             .onErrorResume(HttpClientException.class, throwable -> {
-                if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
-                    if (LOG.isDebugEnabled()) {
-                        LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", url, throwable);
-                    }
-                } else if (LOG.isErrorEnabled()) {
-                    LOG.error("Exception loading JWK from " + url, throwable);
-                }
+                logClientFailure(throwable, ctx, providerName, url);
                 return Mono.empty();
             }));
+    }
+
+    /**
+     * Logs what to fix when the url causes a failure which is signalled to the caller.
+     *
+     * @param throwable The failure, which is not an {@link HttpClientException}
+     * @param providerName The provider name
+     * @param url The JWKS url
+     */
+    private void logInvalidUrlHint(Throwable throwable, @Nullable String providerName, String url) {
+        String message = invalidUrlMessage(throwable, providerName, url);
+        if (message != null && LOG.isWarnEnabled()) {
+            LOG.warn(message);
+        }
+    }
+
+    /**
+     * Logs a failure of the HTTP client, which results in an empty JWK Set.
+     *
+     * @param throwable The failure of the HTTP client
+     * @param ctx The Reactor context, which tells whether the token was already verified
+     * @param providerName The provider name
+     * @param url The JWKS url
+     */
+    private void logClientFailure(HttpClientException throwable, ContextView ctx, @Nullable String providerName, String url) {
+        if (throwable instanceof ReadTimeoutException && alreadyVerified(ctx)) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Read timeout loading JWK from {} (ignored because token already verified)", EndpointUrlUtils.sanitize(url), throwable);
+            }
+            return;
+        }
+        if (!LOG.isErrorEnabled()) {
+            return;
+        }
+        String message = invalidUrlMessage(throwable, providerName, url);
+        if (message == null) {
+            LOG.error("Exception loading JWK from " + EndpointUrlUtils.sanitize(url), throwable);
+        } else if (EndpointUrlFailures.isSafeToShow(throwable, url)) {
+            LOG.error(message, throwable);
+        } else {
+            // the message of the failure could echo a part of the url which the hint hides
+            LOG.error(message);
+        }
+    }
+
+    /**
+     * A JWKS url which is not an absolute {@code http} or {@code https} url makes the HTTP client fail with an exception
+     * which does not name the url, for example {@code NoAvailableServiceException: No available services for ID: Load
+     * balancer contains no servers}. This method describes such a failure, for the log; the failure itself is not changed.
+     * Any other failure, such as a connection failure to an absolute url, or a failure while a relative url is resolved
+     * against a named service, is not described.
+     *
+     * @param error The failure of the JWKS request
+     * @param providerName The provider name
+     * @param url The JWKS url
+     * @return A message which names the url, or {@code null} if the failure is not caused by the url
+     */
+    @Nullable
+    private String invalidUrlMessage(Throwable error, @Nullable String providerName, String url) {
+        boolean causedByUrl;
+        try {
+            causedByUrl = EndpointUrlFailures.isCausedByUrl(error, url, () -> relativeUrlResolvable(providerName));
+        } catch (RuntimeException classificationFailure) {
+            LOG.debug("Could not tell whether the JWKS request failed because of the JWKS url", classificationFailure);
+            return null;
+        }
+        if (!causedByUrl) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder("Invalid JWKS URL [").append(EndpointUrlUtils.sanitize(url)).append(']');
+        if (providerName != null) {
+            sb.append(" for provider [").append(EndpointUrlUtils.printable(providerName)).append(']');
+        }
+        sb.append(": it is not an absolute http or https URL. ").append(EndpointUrlUtils.advice(url));
+        // a value such as example.com/keys would be resolved to the path /example.com/keys of the service
+        if (providerName != null && url.startsWith("/")) {
+            sb.append(", or configure micronaut.http.services.").append(EndpointUrlUtils.printable(providerName)).append(".url if the value is meant as a relative path");
+        }
+        return sb.append('.').toString();
+    }
+
+    /**
+     * A subclass may override {@link #getClient(String)} and resolve a relative url in another way. A url without a scheme
+     * is not reported either when a service configuration or an {@link HttpClient} bean is named after the provider.
+     */
+    private boolean relativeUrlResolvable(@Nullable String providerName) {
+        return getClass() != HttpClientJwksClient.class
+            || (providerName != null
+                && (beanContext.findBean(ServiceHttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent()
+                    || beanContext.containsBean(HttpClient.class, Qualifiers.byName(providerName))));
     }
 
     private static boolean alreadyVerified(ContextView ctx) {

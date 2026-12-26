@@ -28,10 +28,14 @@ import io.micronaut.http.client.LoadBalancer;
 import io.micronaut.http.client.LoadBalancerResolver;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.security.oauth2.configuration.OauthClientConfiguration;
+import io.micronaut.security.oauth2.configuration.OpenIdClientConfiguration;
+import io.micronaut.security.oauth2.configuration.endpoints.EndpointConfiguration;
 import io.micronaut.security.oauth2.endpoint.AuthenticationMethods;
 import io.micronaut.security.oauth2.endpoint.token.request.context.TokenRequestContext;
 import io.micronaut.security.oauth2.endpoint.token.response.TokenResponse;
 import io.micronaut.security.oauth2.grants.SecureGrant;
+import io.micronaut.security.utils.EndpointUrlFailures;
+import io.micronaut.security.utils.EndpointUrlUtils;
 import io.micronaut.security.utils.NoRedirectHttpClientConfiguration;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
@@ -45,6 +49,7 @@ import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Flux;
 
 /**
  * The default implementation of {@link TokenEndpointClient}.
@@ -115,7 +120,7 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
     @Override
     public <G, R extends TokenResponse> Publisher<R> sendRequest(TokenRequestContext<G, R> requestContext) {
         if (LOG.isTraceEnabled()) {
-            LOG.trace("Sending request to token endpoint [{}]", requestContext.getEndpoint().getUrl());
+            LOG.trace("Sending request to token endpoint [{}]", EndpointUrlUtils.sanitize(requestContext.getEndpoint().getUrl()));
         }
 
         MutableHttpRequest<G> request = HttpRequest.POST(
@@ -126,8 +131,85 @@ public class DefaultTokenEndpointClient implements TokenEndpointClient  {
 
         secureRequest(request, requestContext);
 
-        return getClient(requestContext.getClientConfiguration().getName())
+        Publisher<R> response = getClient(requestContext.getClientConfiguration().getName())
                 .retrieve(request, requestContext.getResponseType(), requestContext.getErrorResponseType());
+        return Flux.from(response).onErrorResume(e -> {
+            String message;
+            try {
+                message = invalidEndpointUrl(e, requestContext);
+            } catch (RuntimeException classificationFailure) {
+                // never hide the failure of the token request
+                LOG.debug("Could not tell whether the token request failed because of the token endpoint url", classificationFailure);
+                message = null;
+            }
+            if (message == null) {
+                return Flux.error(e);
+            }
+            // the failure is the cause, unless its message could echo a part of the url which the message hides
+            Throwable cause = EndpointUrlFailures.isSafeToShow(e, requestContext.getEndpoint().getUrl()) ? e : null;
+            return Flux.error(new InvalidTokenEndpointUrlException(message, cause));
+        });
+    }
+
+    /**
+     * A token endpoint url which is not an absolute {@code http} or {@code https} url makes the HTTP client fail with an
+     * exception which does not name the url, for example {@code NoAvailableServiceException: No available services for ID:
+     * Load balancer contains no servers}. This method describes such a failure. Any other failure, such as a connection
+     * failure to an absolute url, or a failure while a relative url is resolved against a named service, is not described.
+     *
+     * @param error The failure of the token request
+     * @param requestContext The request context
+     * @return A message which names the client, the setting and the url, or {@code null} if the failure is not caused by the url
+     */
+    @Nullable
+    private String invalidEndpointUrl(Throwable error, TokenRequestContext<?, ?> requestContext) {
+        String url = requestContext.getEndpoint().getUrl();
+        OauthClientConfiguration clientConfiguration = requestContext.getClientConfiguration();
+        String clientName = clientConfiguration.getName();
+        if (!EndpointUrlFailures.isCausedByUrl(error, url, () -> beanContext == null || !resolvesRelativeUrlsAgainstNamedServices() || hasNamedService(beanContext, clientName))) {
+            return null;
+        }
+        String source = tokenUrlSource(url, clientConfiguration);
+        return EndpointUrlUtils.hasScheme(url)
+            ? EndpointUrlMessages.invalidTokenUrl(url, clientName, source)
+            : EndpointUrlMessages.relativeTokenUrl(url, clientName, source);
+    }
+
+    @NonNull
+    private static String tokenUrlSource(String url, OauthClientConfiguration clientConfiguration) {
+        if (clientConfiguration.getToken().flatMap(EndpointConfiguration::getUrl).filter(url::equals).isPresent()) {
+            return EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.TOKEN_URL);
+        }
+        if (clientConfiguration.getOpenid()
+            .flatMap(OpenIdClientConfiguration::getToken)
+            .flatMap(EndpointConfiguration::getUrl)
+            .filter(url::equals)
+            .isPresent()) {
+            return EndpointUrlMessages.setting(clientConfiguration, EndpointUrlMessages.OPENID_TOKEN_URL);
+        }
+        return EndpointUrlMessages.METADATA_TOKEN_ENDPOINT;
+    }
+
+    /**
+     * @param beanContext The bean context
+     * @param providerName The provider name
+     * @return Whether an {@link HttpClientConfiguration} bean or an {@link HttpClient} bean named after the provider exists, in
+     * which case {@link #getClient(String)} resolves a relative token endpoint url against the service of the provider
+     */
+    static boolean hasNamedService(BeanContext beanContext, String providerName) {
+        return beanContext.findBean(HttpClientConfiguration.class, Qualifiers.byName(providerName)).isPresent()
+            || beanContext.containsBean(HttpClient.class, Qualifiers.byName(providerName));
+    }
+
+    /**
+     * A client created with a caller-supplied {@link HttpClient}, or a subclass which may override {@link #getClient(String)},
+     * may resolve a relative token endpoint url in another way, for example against the base url of the supplied client.
+     *
+     * @return Whether this client resolves a relative token endpoint url only against a service named after the provider
+     */
+    boolean resolvesRelativeUrlsAgainstNamedServices() {
+        // only the constructor which creates the default client owns it, and that constructor requires a bean context
+        return ownsDefaultClient && getClass() == DefaultTokenEndpointClient.class;
     }
 
     /**

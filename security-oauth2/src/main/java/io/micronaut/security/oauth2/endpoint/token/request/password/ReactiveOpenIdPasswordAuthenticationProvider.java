@@ -84,6 +84,7 @@ public class ReactiveOpenIdPasswordAuthenticationProvider<T, I, S> implements Re
     public Publisher<AuthenticationResponse> authenticate(T requestContext, AuthenticationRequest<I, S> authenticationRequest) {
         OpenIdPasswordTokenRequestContext openIdPasswordTokenRequestContext = new OpenIdPasswordTokenRequestContext(authenticationRequest, secureEndpoint, clientConfiguration);
         return Flux.from(tokenEndpointClient.sendRequest(openIdPasswordTokenRequestContext))
+            .onErrorMap(PasswordGrantTokenRequestErrors::withoutConfigurationDetails)
             .flatMap(this::onTokenResponse, t -> ThrowableAuthenticationResponseAdapter.onTokenRequestError(t, clientConfiguration), Mono::empty);
     }
 

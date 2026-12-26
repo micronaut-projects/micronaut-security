@@ -20,6 +20,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.core.optim.StaticOptimizations;
+import io.micronaut.security.utils.EndpointUrlUtils;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.reactivestreams.Publisher;
@@ -142,7 +143,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             FetchKey key = new FetchKey(providerName, url);
             if (isBackingOff(key)) {
                 if (LOG.isDebugEnabled()) {
-                    LOG.debug("Skipping JWK Set retrieval from {} for provider {}: a previous retrieval failed less than {} ago", url, providerName, failureBackoff);
+                    LOG.debug("Skipping JWK Set retrieval from {} for provider {}: a previous retrieval failed less than {} ago", EndpointUrlUtils.sanitize(url), EndpointUrlUtils.printable(providerName), failureBackoff);
                 }
                 return Mono.empty();
             }
@@ -171,7 +172,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             .filter(jwkSet -> {
                 if (jwkSet.isEmpty()) {
                     if (LOG.isWarnEnabled()) {
-                        LOG.warn("JWK Set retrieved from {} contains no keys", url);
+                        LOG.warn("JWK Set retrieved from {} contains no keys", EndpointUrlUtils.sanitize(url));
                     }
                     return false;
                 }
@@ -180,7 +181,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             .onErrorResume(e -> {
                 // The fetcher contract is "empty on failure"
                 if (LOG.isWarnEnabled()) {
-                    LOG.warn("Failed to retrieve JWK Set from {}: {}", url, e.toString());
+                    LOG.warn("Failed to retrieve JWK Set from {}: {}", EndpointUrlUtils.sanitize(url), e.toString());
                 }
                 return Mono.empty();
             })
@@ -194,7 +195,7 @@ public class DefaultJwkSetFetcher implements JwkSetFetcher<JWKSet> {
             return JWKSet.parse(jwkSetContent);
         } catch (ParseException e) {
             if (LOG.isErrorEnabled()) {
-                LOG.error("Exception parsing JWK Set response from " + url, e);
+                LOG.error("Exception parsing JWK Set response from " + EndpointUrlUtils.sanitize(url), e);
             }
         }
         return null;
