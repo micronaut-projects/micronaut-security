@@ -1,0 +1,13 @@
+You can enable https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src#strict-dynamic[`'strict-dynamic'`] for the `script-src` directive. In supporting browsers, it propagates trust from a nonce- or hash-authorized script to scripts that it loads dynamically:
+
+[configuration]
+----
+micronaut:
+  security:
+    csp:
+      script-src:
+        nonce: true
+        strict-dynamic: true
+----
+
+The generated directive contains both the request nonce and `'strict-dynamic'`. CSP3 browsers then ignore `'self'`, `'unsafe-inline'`, host and scheme sources for scripts that the HTML parser inserts: a `script` element in the page, or one written with `document.write()`, must carry the nonce or match a hash. A script that an already trusted script creates and inserts, for example with `document.createElement('script')` and `appendChild()`, runs without a nonce, so a trusted script can load its dependencies dynamically. Adding `strict-dynamic` to a policy that allows scripts with `self` therefore blocks every parser-inserted script without a nonce, such as `<script src="/app.js">`. Without a nonce or hash, `'strict-dynamic'` blocks every script, and the module logs a warning at startup.
