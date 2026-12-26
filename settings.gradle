@@ -10,7 +10,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.micronaut.build.shared.settings") version "8.3.0"
+    id("io.micronaut.build.shared.settings") version "8.4.0"
 }
 
 rootProject.name = 'security-parent'
@@ -51,6 +51,7 @@ include "test-suite-utils"
 include "test-suite-utils-security"
 include "test-suite-kotlin"
 include "test-suite-python"
+include "test-suite-scala"
 include "test-suite-aot"
 include "test-suite-aot-authserver"
 include "test-suite-serde"
