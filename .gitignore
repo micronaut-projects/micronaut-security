@@ -51,6 +51,7 @@ CLAUDE.local.md
 # Python bytecode
 __pycache__/
 *.pyc
+.codex
 
 # Micronaut modules built from source with requiresDevelopmentVersion
 /checkouts/

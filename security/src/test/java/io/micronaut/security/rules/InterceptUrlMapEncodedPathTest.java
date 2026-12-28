@@ -118,9 +118,8 @@ class InterceptUrlMapEncodedPathTest {
      * Security must not reject the authorized request to a path whose path variable holds an encoded slash: the answer
      * is 404, not 403. The 404 does not show which entry matched, because the permissive {@code /**} entry would admit
      * the request too; {@link #protectedPatternsRejectEncodedSlashes(String)} proves the match. The 404 itself comes
-     * from the router, which since Micronaut Core 5.3.3 does not bind a value that decodes to a slash to a
-     * single-segment path variable. If the router serves these paths again, expect the controller's response here
-     * instead.
+     * from the router, which does not bind a value that decodes to a slash to a single-segment path variable since
+     * Micronaut Core 5.2.23, except in 5.3.0 to 5.3.2.
      *
      * @param path A path whose path variable holds an encoded slash
      */
