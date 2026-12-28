@@ -10,20 +10,10 @@ pluginManagement {
 }
 
 plugins {
-    id("io.micronaut.build.shared.settings") version "8.2.10"
+    id("io.micronaut.build.shared.settings") version "8.4.0"
 }
 
 rootProject.name = 'security-parent'
-
-dependencyResolutionManagement {
-    repositories {
-        maven {
-            name = providers.gradleProperty('mavenCentralMirrorName').get()
-            url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
-        }
-        mavenCentral()
-    }
-}
 
 include "security-bom"
 include "security"
@@ -61,12 +51,14 @@ include "test-suite-utils"
 include "test-suite-utils-security"
 include "test-suite-kotlin"
 include "test-suite-python"
+include "test-suite-scala"
 include "test-suite-aot"
 include "test-suite-aot-authserver"
 include "test-suite-serde"
 include "test-suite-ldap"
 include "test-suite-jackson-databind-bean-introspection-module-false"
 include "test-suite-hibernate-validator"
+include "test-suite-dev-reload"
 include "test-suite-coverage"
 enableFeaturePreview 'TYPESAFE_PROJECT_ACCESSORS'
 
