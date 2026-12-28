@@ -15,7 +15,6 @@
  */
 package io.micronaut.security.oauth2.endpoint.token.response;
 
-import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.annotation.Introspected;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -29,8 +28,9 @@ import tools.jackson.databind.annotation.JsonNaming;
  *
  * <p>The error description is free text written by the provider. Log the error code, not the whole record.</p>
  *
- * <p>Internal: it only serves {@link ThrowableAuthenticationResponseAdapter} to read the error code of a rejected
- * password grant. {@link TokenErrorResponse} remains the public representation of a token error response.</p>
+ * <p>A token endpoint answers with it through
+ * {@link io.micronaut.security.oauth2.endpoint.token.TokenErrorResponseException}, and
+ * {@link ThrowableAuthenticationResponseAdapter} reads it to get the error code of a rejected password grant.</p>
  *
  * @param error The error code
  * @param errorDescription The error description
@@ -40,7 +40,6 @@ import tools.jackson.databind.annotation.JsonNaming;
  * @author Sergio del Amo
  * @since 5.5.2
  */
-@Internal
 @Introspected
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record GenericTokenErrorResponse(@NonNull String error,

@@ -21,6 +21,7 @@ package io.micronaut.security.endpoints;
  * @author Sergio del Amo
  * @since 1.0
  */
+@Deprecated(forRemoval = true)
 public interface OauthControllerConfiguration extends ControllerConfiguration {
 
     /**
