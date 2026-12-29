@@ -1,0 +1,147 @@
+An authorization server which supports the https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03[OAuth Client ID Metadata Document] draft accepts a URL as the `client_id`, and fetches the client metadata published at that URL instead of requiring the client to be registered first. Micronaut Security provides the model of such a document and HTTP clients which fetch and validate it.
+
+NOTE: These APIs are experimental and may change in future releases. They follow draft 03 of the specification.
+
+This is discovery only. The rest of the specification is the authorization server's job: validating the redirect URIs, intersecting the grant and response types with those it supports, enforcing the selected client authentication method, and advertising `client_id_metadata_document_supported` in its metadata.
+
+== The model
+
+api:security.oauth2.client.metadata.ClientMetadata[] is a record of the client metadata of https://www.rfc-editor.org/rfc/rfc7591#section-2[RFC 7591, Section 2], plus `client_id`, `software_statement` and the OpenID Connect authentication method and signing algorithm properties. Every component is optional. The record and its builder can also be used to publish the document of your own client:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientMetadataDocsTest[tags="builder",languages="java"]
+
+- Serialization omits fields set to `null` and preserves empty arrays. For example, RFC 7591 defines a default of `["authorization_code"]` for an omitted `grant_types`. An explicit empty list is published as `[]`.
+- `tokenEndpointAuthMethodsSupported()` returns the client authentication methods the client supports. When a document has neither it nor `tokenEndpointAuthMethod()`, the method is `none`: the `client_secret_basic` default of RFC 7591 does not apply to client metadata documents.
+- `tokenEndpointAuthSigningAlgValuesSupported()` lists the algorithms the client supports for signing client authentication JWTs. When the client also declares `tokenEndpointAuthSigningAlg()`, that algorithm must appear in the list. The authorization server enforces the selected algorithm when verifying the JWT. See https://openid.net/specs/openid-connect-rp-metadata-choices-1_0.html#section-2[OpenID Connect RP Metadata Choices, Section 2].
+- `softwareStatement()` returns the `software_statement` exactly as it appears in the document. It is neither verified nor decoded: verify its signature and issuer before you trust it, and apply the restrictions of the draft, such as no shared secret, to its claims.
+- Properties the record does not model are ignored when a document is read, whatever `micronaut.serde.deserialization.ignore-unknown` is set to: extension properties, and the language-tagged values of https://www.rfc-editor.org/rfc/rfc7591#section-2.2[RFC 7591, Section 2.2], such as `client_name#fr`, which are dropped. `clientName()` and the other human-readable components return the values without a language tag.
+
+== Fetching a document
+
+Inject api:security.oauth2.client.metadata.ReactiveClientMetadataHttpClient[] and pass it the client identifier:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientRegistration[tags="imports,clazz",languages="java"]
+
+<1> Inject the reactive client.
+<2> The publisher emits the metadata, whose `clientId()` is equal to the client identifier, or signals an error. It never completes without emitting.
+<3> Signal `invalid_client`, without the details of the exception. `OauthErrorResponseException` is answered by the `OauthErrorResponseExceptionHandler` of Micronaut Security with a 400 response and an OAuth 2.0 error body.
+
+The endpoint which receives the client identifier returns the publisher, so that the exception handler produces the error response:
+
+snippet::io.micronaut.security.docs.clientmetadata.ClientController[tags="imports,clazz",languages="java"]
+
+<1> An unusable client metadata document is answered with `{"error":"invalid_client"}` and the status 400. At the authorization endpoint, the draft asks you not to redirect to the client in that case, and to inform the user instead.
+
+api:security.oauth2.client.metadata.ClientMetadataHttpClient[] is the blocking counterpart:
+
+snippet::io.micronaut.security.docs.clientmetadata.BlockingClientRegistration[tags="imports,clazz",languages="java"]
+
+<1> The call blocks until the document is fetched and validated.
+
+WARNING: Do not call the blocking client on a Netty event loop thread: it fails with an `IllegalStateException`, without fetching the document. Call it from a blocking thread, for example in a controller annotated with `@ExecuteOn(TaskExecutors.BLOCKING)`, or use the reactive client.
+
+If you cache metadata, use `clientMetadataResponse(clientId)` on either client. A single fetch gives you an api:security.oauth2.client.metadata.ClientMetadataResponse[] with the validated document in `metadata()` and an immutable list of the response's `Cache-Control` field values in `cacheControl()`. The list is empty when the header is absent. Each value may contain several directives. A replacement client that implements only `clientMetadata` also returns an empty list.
+
+Use the raw `Age` and `Date` headers from `age()` and `date()` with the request and response times to https://www.rfc-editor.org/rfc/rfc9111.html#section-4.2.3[calculate the current age]. Each accessor returns `null` when its header is unavailable. For example, a response with `max-age=60` and `Age: 55` has at most five seconds of freshness left.
+
+The clients do not cache documents. Apply the directives in your cache, including `no-store` and `max-age`, and set an upper bound on the cache lifetime. Never cache failed responses or invalid documents. See https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2[Section 6.2 of the draft].
+
+== Errors
+
+Both clients signal an api:security.oauth2.client.metadata.InvalidClientMetadataException[] when the document cannot be used. `getReason()` says why:
+
+[cols="1,3"]
+|===
+|Reason |Description
+
+|`INVALID_CLIENT_ID_URL` |The client identifier is not a valid client metadata document URL. A client identifier with the path `/` is rejected unless `allow-root-path` is enabled, described under Configuration below.
+|`REDIRECT` |The client identifier URL responded with a redirect, which is not followed.
+|`UNREACHABLE` |The document cannot be fetched: the host does not exist, has an address which is not allowed, cannot be connected to, the request timed out, or too many requests are in flight. These are not told apart.
+|`UNEXPECTED_STATUS` |The response has a status which is neither 200 nor a redirect.
+|`TOO_LARGE` |The document is too large.
+|`UNSUPPORTED_CONTENT_TYPE` |The response does not have exactly one content type, or it is neither `application/json` nor `application/*+json`.
+|`NO_DOCUMENT` |No document was returned.
+|`UNREADABLE_DOCUMENT` |The document is not a single JSON object with only whitespace around it, or a property does not have the type it is defined with. A byte order mark, a second value and extensions of JSON, such as comments and trailing commas, are rejected, also if the JSON mapper of your application accepts them.
+|`MISSING_CLIENT_ID` |The document has no `client_id`.
+|`CLIENT_ID_MISMATCH` |The `client_id` of the document is not exactly equal to the URL it was fetched from.
+|`SHARED_SECRET` |The document contains a shared secret, a symmetric key, or an authentication method based on a shared secret.
+|`PRIVATE_KEY` |A key of `jwks` contains private key material.
+|`CONFLICTING_KEY_SOURCES` |The document has both `jwks` and `jwks_uri`, even if one is `null`.
+|`INCONSISTENT_AUTH_METHODS` |The `token_endpoint_auth_method` is not one of the `token_endpoint_auth_methods_supported`.
+|`NONE_SIGNING_ALG` |The client selected or advertised `none` as a signing algorithm.
+|`INCONSISTENT_SIGNING_ALGS` |The list of supported signing algorithms omits the selected algorithm.
+|===
+
+`getStatus()` returns the HTTP status for `UNEXPECTED_STATUS` and `REDIRECT`. The draft asks you not to discard metadata you cached on a transient failure; a status such as 503 or 429 is one you can positively identify:
+
+snippet::io.micronaut.security.docs.clientmetadata.TransientFailures[tags="clazz",languages="java"]
+
+<1> `null` unless the reason is a status.
+<2> Only these statuses. `UNREACHABLE` is not treated as transient: it also covers a host whose addresses the address policy rejects, and is deliberately not split, so that the reason does not tell an unauthenticated user which internal hosts exist. Treat it as transient only if you can tell, for example from your own logs or monitoring, that the host is public and was temporarily unreachable.
+
+`getDocumentClientId()` returns the `client_id` of the document for `CLIENT_ID_MISMATCH`. It is untrusted input.
+
+WARNING: The client identifier usually comes from an unauthenticated request. Do not echo the reason, the message, the status or the cause of the exception to the user: they tell the user what your server found at a URL the user chose. The message never contains the client identifier or values of the document, so it is safe to log; the cause may contain text chosen by the remote host.
+
+== What the default client enforces
+
+The default implementation requires the Netty HTTP client (`micronaut-http-client`) and enforces:
+
+- *The URL*: an absolute `https` URL with a host and a path other than `/` (or `/` with `allow-root-path`, see below), the default port, no user information, fragment, query, or `.` and `..` path segments, and at most 512 characters.
+- *Server-side request forgery*: no address of the host may be loopback, private, link-local, shared, multicast, reserved, or another special-use address of RFC 6890, NAT64 addresses included. The connection is made to the address that was checked, so a second DNS answer cannot replace it, and TLS still verifies the host name. No HTTP proxy is used; the client cannot be created if the default HTTP client configuration has one.
+- *The request* uses a fresh HTTP/1.1 connection for each fetch, even when the default HTTP client pools connections. The client sends only a `GET` for the client identifier, without a body, with just the `Host`, `Accept` and `Connection` headers. It never follows redirects. TLS uses the trusted certificates of the JDK and presents no client certificate, regardless of the default client's TLS settings.
+- *Limits*: the document is at most 64 KiB, a fetch takes at most 5 seconds including the DNS lookup, at most 64 fetches are in flight, and DNS lookups run on 16 threads of their own.
+- *The document*: status 200, one JSON content type, the `client_id` equal to the URL, the JSON types of the known properties, an inline `jwks` which is a JWK Set, no shared secret or private key material, not both `jwks` and `jwks_uri`, and a `token_endpoint_auth_method` which is one of the `token_endpoint_auth_methods_supported`.
+
+NOTE: Client filters of your application, such as token propagation, still run for these requests, but what is sent is checked after they ran. The headers they add are removed, and their changes to the URL of the request are undone. If a filter replaces the request by another request, it is not sent, a warning is logged, and the reason is `UNREACHABLE`. This covers the requests of this client only: a filter which sends a request of its own with another HTTP client, or answers instead of the host, is not covered. Neither is a `NettyClientCustomizer` of your application, which can change how the connections are made and what is written to them. Scope the filters which are not meant for these requests to their services with a service id (`@ClientFilter(serviceId = ...)`): these requests have none. A path pattern does not exclude them, as the path of a client identifier is chosen by an unauthenticated user too.
+
+It leaves to you:
+
+- caching the document, as the draft allows, and rate limiting the fetches;
+- restricting the hosts, for example to a list of allowed domains;
+- verifying the `software_statement`, and the contents of the document at `jwks_uri`;
+- the end-to-end rules of the authorization server listed at the top of this page.
+
+== Configuration
+
+The default client can be relaxed for tests and local development with `allow-http`, `allow-custom-ports` and `allow-loopback`, and for IndieAuth client identifiers with `allow-root-path`:
+
+// The generated table names the configuration properties class, which is package-private and has no API page:
+// keep its anchor (lines 1 to 3) and its table (from line 5), and give it a caption which names the published interface.
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[lines=1..3]
+.Configuration Properties for api:security.oauth2.client.metadata.ClientMetadataHttpClientConfiguration[]
+include::{includedir}configurationProperties/io.micronaut.security.oauth2.client.metadata.ClientMetadataHttpClientConfigurationProperties.adoc[lines=5..-1]
+
+WARNING: Do not enable `allow-http`, `allow-custom-ports` or `allow-loopback` in production: each relaxes a protection against server-side request forgery. A warning is logged when one is enabled. As the draft allows a loopback address only when the authorization server runs on it, `allow-loopback` allows only the addresses every listener of the running Netty HTTP server is actually bound to, and only when all of them are loopback addresses, for example with `micronaut.server.host: 127.0.0.1`. It allows nothing before the server starts, with a listener on the wildcard address or another address, or without `micronaut-http-server-netty`.
+
+NOTE: `allow-root-path` deviates from https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3[Section 3 of draft 03], which requires a path component other than `/`, for interoperability with https://indieauth.spec.indieweb.org/#client-identifier[IndieAuth], whose client identifiers are often the home page of the application. It relaxes no protection against server-side request forgery, may be enabled in production, and logs no warning. With it, the home page of any host can be requested: restrict the hosts or limit the rate of fetches, as described above.
+
+With `allow-root-path` enabled:
+
+- `https://app.example.com/` is fetched. The `client_id` of the document must be exactly `https://app.example.com/`.
+- `https://app.example.com`, with an empty path, is still rejected. IndieAuth treats it as `https://app.example.com/`: normalize the client identifier before you call the client, and use the normalized identifier from then on, for example to store and compare it (see below). Normalizing is itself outside Section 3 of the draft, which says that the authorization server "MUST NOT normalize Client Identifier URLs when performing comparison": it is the canonicalization of IndieAuth, Section 3.4. Apply it at every endpoint which receives a `client_id`, such as the authorization and token endpoints, before any lookup or comparison.
+- The response must still be a JSON client metadata document: the request accepts `application/json` only.
+- The client applies the rules of the draft only. IndieAuth also requires a host name which is a domain name, and not an IP address other than `127.0.0.1` and `[::1]` (Section 3.3), and a `client_uri` which is a prefix of the `client_id` (Section 4.2.1): check them yourself if you need them.
+- A home page which serves HTML instead of the document is rejected as `UNSUPPORTED_CONTENT_TYPE`, or as `TOO_LARGE` when the page is larger than 64 KiB: the body is read up to that size before its content type is checked. Each authorization request of such a client fetches its home page again. Section 6.2 of the draft does not allow caching the failure, but allows limiting the rate of fetches of a client identifier.
+- IndieAuth also allows the `http` scheme, a port and a query. A client identifier with a query stays rejected, and `http` or a port other than the default one are only fetched with `allow-http` or `allow-custom-ports`, which relax protections against server-side request forgery and must not be enabled in production.
+
+Append the `/` only to an absolute `https` or `http` URL with a host and an empty path, and not when it has a query or a fragment, which is rejected anyway:
+
+snippet::io.micronaut.security.docs.clientmetadata.IndieAuthClientIds[tags="imports,clazz",languages="java"]
+
+<1> A missing client identifier is left to the client, which rejects it.
+<2> Only an absolute `https` or `http` URL with a host, without user information or an empty port (`https://app.example.com:`), which stay rejected, can be an IndieAuth client identifier.
+<3> The path is empty, as in `https://app.example.com`, with no query or fragment, in which appending would put the `/`. A client identifier with a path, such as `https://app.example.com/client.json`, is left as it is.
+<4> Anything else is left as it is, for the client to accept or reject. The result is a client identifier only once the client has accepted it: store or compare it only then.
+
+== Replacing the default implementation
+
+Provide a bean which replaces api:security.oauth2.client.metadata.ReactiveClientMetadataHttpClient[], for example to answer from pre-registered documents. The blocking client delegates to it:
+
+snippet::io.micronaut.security.docs.clientmetadata.PreRegisteredClientMetadataHttpClient[tags="imports,clazz",languages="java"]
+
+<1> Replace the default reactive client.
+<2> Documents registered in advance, built with the builder.
+<3> Signal an api:security.oauth2.client.metadata.InvalidClientMetadataException[] for an unknown client, as the default implementation does.
+
+A replacement does not get the checks of the default implementation.
