@@ -27,7 +27,7 @@ graalvm-native-buildtools = "1.1.21"
 micronaut-errorprone-no-reflection = "1.0.3" # https://github.com/micronaut-projects/errorprone-no-reflection/releases
 jsonassert = "1.5.3"
 commons-codec = "1.23.0"
-micronaut-scala = "1.0.0-M5"
+micronaut-scala = "1.0.0-M6"
 # The compiler plugin of Micronaut Scala is published once per Scala version, so this must be a version it supports
 scala = "3.10.1"
 
