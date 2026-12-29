@@ -15,7 +15,10 @@
  */
 package io.micronaut.security.oauth2.grants;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.HashMap;
+import java.util.Map;
 
 /**
  * An implementation of {@link HashMap} that also implements {@link SecureGrant}.
@@ -23,7 +26,7 @@ import java.util.HashMap;
  * @author James Kleeh
  * @since 1.2.0
  */
-public class SecureGrantMap extends HashMap<String, String> implements SecureGrant {
+public class SecureGrantMap extends HashMap<String, String> implements SecureGrant, AsMap {
 
     /**
      * @param initialCapacity The initial capacity
@@ -39,6 +42,15 @@ public class SecureGrantMap extends HashMap<String, String> implements SecureGra
         super();
     }
 
+    /**
+     * @return This grant's form parameters
+     * @since 5.6.0
+     */
+    @Override
+    public Map<String, String> toMap() {
+        return this;
+    }
+
     @Override
     public void setClientId(String clientId) {
         put(KEY_CLIENT_ID, clientId);
@@ -47,5 +59,23 @@ public class SecureGrantMap extends HashMap<String, String> implements SecureGra
     @Override
     public void setClientSecret(String clientSecret) {
         put(KEY_CLIENT_SECRET, clientSecret);
+    }
+
+    @Override
+    public void setClientAssertion(@Nullable String clientAssertion) {
+        putOrRemove(KEY_CLIENT_ASSERTION, clientAssertion);
+    }
+
+    @Override
+    public void setClientAssertionType(@Nullable String clientAssertionType) {
+        putOrRemove(KEY_CLIENT_ASSERTION_TYPE, clientAssertionType);
+    }
+
+    private void putOrRemove(String key, @Nullable String value) {
+        if (value == null) {
+            remove(key);
+        } else {
+            put(key, value);
+        }
     }
 }
