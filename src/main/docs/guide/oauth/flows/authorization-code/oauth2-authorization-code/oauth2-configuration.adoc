@@ -33,6 +33,8 @@ micronaut:
 - Additionally, the `token` endpoint URL and authentication method
 - `auth-method` is one of api:security.oauth2.endpoint.AuthenticationMethod[]. Choose the one your provider requires.
 
+NOTE: The `authorization` and `token` urls should be absolute and start with `https://`. Use `http://` only for local development: over plain HTTP the client secret, the authorization code and the tokens are sent unencrypted. Micronaut Security logs a warning at startup for a url which is not an absolute `http` or `https` url; see <<providerHttpClient, HTTP Clients for the Provider>> for relative token urls and for when no warning is logged.
+
 Authentication methods are not clearly defined in link:https://tools.ietf.org/html/rfc6749#section-3.2.1[RFC 6749], however most OAuth 2.0 providers either accept `client-secret-basic` (basic authentication with id and secret), or `client-secret-post` (client id and secret are sent in the request body).
 
 TIP: To disable a specific client for any given environment, set `enabled: false` within the client configuration.
