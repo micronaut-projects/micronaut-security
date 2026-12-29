@@ -27,7 +27,11 @@ class GlobalOpenIdAuthenticationMapper implements OpenIdAuthenticationMapper {
     @Override
     @NonNull
     Publisher<AuthenticationResponse> createAuthenticationResponse(String providerName, OpenIdTokenResponse tokenResponse, OpenIdClaims openIdClaims, @Nullable State state) {
-        return Flux.just(AuthenticationResponse.success("name"));
+        String subject = openIdClaims.subject
+        if (subject == null) {
+            return Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+        }
+        return Flux.just(AuthenticationResponse.success(providerName + ":" + subject))
     }
 }
 //end::clazz[]

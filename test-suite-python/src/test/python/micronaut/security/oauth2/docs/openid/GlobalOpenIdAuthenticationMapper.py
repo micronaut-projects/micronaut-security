@@ -16,5 +16,8 @@ from reactor.core.publisher import Flux
 class GlobalOpenIdAuthenticationMapper(OpenIdAuthenticationMapper):
 
     def createAuthenticationResponse(self, providerName: str, tokenResponse: OpenIdTokenResponse, openIdClaims: OpenIdClaims, state: State | None) -> Publisher[AuthenticationResponse]:
-        return Flux.just(AuthenticationResponse.success("name"))
+        subject = openIdClaims.getSubject()
+        if subject is None:
+            return Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+        return Flux.just(AuthenticationResponse.success(f"{providerName}:{subject}"))
 # end::clazz[]

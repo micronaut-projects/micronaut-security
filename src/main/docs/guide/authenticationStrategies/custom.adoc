@@ -3,3 +3,11 @@ All authentication strategies implement the api:security.filters.AuthenticationF
 For example, if you use a product like https://www.broadcom.com/products/cyber-security/identity/siteminder[SiteMinder] that handles authentication for you, you can trust that users access your application are authenticated, and you can access their username via the `SM_USER` request header and build an `Authentication` from that:
 
 snippet::io.micronaut.security.docs.siteminder.SiteminderAuthenticationFetcher[tags="clazz",title="SiteMinder Authentication Fetcher"]
+
+[WARNING]
+====
+This fetcher takes the username from the `SM_USER` header as it is. Use it only if both of these conditions are met:
+
+- Every request passes through the SiteMinder agent. Block direct access to the application, for example on the network.
+- The agent removes any `SM_USER` header that the client sent before it sets its own.
+====

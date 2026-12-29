@@ -18,7 +18,9 @@ import reactor.core.publisher.Flux
 class GlobalOpenIdAuthenticationMapper : OpenIdAuthenticationMapper {
 
     override fun createAuthenticationResponse(providerName: String, tokenResponse: OpenIdTokenResponse, openIdClaims: OpenIdClaims, state: State?): Publisher<AuthenticationResponse> {
-        return Flux.just(AuthenticationResponse.success("name"));
+        val subject: String = openIdClaims.subject
+            ?: return Flux.just(AuthenticationResponse.failure("The ID token has no subject"))
+        return Flux.just(AuthenticationResponse.success("$providerName:$subject"))
     }
 }
 //end::clazz[]
