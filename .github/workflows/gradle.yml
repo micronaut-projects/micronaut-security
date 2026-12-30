@@ -75,7 +75,7 @@ jobs:
           fetch-depth: 0
 
       - name: "🔧 Setup GraalVM CE"
-        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
+        uses: graalvm/setup-graalvm@60e76998d25690099182b796e99b8804da582d90 # v1
         with:
           distribution: 'graalvm'
           java-version: ${{ matrix.java }}
@@ -83,7 +83,7 @@ jobs:
           native-image-job-reports: true
 
       - name: "🔧 Setup Gradle"
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           # Exchanged for a short-lived token that the following steps receive as DEVELOCITY_ACCESS_KEY and
           # GRADLE_ENTERPRISE_ACCESS_KEY, so the long-lived key never reaches the build. Pushes use the writer key.
@@ -169,12 +169,17 @@ jobs:
     if: needs.build.outputs.sonar != 'failure'
     uses: ./.github/workflows/python.yml
     secrets: inherit
+  typescript:
+    needs: build
+    if: needs.build.outputs.sonar != 'failure'
+    uses: ./.github/workflows/typescript-ci.yml
+    secrets: inherit
   # The one check that branch rulesets require (see rulesets.json in the template repo), so that changing the JDK
   # matrix or adding a job never breaks them. It fails when any job above failed or was cancelled. A failing Sonar
-  # quality gate still skips the native and Python tests without failing this check.
+  # quality gate still skips the native, Python and TypeScript tests without failing this check.
   ci-passed:
     name: "Java CI passed"
-    needs: [build, native, python]
+    needs: [build, native, python, typescript]
     # Skipped wherever the build job is (drafts, the middle of a stack), so those take no runner: a skipped check
     # counts as passed, and the pull request builds for real once it is ready or at the bottom of its stack.
     if: >-
