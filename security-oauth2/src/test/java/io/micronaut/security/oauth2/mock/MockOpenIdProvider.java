@@ -75,7 +75,16 @@ public final class MockOpenIdProvider implements AutoCloseable {
      * @return A serialized JWT signed with the provider's key
      */
     public String signedJwt(Consumer<JWTClaimsSet.Builder> customizer) {
-        return signedJwt(KEY, customizer);
+        return signedJwt(KEY, JWSAlgorithm.RS256, customizer);
+    }
+
+    /**
+     * @param algorithm The RSA signature algorithm to sign with, which need not be one the provider metadata advertises
+     * @param customizer Customizes the claims
+     * @return A serialized JWT signed with the provider's key
+     */
+    public String signedJwt(JWSAlgorithm algorithm, Consumer<JWTClaimsSet.Builder> customizer) {
+        return signedJwt(KEY, algorithm, customizer);
     }
 
     /**
@@ -83,17 +92,17 @@ public final class MockOpenIdProvider implements AutoCloseable {
      * @return A serialized JWT issued by this provider but signed with a key the provider does not publish
      */
     public String signedJwtWithUnknownKey(Consumer<JWTClaimsSet.Builder> customizer) {
-        return signedJwt(generateKey("unknown"), customizer);
+        return signedJwt(generateKey("unknown"), JWSAlgorithm.RS256, customizer);
     }
 
-    private String signedJwt(RSAKey key, Consumer<JWTClaimsSet.Builder> customizer) {
+    private String signedJwt(RSAKey key, JWSAlgorithm algorithm, Consumer<JWTClaimsSet.Builder> customizer) {
         Instant now = Instant.now();
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
             .issuer(getIssuer())
             .issueTime(Date.from(now))
             .expirationTime(Date.from(now.plusSeconds(3600)));
         customizer.accept(builder);
-        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), builder.build());
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(algorithm).keyID(key.getKeyID()).build(), builder.build());
         try {
             jwt.sign(new RSASSASigner(key));
         } catch (JOSEException e) {

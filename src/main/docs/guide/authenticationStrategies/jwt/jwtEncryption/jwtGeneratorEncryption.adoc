@@ -4,17 +4,24 @@ Setup a link:{api}/io/micronaut/security/token/jwt/signature/secret/SecretSignat
 ----
 include::{testssecurityjwt}/signandencrypt/SignSecretEncryptRSASpec.groovy[indent=0, tag=yamlconfig]
 pem:
-  path: /home/user/rsa-2048bit-key-pair.pem #<2>
+  path: /home/user/rsa-3072bit-key-pair.pem #<2>
 ----
 
 - Name the Signature configuration `generator` to make it participate in JWT token generation.
 - `pem.path` specifies the location of PEM file
 
-Generate a 2048-bit RSA private + public key pair:
+Generate an RSA private + public key pair of at least 3072 bits in the PKCS#1 format that the `KeyPairProvider` below reads. With OpenSSL 3, which writes PKCS#8 by default, pass `-traditional`:
 
 [source, bash]
 ----
-openssl genrsa -out rsa-2048bit-key-pair.pem 2048
+openssl genrsa -traditional -out rsa-3072bit-key-pair.pem 3072
+----
+
+OpenSSL 1.1 and LibreSSL, the default `openssl` on macOS, do not know `-traditional` and already write PKCS#1:
+
+[source, bash]
+----
+openssl genrsa -out rsa-3072bit-key-pair.pem 3072
 ----
 
 snippet::io.micronaut.security.docs.jwtencryption.RSAOAEPEncryptionConfiguration[tags="clazz"]

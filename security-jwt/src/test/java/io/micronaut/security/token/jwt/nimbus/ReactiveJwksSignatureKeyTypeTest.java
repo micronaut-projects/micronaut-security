@@ -15,6 +15,7 @@
  */
 package io.micronaut.security.token.jwt.nimbus;
 
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -152,7 +153,7 @@ class ReactiveJwksSignatureKeyTypeTest {
         JwksSignatureConfigurationProperties configuration = new JwksSignatureConfigurationProperties("test");
         configuration.setUrl("http://localhost:8081/keys");
         configuration.setKeyType(keyType);
-        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(), new StaticJwkSetFetcher());
+        return new ReactiveJwksSignature(configuration, new DefaultJwkValidator(new SignatureValidationConfigurationProperties()), new StaticJwkSetFetcher(), new SignatureValidationConfigurationProperties());
     }
 
     private static boolean verify(ReactiveJwksSignature signature, SignedJWT jwt) {

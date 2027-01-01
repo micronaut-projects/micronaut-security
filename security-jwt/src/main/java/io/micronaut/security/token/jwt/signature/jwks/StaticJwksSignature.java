@@ -22,6 +22,10 @@ import io.micronaut.context.exceptions.ConfigurationException;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.io.ResourceResolver;
 
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
+import jakarta.inject.Inject;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.ParseException;
@@ -34,10 +38,33 @@ import java.util.Optional;
 @EachBean(StaticJwksSignatureConfiguration.class)
 public class StaticJwksSignature extends JWKSetJwksSignature {
 
+    /**
+     * @param staticJwksSignatureConfiguration Static JSON Web Key Set configuration
+     * @param resourceResolver Resource resolver
+     * @param jwkValidator JWK Validator
+     * @deprecated Use {@link #StaticJwksSignature(StaticJwksSignatureConfiguration, ResourceResolver, JwkValidator, SignatureValidationConfiguration)}
+     * instead. This constructor applies the default {@link SignatureValidationConfiguration}.
+     */
+    @Deprecated(since = "5.6.0", forRemoval = true)
     public StaticJwksSignature(StaticJwksSignatureConfiguration staticJwksSignatureConfiguration,
                                ResourceResolver resourceResolver,
                                JwkValidator jwkValidator) {
-        super(jwkValidator, jwkSet(staticJwksSignatureConfiguration, resourceResolver));
+        this(staticJwksSignatureConfiguration, resourceResolver, jwkValidator, new SignatureValidationConfigurationProperties());
+    }
+
+    /**
+     * @param staticJwksSignatureConfiguration Static JSON Web Key Set configuration
+     * @param resourceResolver Resource resolver
+     * @param jwkValidator JWK Validator
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys, applied before the keys reach the JWK validator
+     * @since 5.6.0
+     */
+    @Inject
+    public StaticJwksSignature(StaticJwksSignatureConfiguration staticJwksSignatureConfiguration,
+                               ResourceResolver resourceResolver,
+                               JwkValidator jwkValidator,
+                               SignatureValidationConfiguration signatureValidationConfiguration) {
+        super(jwkValidator, jwkSet(staticJwksSignatureConfiguration, resourceResolver), signatureValidationConfiguration);
     }
 
     @NonNull

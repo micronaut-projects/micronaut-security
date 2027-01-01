@@ -20,6 +20,9 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.core.async.annotation.SingleResult;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
+import jakarta.inject.Inject;
 import io.micronaut.security.token.IssuerUtils;
 import io.micronaut.security.token.jwt.signature.ReactiveSignatureConfiguration;
 import io.micronaut.security.token.jwt.signature.jwks.JwkSetFetcher;
@@ -59,19 +62,40 @@ public class ReactiveJwksSignature implements ReactiveSignatureConfiguration<Sig
     private final JwkValidator jwkValidator;
     private final JwksSignatureConfiguration jwksSignatureConfiguration;
     private final JwkSetFetcher<JWKSet> jwkSetFetcher;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
 
     /**
      *
      * @param jwksSignatureConfiguration JSON Web Key Set configuration.
      * @param jwkValidator JWK Validator to be used.
      * @param jwkSetFetcher Json Web Key Set fetcher
+     * @deprecated Use {@link #ReactiveJwksSignature(JwksSignatureConfiguration, JwkValidator, JwkSetFetcher, SignatureValidationConfiguration)}
+     * instead. This constructor applies the default {@link SignatureValidationConfiguration}.
      */
+    @Deprecated(since = "5.6.0", forRemoval = true)
     public ReactiveJwksSignature(JwksSignatureConfiguration jwksSignatureConfiguration,
                                  JwkValidator jwkValidator,
                                  JwkSetFetcher<JWKSet> jwkSetFetcher) {
+        this(jwksSignatureConfiguration, jwkValidator, jwkSetFetcher, new SignatureValidationConfigurationProperties());
+    }
+
+    /**
+     *
+     * @param jwksSignatureConfiguration JSON Web Key Set configuration.
+     * @param jwkValidator JWK Validator to be used.
+     * @param jwkSetFetcher Json Web Key Set fetcher
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys, applied before the keys reach the JWK validator
+     * @since 5.6.0
+     */
+    @Inject
+    public ReactiveJwksSignature(JwksSignatureConfiguration jwksSignatureConfiguration,
+                                 JwkValidator jwkValidator,
+                                 JwkSetFetcher<JWKSet> jwkSetFetcher,
+                                 SignatureValidationConfiguration signatureValidationConfiguration) {
         this.jwksSignatureConfiguration = jwksSignatureConfiguration;
         this.jwkValidator = jwkValidator;
         this.jwkSetFetcher = jwkSetFetcher;
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     /**
@@ -105,7 +129,7 @@ public class ReactiveJwksSignature implements ReactiveSignatureConfiguration<Sig
 
     private boolean verify(SignedJWT jwt, JWKSet jwkSet) {
         try {
-            boolean result = JwksSignatureUtils.verify(jwt, jwkSet, jwkValidator, jwksSignatureConfiguration.getKeyType());
+            boolean result = JwksSignatureUtils.verify(jwt, jwkSet, jwkValidator, jwksSignatureConfiguration.getKeyType(), signatureValidationConfiguration);
             if (LOG.isDebugEnabled()) {
                 if (result) {
                     LOG.debug("JWT Signature verified");

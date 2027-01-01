@@ -21,6 +21,8 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.security.token.jwt.signature.SignatureConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfiguration;
+import io.micronaut.security.token.jwt.signature.SignatureValidationConfigurationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,10 +35,22 @@ public class JWKSetJwksSignature implements SignatureConfiguration {
 
     private final JWKSet jwkSet;
     private final JwkValidator jwkValidator;
+    private final SignatureValidationConfiguration signatureValidationConfiguration;
 
     public JWKSetJwksSignature(JwkValidator jwkValidator, JWKSet jwkSet) {
+        this(jwkValidator, jwkSet, new SignatureValidationConfigurationProperties());
+    }
+
+    /**
+     * @param jwkValidator JWK Validator
+     * @param jwkSet JSON Web Key Set
+     * @param signatureValidationConfiguration Policy for the accepted algorithms and keys, applied before the keys reach the JWK validator
+     * @since 5.6.0
+     */
+    public JWKSetJwksSignature(JwkValidator jwkValidator, JWKSet jwkSet, SignatureValidationConfiguration signatureValidationConfiguration) {
         this.jwkValidator = jwkValidator;
         this.jwkSet = jwkSet;
+        this.signatureValidationConfiguration = signatureValidationConfiguration;
     }
 
     /**
@@ -61,7 +75,7 @@ public class JWKSetJwksSignature implements SignatureConfiguration {
 
     @Override
     public boolean verify(SignedJWT jwt) throws JOSEException {
-        return JwksSignatureUtils.verify(jwt, jwkSet, jwkValidator);
+        return JwksSignatureUtils.verify(jwt, jwkSet, jwkValidator, null, signatureValidationConfiguration);
     }
 
 }
